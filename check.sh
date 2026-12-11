@@ -13,6 +13,7 @@ trap 'rm -rf -- "$temp"' EXIT
 yerux lock --locked
 yerux test --native tests
 python3 tools/dev_smoke.py
+python3 tools/bundle_smoke.py
 yerux build --native bench/list.yx -o "$temp/list-bench"
 timeout 15s "$temp/list-bench"
 for manifest in examples/*/yerux.toml; do

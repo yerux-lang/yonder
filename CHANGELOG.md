@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add reproducible Linux desktop bundles and static web scene exports.
+
 - Add a save-and-restart development watcher, searchable scene inspection and an FPS overlay.
 
 ## 0.7.0

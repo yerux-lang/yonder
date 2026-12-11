@@ -24,7 +24,7 @@ yonder = { path = "../yonder" }
 - [Build a notes app](docs/NOTES_TUTORIAL.md)
 - [Widget API](docs/WIDGETS.md)
 - [Cookbook](docs/COOKBOOK.md)
-- [Development tools](docs/DEVTOOLS.md)
+- [Development tools and packaging](docs/DEVTOOLS.md)
 - [Moving a Flutter app to Yonder](docs/FLUTTER_MIGRATION.md)
 
 ## Five minutes

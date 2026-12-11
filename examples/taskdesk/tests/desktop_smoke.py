@@ -23,13 +23,24 @@ def main(executable):
             assert host.pixbuf.get_width() == 688
             host.switch.set_active(True)
             assert host.views.get_visible_child_name() == "accessible"
-            action = next(item for item in host.native.get_children()
-                          if isinstance(item, Gtk.Button) and item.get_accessible().get_name() == "New task")
-            action.clicked()
+            def action_named(name):
+                return next(item for item in host.native.get_children()
+                            if isinstance(item, Gtk.Button)
+                            and item.get_accessible().get_name() == name)
+
+            action_named("New task").clicked()
             for _ in range(8):
                 host.request("tick")
-            assert any(isinstance(item, Gtk.Button) and item.get_accessible().get_name() == "Save"
-                       for item in host.native.get_children())
+            action_named("Task title").clicked()
+            assert host.entry.get_visible()
+            assert host.entry.get_accessible().get_name() == "Task title"
+            host.entry.set_text("Accessibility smoke task")
+            action_named("Save").clicked()
+            for _ in range(8):
+                host.request("tick")
+            assert "Accessibility smoke task" in (root / "tasks.json").read_text()
+            assert not host.entry.get_visible()
+            assert isinstance(host.window.get_focus(), Gtk.Button)
         finally:
             host.close()
             host.window.destroy()

@@ -187,7 +187,7 @@ fn editor(desk: view Desk, theme: ui.Theme) -> ui.Widget {
   var body = List<ui.Widget>.new()
   body.push(header())
   body.push(ui.text(if desk.active == 0 { "New task" } else { "Edit task" }))
-  body.push(ui.labeled("Task title", ui.sized_box(64, 1, ui.text_field(theme, "edit-title", desk.draft, "title"))))
+  body.push(ui.sized_box(64, 1, ui.labeled("Task title", ui.text_field(theme, "edit-title", desk.draft, "title"))))
   var commands = List<ui.Widget>.new()
   commands.push(ui.elevated_button(theme, "Save", "save"))
   if desk.active != 0 {

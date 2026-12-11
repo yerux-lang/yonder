@@ -277,7 +277,7 @@ semantic parentage, activation and focus painting.
 Task Desk's **Screen reader view** switch exposes semantic labels as
 native GTK accessibility objects. Interactive items can be activated from
 the native view and text editing uses the native entry. Its smoke test verifies
-names and activation through GTK. Spoken output with Orca and a reusable
+names, activation, text entry and focus return through GTK. Spoken output with Orca and a reusable
 AT-SPI adapter for all widget roles remain pending.
 
 Create a `locale.catalog("es-CO")`, register phrases with `put`, and call

@@ -54,6 +54,7 @@ class Desktop:
         self.canvas.connect("scroll-event", self.on_scroll)
 
         self.entry = Gtk.Entry(placeholder_text="Task title")
+        self.entry.get_accessible().set_name("Task title")
         self.entry.set_no_show_all(True)
         self.entry.connect("changed", self.on_text)
         self.entry.connect("activate", self.on_submit)
@@ -124,7 +125,12 @@ class Desktop:
                     self.entry.grab_focus()
             elif self.entry.get_visible():
                 self.entry.hide()
-                self.canvas.grab_focus()
+                if self.switch.get_active():
+                    first_action = next((widget for widget in self.native.get_children()
+                                         if isinstance(widget, Gtk.Button)), self.switch)
+                    first_action.grab_focus()
+                else:
+                    self.canvas.grab_focus()
         finally:
             self.rendering = False
 

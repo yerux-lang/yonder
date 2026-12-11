@@ -1,0 +1,74 @@
+import yonder as ui
+import test as harness
+import components as widgets
+
+fn values(first: view String, second: view String) -> List<String> {
+  var list = List<String>.new()
+  list.push(first.clone())
+  list.push(second.clone())
+  return move list
+}
+
+test "sorting, pagination and selected records survive reordering" {
+  var rows = List<widgets.Record>.new()
+  rows.push(widgets.record("c", values("Cam", "3")))
+  rows.push(widgets.record("a", values("Ada", "2")))
+  rows.push(widgets.record("b", values("Bo", "1")))
+  let columns = values("Name", "Level")
+  var state = widgets.ledger(move rows, 1)
+  var scene = harness.tester(44, 12)
+  scene.pump_widget(state.build(ui.material(), columns, "table"))
+  let picked = scene.tap(harness.label("Select c")).unwrap()
+  assert(state.handle(picked, "table") && state.selected.contains("c"))
+  let sorted = scene.tap(harness.label("Name")).unwrap()
+  assert(state.handle(sorted, "table"))
+  scene.pump_widget(state.build(ui.material(), columns, "table"))
+  scene.expect(harness.label("Ada"), 1)
+  let more = scene.tap(harness.action("table:next")).unwrap()
+  assert(state.handle(more, "table"))
+  scene.pump_widget(state.build(ui.material(), columns, "table"))
+  scene.expect(harness.label("Bo"), 1)
+  assert(state.page == 1 && state.pages() == 3 && state.selected.contains("c"))
+  assert(state.handle(sorted, "table"))
+  scene.pump_widget(state.build(ui.material(), columns, "table"))
+  scene.expect(harness.label("Cam"), 1)
+}
+
+test "a collapsed branch hides descendants and restores selection after reopening" {
+  let theme = ui.material()
+  var items = List<widgets.Branch>.new()
+  items.push(widgets.branch("a", "Assets", 0, true))
+  items.push(widgets.branch("x", "Palette", 1, false))
+  items.push(widgets.branch("h", "Home", 0, false))
+  var state = widgets.outline()
+  var test_scene = harness.tester(30, 10)
+  test_scene.pump_widget(widgets.tree_view(theme, "Files", items, state, "tree"))
+  test_scene.expect(harness.label("Palette"), 0)
+  assert(state.handle(test_scene.tap(harness.label("Expand Assets")).unwrap(), "tree"))
+  test_scene.pump_widget(widgets.tree_view(theme, "Files", items, state, "tree"))
+  assert(state.handle(test_scene.tap(harness.label("Palette")).unwrap(), "tree"))
+  assert(state.selected.eq("x"))
+  assert(state.handle(test_scene.tap(harness.label("Collapse Assets")).unwrap(), "tree"))
+  test_scene.pump_widget(widgets.tree_view(theme, "Files", items, state, "tree"))
+  test_scene.expect(harness.label("Palette"), 0)
+}
+
+test "panels restrict background input while steps, hints and tabs describe their content" {
+  let theme = ui.material()
+  var scene = harness.tester(30, 12)
+  var menu = List<widgets.MenuItem>.new()
+  menu.push(widgets.MenuItem { label: String.from("Rename"), action: String.from("rename") })
+  scene.pump_widget(widgets.context_panel(theme, ui.elevated_button(theme, "Outside", "outside"), menu, 8, 2, "close", true))
+  scene.expect(harness.action("outside"), 0)
+  assert(scene.tap(harness.action("rename")).is_some())
+  scene.pump_widget(widgets.bottom_panel(theme, ui.text("Behind"), "More", ui.text("Details"), "done", true))
+  scene.expect(harness.label("Behind"), 0)
+  assert(scene.tap(harness.action("done")).is_some())
+  let stages = values("Input", "Confirm")
+  scene.pump_widget(widgets.steps(theme, stages, 1, ui.text("Review"), "wizard", false))
+  scene.expect(harness.action("wizard:finish"), 0)
+  var tabs = List<ui.Tab>.new()
+  tabs.push(ui.Tab { label: String.from("Review"), action: String.from("review") })
+  scene.pump_widget(widgets.tab_deck(theme, tabs, "review", widgets.hint(theme, ui.text("Field"), "More info", true)))
+  scene.expect(harness.label("More info"), 1)
+}

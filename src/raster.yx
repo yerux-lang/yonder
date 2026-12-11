@@ -1,0 +1,27 @@
+import std.base64
+import std.fs
+
+pub struct Image { width: Int, height: Int, encoded: String }
+
+fn dimension(bytes: view List<UInt8>, at: Int) -> Int {
+  var value = 0
+  for i in 0..4 { value = value * 256 + bytes.at(at + i).to_int() }
+  return value
+}
+
+pub fn png(path: view String) -> Result<Image, String> {
+  let size = fs.file_size(path).map_err(|err| err.show())?
+  if size < 33 || size > 4194304 { return Err("PNG must have a header and fit in 4 MiB") }
+  let bytes = fs.read_bytes(path).map_err(|err| err.show())?
+  if bytes.len() < 33 || bytes.len() > 4194304 { return Err("Invalid PNG size") }
+  let signature = [137, 80, 78, 71, 13, 10, 26, 10]
+  for i in 0..8 { if bytes.at(i).to_int() != signature[i] { return Err("Invalid PNG signature") } }
+  let header = [73, 72, 68, 82]
+  for i in 0..4 { if bytes.at(12 + i).to_int() != header[i] { return Err("Missing PNG image header") } }
+  let width = dimension(bytes, 16)
+  let height = dimension(bytes, 20)
+  if width < 1 || width > 4096 || height < 1 || height > 4096 { return Err("PNG dimensions exceed 4096 pixels") }
+  var raw = String.new()
+  for i in 0..bytes.len() { raw.push_byte(bytes.at(i).to_int()) }
+  return Ok(Image { width: width, height: height, encoded: base64.encode(raw) })
+}

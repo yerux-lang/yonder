@@ -1,0 +1,224 @@
+import yonder as ui
+import std.math
+import std.sort
+
+pub struct Record { key: String, cells: List<String> }
+
+pub fn record(key: view String, cells: List<String>) -> Record {
+  return Record { key: key.clone(), cells: move cells }
+}
+
+pub struct Ledger {
+  rows: List<Record>,
+  order: List<Int>,
+  selected: Map<String, Bool>,
+  column: Int,
+  descending: Bool,
+  page: Int,
+  page_size: Int,
+}
+
+pub fn ledger(rows: List<Record>, per_page: Int) -> Ledger {
+  var order = List<Int>.new()
+  for i in 0..rows.len() { order.push(i) }
+  return Ledger {
+    rows: move rows, order: move order, selected: Map<String, Bool>.new(), column: -1,
+    descending: false, page: 0, page_size: math.clamp(per_page, 1, 100),
+  }
+}
+
+fn cell(row: view Record, column: Int) -> String {
+  if column < 0 || column >= row.cells.len() { return String.new() }
+  return row.cells.at(column).clone()
+}
+
+fn prefix(name: view String, suffix: view String) -> String { return "{name}:{suffix}" }
+
+fn sort_indices(rows: view List<Record>, order: mut List<Int>, column: Int, descending: Bool) {
+  sort.unstable_by(order, |a, b| {
+      let first = cell(rows.at(a), column)
+      let second = cell(rows.at(b), column)
+      if first.eq(second) { return a - b }
+      let forward = first < second
+      return if forward != descending { -1 } else { 1 }
+    })
+}
+
+impl Ledger {
+  fn pages(view self) -> Int { return math.max(1, self.order.len().saturating_add(self.page_size - 1) / self.page_size) }
+
+  fn sort_by(mut self, column: Int, descending: Bool) {
+    if column < 0 { return }
+    self.column = column
+    self.descending = descending
+    var order = List<Int>.new()
+    for i in 0..self.rows.len() { order.push(i) }
+    sort_indices(self.rows, order, column, descending)
+    self.order = move order
+    self.page = 0
+  }
+
+  fn handle(mut self, event: view ui.Event, action: view String) -> Bool {
+    if event.action.eq(prefix(action, "sort")) {
+      var column = 0
+      if !event.value.parse_int(column) || column < 0 { return false }
+      self.sort_by(column, self.column == column && !self.descending)
+      return true
+    }
+    if event.action.eq(prefix(action, "select")) {
+      for i in 0..self.rows.len() {
+        if !self.rows.at(i).key.eq(event.value) { continue }
+        if self.selected.contains(event.value) { let _ = self.selected.remove(event.value) }
+        else { self.selected.insert(event.value.clone(), true) }
+        return true
+      }
+      return false
+    }
+    if event.action.eq(prefix(action, "next")) { self.page = math.min(self.pages() - 1, self.page + 1); return true }
+    if event.action.eq(prefix(action, "prev")) { self.page = math.max(0, self.page - 1); return true }
+    return false
+  }
+
+  fn build(view self, theme: ui.Theme, columns: view List<String>, action: view String) -> ui.Widget {
+    var weights = List<Int>.new()
+    var cells = List<ui.Widget>.new()
+    weights.push(1)
+    cells.push(ui.text("Pick"))
+    for i in 0..columns.len() {
+      weights.push(3)
+      let name = columns.at(i)
+      let sort = if self.column != i { "" } else if self.descending { " v" } else { " ^" }
+      cells.push(ui.choice(theme, "{name}{sort}", name, prefix(action, "sort"), "{i}", ui.Role.ColumnHeader, self.column == i))
+    }
+    let end = math.min(self.order.len(), (self.page + 1) * self.page_size)
+    for i in self.page * self.page_size..end {
+      let row = self.rows.at(self.order.at(i))
+      let selected = self.selected.contains(row.key)
+      let marker = if selected { "[x]" } else { "[ ]" }
+      let label = "Select {row.key}"
+      cells.push(ui.keyed(row.key, ui.choice(theme, marker, label, prefix(action, "select"), row.key, ui.Role.Check, selected)))
+      for j in 0..columns.len() { cells.push(ui.text(cell(row, j))) }
+    }
+    let prev = if self.page > 0 { prefix(action, "prev") } else { String.new() }
+    let next = if self.page + 1 < self.pages() { prefix(action, "next") } else { String.new() }
+    var controls = List<ui.Widget>.new()
+    controls.push(ui.elevated_button(theme, "Previous", prev))
+    controls.push(ui.text("Page {self.page + 1} of {self.pages()}"))
+    controls.push(ui.elevated_button(theme, "Next", next))
+    var body = List<ui.Widget>.new()
+    body.push(ui.matrix(move weights, 1, move cells))
+    body.push(ui.wrap_lines(move controls, 1, 1, ui.Alignment.Start))
+    return ui.column(move body, 1)
+  }
+}
+
+pub struct Branch { key: String, label: String, depth: Int, expandable: Bool }
+
+pub fn branch(key: view String, label: view String, depth: Int, expandable: Bool) -> Branch {
+  return Branch { key: key.clone(), label: label.clone(), depth: math.clamp(depth, 0, 64), expandable: expandable }
+}
+
+pub struct Outline { expanded: Map<String, Bool>, selected: String }
+
+pub fn outline() -> Outline { return Outline { expanded: Map<String, Bool>.new(), selected: String.new() } }
+
+impl Outline {
+  fn handle(mut self, event: view ui.Event, action: view String) -> Bool {
+    if event.action.eq(prefix(action, "open")) {
+      if self.expanded.contains(event.value) { let _ = self.expanded.remove(event.value) }
+      else { self.expanded.insert(event.value.clone(), true) }
+      return true
+    }
+    if event.action.eq(prefix(action, "pick")) { self.selected = event.value.clone(); return true }
+    return false
+  }
+}
+
+pub fn tree_view(theme: ui.Theme, name: view String, items: view List<Branch>, state: view Outline, action: view String) -> ui.Widget {
+  var rows = List<ui.Widget>.new()
+  var pending = -1
+  for i in 0..items.len() {
+    let item = items.at(i)
+    if pending >= 0 && item.depth > pending { continue }
+    pending = -1
+    let indent = String.from(" ").repeat(item.depth * 2)
+    var marker = String.from("  ")
+    var label = item.label.clone()
+    var event = prefix(action, "pick")
+    if item.expandable {
+      let expanded = state.expanded.contains(item.key)
+      marker = if expanded { String.from("- ") } else { String.from("+ ") }
+      label = if expanded { "Collapse {item.label}" } else { "Expand {item.label}" }
+      if !expanded { pending = item.depth }
+      event = prefix(action, "open")
+    }
+    let row = ui.choice(theme, "{indent}{marker}{item.label}", label, event, item.key, ui.Role.TreeItem, state.selected.eq(item.key))
+    rows.push(ui.keyed(item.key, move row))
+  }
+  return ui.semantic(ui.Role.Tree, name, ui.column(move rows, 0))
+}
+
+pub fn tab_deck(theme: ui.Theme, tabs: view List<ui.Tab>, selected: view String, page: ui.Widget) -> ui.Widget {
+  var parts = List<ui.Widget>.new()
+  parts.push(ui.tabs(theme, tabs, selected))
+  parts.push(ui.keyed(selected, move page))
+  return ui.column(move parts, 1)
+}
+
+/// The host keeps the current step and decides when a forward action can advance.
+pub fn steps(theme: ui.Theme, labels: view List<String>, current: Int, body: ui.Widget, action: view String, valid: Bool) -> ui.Widget {
+  let active = math.clamp(current, 0, math.max(0, labels.len() - 1))
+  var summary = List<ui.Widget>.new()
+  for i in 0..labels.len() {
+    let caption = "{i + 1}. {labels.at(i)}"
+    if i == active { summary.push(ui.colored_text(caption, theme.primary)) }
+    else { summary.push(ui.text(caption)) }
+  }
+  var controls = List<ui.Widget>.new()
+  if active > 0 { controls.push(ui.elevated_button(theme, "Back", prefix(action, "back"))) }
+  if !labels.is_empty() {
+    let last = active == labels.len() - 1
+    let button = if last { String.from("Finish") } else { String.from("Next") }
+    var event = String.new()
+    if valid { event = if last { prefix(action, "finish") } else { prefix(action, "next") } }
+    controls.push(ui.elevated_button(theme, button, event))
+  }
+  var parts = List<ui.Widget>.new()
+  parts.push(ui.wrap_lines(move summary, 2, 1, ui.Alignment.Start))
+  parts.push(move body)
+  parts.push(ui.row(move controls, 1))
+  return ui.semantic(ui.Role.Steps, "Steps", ui.column(move parts, 1))
+}
+
+pub fn bottom_panel(theme: ui.Theme, background: ui.Widget, heading: view String, content: ui.Widget, close: view String, open: Bool) -> ui.Widget {
+  var children = List<ui.Widget>.new()
+  children.push(ui.colored_text(heading, theme.on_surface))
+  children.push(move content)
+  children.push(ui.elevated_button(theme, "Close", close))
+  let panel = ui.container(theme.surface, ui.padding(1, ui.column(move children, 1)))
+  let accessible = ui.semantic(ui.Role.Dialog, heading, move panel)
+  return ui.modal_panel(move background, ui.align(ui.Alignment.Center, ui.Alignment.End, move accessible), open)
+}
+
+/// Show a noninteractive inline tooltip below its content when the host requests it.
+pub fn hint(theme: ui.Theme, content: ui.Widget, label: view String, show: Bool) -> ui.Widget {
+  var parts = List<ui.Widget>.new()
+  parts.push(move content)
+  if show { parts.push(ui.container(theme.outline, ui.colored_text(label, theme.on_primary))) }
+  return ui.column(move parts, 0)
+}
+
+pub struct MenuItem { label: String, action: String }
+
+pub fn context_panel(theme: ui.Theme, background: ui.Widget, options: view List<MenuItem>, x: Int, y: Int, close: view String, open: Bool) -> ui.Widget {
+  var items = List<ui.Widget>.new()
+  for i in 0..options.len() {
+    let option = options.at(i)
+    items.push(ui.elevated_button(theme, option.label, option.action))
+  }
+  items.push(ui.elevated_button(theme, "Close menu", close))
+  let dialog = ui.semantic(ui.Role.Dialog, "Context menu", ui.container(theme.surface, ui.column(move items, 0)))
+  var layers = List<ui.Widget>.new()
+  layers.push(ui.anchored(ui.Edges { left: x, top: y, right: -1, bottom: -1 }, move dialog))
+  return ui.modal_panel(move background, ui.stack(move layers), open)
+}

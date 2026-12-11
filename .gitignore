@@ -1,2 +1,5 @@
 .yerux/
 target/
+
+# Bytecode from the optional GTK/Python host tests
+__pycache__/

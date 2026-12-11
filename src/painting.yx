@@ -3,7 +3,7 @@ import std.text as text
 import std.math as math
 import vector
 
-pub enum Drawing { Fill, Glyphs, Vector, OpenOpacity, CloseOpacity }
+pub enum Drawing { Fill, Glyphs, Vector, OpenOpacity, CloseOpacity, Raster, RasterLabel }
 
 pub struct Command {
   drawing: Drawing,
@@ -47,6 +47,18 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
       rtl: false
     })
   }
+  if node.kind == ui.Kind.Raster {
+    match node.value {
+      Some(data) => {
+        out.push(Command {
+          drawing: Drawing.Raster, bounds: visible, ink: ui.Ink.Clear, caption: data.clone(),
+          face: node.face, picture: None, local_x: visible.x - bounds.x, local_y: visible.y - bounds.y,
+          scale_x: bounds.width, scale_y: bounds.height, opacity: 100, rtl: false,
+        })
+      }
+      None => {}
+    }
+  }
   if !node.caption.is_empty() {
     var start = bounds.x
     if node.kind == ui.Kind.Button || node.kind == ui.Kind.Field { start = start + node.scale_x / 4096 }
@@ -77,7 +89,7 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
       }
       if !caption.is_empty() && last > first {
         out.push(Command {
-          drawing: Drawing.Glyphs,
+          drawing: if node.kind == ui.Kind.Raster { Drawing.RasterLabel } else { Drawing.Glyphs },
           bounds: ui.Rect { x: first, y: bounds.y, width: last - first, height: visible.height },
           ink: node.ink,
           caption: move caption,
@@ -250,6 +262,13 @@ pub fn svg_with(frame: view DisplayList, palette: view Palette) -> String {
       out.push_str("  <g opacity=\"0.{prefix}{command.opacity}\">\n")
     } else if command.drawing == Drawing.CloseOpacity {
       out.push_str("  </g>\n")
+    } else if command.drawing == Drawing.Raster {
+      let px = x - command.local_x * 8
+      let py = y - command.local_y * 16
+      out.push_str("  <svg x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" viewBox=\"{x} {y} {w} {h}\" overflow=\"hidden\">\n")
+      out.push_str("    <image xmlns:xlink=\"http://www.w3.org/1999/xlink\" x=\"{px}\" y=\"{py}\" width=\"{command.scale_x * 8}\" height=\"{command.scale_y * 16}\" xlink:href=\"data:image/png;base64,{command.caption}\"/>\n  </svg>\n")
+    } else if command.drawing == Drawing.RasterLabel {
+      continue
     } else if command.drawing == Drawing.Vector {
       match command.picture {
         Some(picture) => { write_picture(out, command, picture, i) }
@@ -306,7 +325,7 @@ pub fn ascii(frame: view DisplayList) -> String {
       for y in r.y..r.y + r.height {
         for x in r.x..r.x + r.width { cells.set(y * frame.width + x, mark) }
       }
-    } else if command.drawing == Drawing.Glyphs {
+    } else if command.drawing == Drawing.Glyphs || command.drawing == Drawing.RasterLabel {
       let caption = text.chars(command.caption)
       for x in 0..caption.len() {
         var ch = caption.get(x)

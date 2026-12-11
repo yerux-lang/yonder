@@ -1,0 +1,25 @@
+import yonder as ui
+import painting
+import std.time
+
+fn main() {
+  var calls = 0
+  var offset = 0
+  let started = time.monotonic_ns()
+  for sample in 0..200 {
+    offset = sample * 101
+    let list = ui.pinned_feed(ui.text("Inventory"), 10000, offset, 24, 2, "list", |index| {
+      calls = calls + 1
+      return ui.text("Asset {index}")
+    })
+    let scene = ui.tree(list, 80, 49)
+    let _ = painting.svg(painting.display(scene.render))
+  }
+  let elapsed = (time.monotonic_ns() - started).to_float() / 1000000.0
+  let last = ui.tree(ui.pinned_feed(ui.text("Inventory"), 10000, 1000000, 24, 2, "list", |index| {
+    return ui.text("Asset {index}")
+  }), 80, 49)
+  assert(calls <= 200 * 25)
+  assert(painting.ascii(painting.display(last.render)).contains("Asset 9999"))
+  print("10,000 logical items, 200 build/paint passes, {calls} rows constructed, {elapsed} ms")
+}

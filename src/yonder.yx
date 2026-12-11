@@ -1,14 +1,15 @@
 // yonder: widgets, layout and input without a window. See ../README.md.
 import std.math as math
 import vector
+import raster
 
-pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList, RangeTrack, EntryPane, Anchored, Ratio, Bounds, Insets, Fit, Adaptive, Matrix, Overlay, Directional }
+pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList, RangeTrack, EntryPane, Anchored, Ratio, Bounds, Insets, Fit, Adaptive, Matrix, Overlay, Directional, Raster }
 
 pub enum Ink { Clear, Surface, Primary, OnPrimary, OnSurface, Outline, Error }
 
 pub enum Alignment { Start, Center, End }
 
-pub enum Role { None, Text, Button, TextField, TabList, Tab, Dialog, List, Table, ColumnHeader, Toggle, Check, Radio, OptionItem, Range, Group, Tree, TreeItem, Steps, Status }
+pub enum Role { None, Text, Button, TextField, TabList, Tab, Dialog, List, Table, ColumnHeader, Toggle, Check, Radio, OptionItem, Range, Group, Tree, TreeItem, Steps, Status, Image }
 
 /// A visible, labeled object that a window host can expose to assistive technology.
 pub struct SemanticNode {
@@ -46,6 +47,7 @@ pub fn role_name(role: Role) -> String {
     Role.TreeItem => { return String.from("tree-item") }
     Role.Steps => { return String.from("steps") }
     Role.Status => { return String.from("status") }
+    Role.Image => { return String.from("image") }
   }
 }
 
@@ -280,6 +282,18 @@ pub fn painted_board(width: Int, height: Int, paint: view fn(Size) -> vector.Pic
   board.width = limit(width)
   board.height = limit(height)
   board.picture = Some(paint(Size { width: board.width, height: board.height }))
+  return move board
+}
+
+/// Display a PNG in SVG, with its label available to text and semantic consumers.
+pub fn image_board(image: view raster.Image, width: Int, height: Int, label: view String) -> Widget {
+  var board = widget(Kind.Raster, List<Widget>.new())
+  board.role = Role.Image
+  board.label = label.clone()
+  board.caption = label.clone()
+  board.value = Some(image.encoded.clone())
+  board.width = limit(width)
+  board.height = limit(height)
   return move board
 }
 
@@ -1123,7 +1137,7 @@ fn layout(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
     return layout(w.children.at(index), e.children.at(index), c)
   }
   if w.kind == Kind.RangeTrack { return layout_range(w, e, c) }
-  if w.kind == Kind.Artboard { return render_box(w, e.id, fit(c, w.width, w.height), List<RenderObject>.new()) }
+  if w.kind == Kind.Artboard || w.kind == Kind.Raster { return render_box(w, e.id, fit(c, w.width, w.height), List<RenderObject>.new()) }
   if w.kind == Kind.RoutePane { return layout_route(w, e, c) }
   if w.kind == Kind.WindowedList { return layout_window(w, e, c) }
   if w.kind == Kind.Grid { return layout_grid(w, e, c) }
@@ -1267,7 +1281,7 @@ fn range_at(target: view RangeHit, x: Int) -> Option<Event> {
 
 fn semantic_node(node: view RenderObject, visible: Rect, focus: Int) -> SemanticNode {
   let label = if node.label.is_empty() { node.caption.clone() } else { node.label.clone() }
-  return SemanticNode { id: node.id, role: node.role, label: move label, action: node.action.clone(), bounds: visible, selected: node.selected, focused: focus == node.id, value: node.value.clone().unwrap_or("") }
+  return SemanticNode { id: node.id, role: node.role, label: move label, action: node.action.clone(), bounds: visible, selected: node.selected, focused: focus == node.id, value: if node.kind == Kind.Raster { String.new() } else { node.value.clone().unwrap_or("") } }
 }
 
 fn collect<T>(nodes: mut List<T>, node: view RenderObject, clip: Rect, ox: Int, oy: Int, focus: Int, parent: Int, wrap: view fn(Int, SemanticNode) -> T) {
@@ -1298,7 +1312,7 @@ fn find_shared(node: view RenderObject, clip: Rect, x: Int, y: Int, tag: view St
 }
 
 fn focusable(node: view SemanticNode) -> Bool {
-  return !node.action.is_empty() && (node.role == Role.Button || node.role == Role.TextField || node.role == Role.Tab || node.role == Role.Toggle || node.role == Role.Range || node.role == Role.Check || node.role == Role.Radio || node.role == Role.OptionItem || node.role == Role.TreeItem)
+  return !node.action.is_empty() && (node.role == Role.Button || node.role == Role.TextField || node.role == Role.Tab || node.role == Role.Toggle || node.role == Role.Range || node.role == Role.Check || node.role == Role.Radio || node.role == Role.OptionItem || node.role == Role.TreeItem || node.role == Role.ColumnHeader)
 }
 
 pub struct Tree {

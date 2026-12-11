@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add SVG replacement tiles for dirty rectangles and profile full versus partial paint on the 10,000-row benchmark.
+
 - Load and cache bounded PNG, JPEG and SVG assets with fit modes, accessible fallbacks and headless pixel coverage.
 
 - Preserve GTK preedit until committed, add soft-wrapped text and expose SVG font stacks for sans, serif and emoji.

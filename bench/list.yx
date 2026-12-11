@@ -2,6 +2,39 @@ import yonder as ui
 import painting
 import std.time
 
+fn patch_work(sample: Int, partial: Bool) -> Int {
+  let offset = sample * 101
+  let widgets = ui.pinned_feed(ui.text("Inventory"), 10000, offset, 24, 2, "list", |index| {
+    if index == offset / 2 + 5 { return ui.text("Updated asset {index}") }
+    return ui.text("Asset {index}")
+  })
+  let scene = ui.tree(widgets, 80, 49)
+  if !partial { return painting.svg(painting.display(scene.render)).len() }
+  let patch = painting.display_region(scene.render, ui.Rect { x: 0, y: 10, width: 80, height: 3 }).unwrap()
+  return painting.svg_region(patch, painting.light()).len()
+}
+
+fn timed(partial: Bool) -> (Int, Int, Int) {
+  var paint_time = 0
+  var layout_time = 0
+  var bytes = 0
+  for i in 0..1500 {
+    let started = time.monotonic_ns()
+    let list = ui.pinned_feed(ui.text("Inventory"), 10000, (i % 200) * 101, 24, 2, "list", |index| ui.text("Asset {index}"))
+    let scene = ui.tree(list, 80, 49)
+    let ready = time.monotonic_ns()
+    if partial {
+      let patch = painting.display_region(scene.render, ui.Rect { x: 0, y: 10, width: 80, height: 3 }).unwrap()
+      bytes = bytes + painting.svg_region(patch, painting.light()).len()
+    } else {
+      bytes = bytes + painting.svg(painting.display(scene.render)).len()
+    }
+    paint_time = paint_time + time.monotonic_ns() - ready
+    layout_time = layout_time + ready - started
+  }
+  return (layout_time, paint_time, bytes)
+}
+
 fn main() {
   var calls = 0
   var offset = 0
@@ -22,4 +55,10 @@ fn main() {
   assert(calls <= 200 * 25)
   assert(painting.ascii(painting.display(last.render)).contains("Asset 9999"))
   print("10,000 logical items, 200 build/paint passes, {calls} rows constructed, {elapsed} ms")
+  assert(patch_work(4, true) < patch_work(4, false))
+  let (layout_full, full, bytes_full) = timed(false)
+  let (layout_patch, patch, bytes_patch) = timed(true)
+  assert(bytes_patch * 4 < bytes_full)
+  print("1500 passes | full layout {layout_full / 1000000} ms, paint {full / 1000000} ms, {bytes_full} bytes")
+  print("1500 passes | dirty layout {layout_patch / 1000000} ms, paint {patch / 1000000} ms, {bytes_patch} bytes")
 }

@@ -1,0 +1,21 @@
+// Reproduce a full frame and its cropped dirty replacement for the pixel smoke.
+import painting
+import std.env
+import std.io
+import yonder as ui
+
+fn main() {
+  let theme = ui.material()
+  var rows = List<ui.Widget>.new()
+  rows.push(ui.text("A fixed header"))
+  rows.push(ui.fade(70, ui.container(ui.Ink.Primary, ui.colored_text("Changed row", ui.Ink.OnPrimary))))
+  rows.push(ui.text("Following row"))
+  let frame = ui.tree(ui.container(theme.surface, ui.column(move rows, 0)), 16, 4)
+  let args = env.args()
+  if args.len() > 1 {
+    let patch = painting.display_region(frame.render, ui.Rect { x: 2, y: 1, width: 7, height: 1 }).unwrap()
+    let _ = io.write_stdout(painting.svg_region(patch, painting.light()))
+  } else {
+    let _ = io.write_stdout(painting.svg(painting.display(frame.render)))
+  }
+}

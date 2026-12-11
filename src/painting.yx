@@ -25,10 +25,17 @@ pub struct Command {
 
 pub struct DisplayList { width: Int, height: Int, commands: List<Command> }
 
-fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect, ox: Int, oy: Int) {
+fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect, damage: Option<ui.Rect>, ox: Int, oy: Int) {
   let bounds = ui.absolute(node.bounds, ox, oy)
   let visible = ui.intersect(bounds, clip)
   if visible.width == 0 || visible.height == 0 { return }
+  match damage {
+    Some(selected) => {
+      if visible.x >= selected.x + selected.width || visible.x + visible.width <= selected.x
+        || visible.y >= selected.y + selected.height || visible.y + visible.height <= selected.y { return }
+    }
+    None => {}
+  }
   if node.opacity == 0 { return }
   if node.opacity < 100 { opacity_marker(out, Drawing.OpenOpacity, node.opacity) }
   if node.fill != ui.Ink.Clear {
@@ -108,7 +115,7 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
       }
     }
   }
-  for i in 0..node.children.len() { write_node(out, node.children.at(i), visible, bounds.x, bounds.y) }
+  for i in 0..node.children.len() { write_node(out, node.children.at(i), visible, damage, bounds.x, bounds.y) }
   if node.opacity < 100 { opacity_marker(out, Drawing.CloseOpacity, node.opacity) }
 }
 
@@ -132,8 +139,28 @@ fn opacity_marker(out: mut List<Command>, drawing: Drawing, percent: Int) {
 pub fn display(root: view ui.RenderObject) -> DisplayList {
   let bounds = root.bounds
   var commands = List<Command>.new()
-  write_node(commands, root, bounds, 0, 0)
+  write_node(commands, root, bounds, None, 0, 0)
   return DisplayList { width: bounds.width, height: bounds.height, commands: move commands }
+}
+
+/// A replacement tile positioned in the original frame, in Yonder cells.
+pub struct Patch { bounds: ui.Rect, frame: DisplayList }
+
+/// Repaint an application-supplied rectangle after layout. Keep paint order,
+/// clipping, and opacity groups for included subtrees.
+pub fn display_region(root: view ui.RenderObject, dirty: ui.Rect) -> Option<Patch> {
+  let bounds = root.bounds
+  let left = math.max(bounds.x, dirty.x)
+  let top = math.max(bounds.y, dirty.y)
+  let right = math.min(bounds.x + bounds.width, dirty.x.saturating_add(dirty.width))
+  let bottom = math.min(bounds.y + bounds.height, dirty.y.saturating_add(dirty.height))
+  if right <= left || bottom <= top { return None }
+  let region = ui.Rect { x: left, y: top, width: right - left, height: bottom - top }
+  // Include ink from adjacent text and strokes. The SVG viewport clips the result.
+  let guard = ui.Rect { x: left - 1, y: top - 1, width: region.width + 2, height: region.height + 2 }
+  var commands = List<Command>.new()
+  write_node(commands, root, bounds, Some(guard), 0, 0)
+  return Some(Patch { bounds: region, frame: DisplayList { width: region.width, height: region.height, commands: move commands } })
 }
 
 /// The colors of the roles of a theme, as SVG writes them.
@@ -279,9 +306,18 @@ fn write_image(out: mut String, command: view Command) {
 pub fn svg(frame: view DisplayList) -> String { return svg_with(frame, light()) }
 
 pub fn svg_with(frame: view DisplayList, palette: view Palette) -> String {
+  return svg_at(frame, palette, 0, 0)
+}
+
+/// Render the replacement tile. Blit it at bounds.x * 8, bounds.y * 16.
+pub fn svg_region(patch: view Patch, palette: view Palette) -> String {
+  return svg_at(patch.frame, palette, patch.bounds.x * 8, patch.bounds.y * 16)
+}
+
+fn svg_at(frame: view DisplayList, palette: view Palette, origin_x: Int, origin_y: Int) -> String {
   let width = frame.width * 8
   let height = frame.height * 16
-  var out = String.from("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">\n")
+  var out = String.from("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"{origin_x} {origin_y} {width} {height}\">\n")
   for i in 0..frame.commands.len() {
     let command = frame.commands.at(i)
     let r = command.bounds

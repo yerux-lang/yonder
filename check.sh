@@ -87,5 +87,8 @@ done
 if [[ "${YONDER_GTK_SMOKE:-0}" == 1 ]]; then
   yerux build --native tools/media_frame.yx -o "$temp/media-frame"
   "$temp/media-frame" > "$temp/media.svg"
-  /usr/bin/python3 tools/pixel_smoke.py "$temp/media.svg"
+  yerux build --native tools/damage_frame.yx -o "$temp/damage-frame"
+  "$temp/damage-frame" > "$temp/full.svg"
+  "$temp/damage-frame" --patch > "$temp/patch.svg"
+  /usr/bin/python3 tools/pixel_smoke.py "$temp/media.svg" "$temp/full.svg" "$temp/patch.svg"
 fi

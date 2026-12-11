@@ -350,6 +350,9 @@ and finished in about 12 ms. Timings depend on the host and are informational
 in CI. Rows have fixed heights. The application still owns and stores its
 data, and the benchmark excludes input, image decoding and native compositing.
 
+Use [dirty-region painting](docs/PERFORMANCE.md) when a host retains the
+previous frame and knows which part changed.
+
 ## Flutter reference coverage
 
 Source snapshot `flutter_multiplataforma` at `c9a30373097`. The inventory uses

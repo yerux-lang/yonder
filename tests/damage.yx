@@ -1,0 +1,18 @@
+import painting
+import yonder as ui
+
+test "dirty rendering preserves paint order, font runs, and absolute origin" {
+  var children = List<ui.Widget>.new()
+  children.push(ui.text("Header"))
+  children.push(ui.fade(50, ui.container(ui.Ink.Primary, ui.text("Whole line"))))
+  children.push(ui.text("Adjacent row"))
+  children.push(ui.text("Unrelated"))
+  let screen = ui.tree(ui.column(move children, 0), 22, 8)
+  let patch = painting.display_region(screen.render, ui.Rect { x: 2, y: 1, width: 5, height: 1 }).unwrap()
+  let output = painting.svg_region(patch, painting.light())
+  assert(output.contains("viewBox=\"16 16 40 16\""))
+  assert(output.contains("Whole line") && output.contains("opacity=\"0.50\""))
+  assert(!output.contains("Unrelated"))
+  assert(painting.display_region(screen.render, ui.Rect { x: 20, y: 7, width: 100, height: 90 }).unwrap().bounds.width == 2)
+  assert(painting.display_region(screen.render, ui.Rect { x: 999, y: -99, width: 2, height: 2 }).is_none())
+}

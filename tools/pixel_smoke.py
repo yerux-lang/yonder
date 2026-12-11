@@ -43,6 +43,15 @@ def main():
         assert all(abs(actual - expected) <= 4 for actual, expected in zip(jpeg_pixel, (8, 120, 85)))
         assert rgba(media, 68, 16) == bytes.fromhex("087855")
 
+        convert(Path(sys.argv[2]), output)
+        full = GdkPixbuf.Pixbuf.new_from_file(str(output))
+        convert(Path(sys.argv[3]), output)
+        patch = GdkPixbuf.Pixbuf.new_from_file(str(output))
+        assert (patch.get_width(), patch.get_height()) == (56, 16)
+        for y in range(16):
+            for x in range(56):
+                assert rgba(patch, x, y) == rgba(full, x + 16, y + 16), (x, y)
+
 
 if __name__ == "__main__":
     main()

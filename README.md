@@ -5,26 +5,28 @@
 Widgets and layout in [Yerux](https://github.com/yerux-lang/yerux) without a window:
 you build a tree of widgets from your state, feed it taps and text, and get a frame as text or SVG.
 
-Current package version is **0.8.0**.
+Current package version is **1.0.0-rc1**. See the [API stability policy](docs/STABILITY.md) and the
+[upgrade guide from 0.8](docs/MIGRATION.md).
 
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/yerux-lang/yerux/v2.1.0/install.sh | YERUX_VERSION=2.1.0 sh
+curl -fsSL https://raw.githubusercontent.com/yerux-lang/yerux/v2.1.2/install.sh | YERUX_VERSION=2.1.2 sh
 ```
 
 Then depend on this repository from your `yerux.toml`:
 
 ```toml
 [dependencies]
-yonder = { path = "../yonder" }
+yonder = { git = "https://github.com/yerux-lang/yonder.git", tag = "v1.0.0-rc1" }
 ```
 
 ## Guides
 
 - [Getting started](docs/GETTING_STARTED.md)
 - [Build a notes app](docs/NOTES_TUTORIAL.md)
-- [Widget API](docs/WIDGETS.md)
+- [Widget guide](docs/WIDGETS.md) and [public API snapshot](docs/API.txt)
+- [Performance benchmarks](docs/PERFORMANCE.md)
 - [Cookbook](docs/COOKBOOK.md)
 - [Development tools and packaging](docs/DEVTOOLS.md)
 - [Moving a Flutter app to Yonder](docs/FLUTTER_MIGRATION.md)
@@ -72,6 +74,9 @@ motion.Curve.EaseInOut)`), return `self.motion.tick()` from `tick`, read `value(
 `ui.frame(state, nav, tree)` as often as you want a step.
 
 ## Examples
+
+Start with the [Equipment Loan Desk](examples/loan-desk/README.md) for a complete local workflow with
+validated checkout, a virtual inventory, local JSON storage and reproducible ASCII/SVG captures.
 
 | Directory | What it shows |
 | --- | --- |
@@ -364,7 +369,7 @@ previous frame and knows which part changed.
 Source snapshot `flutter_multiplataforma` at `c9a30373097`. The inventory uses
 `packages/flutter/lib/src`, the public libraries in `packages/flutter/lib`,
 `packages/flutter/test`, `packages/flutter/examples/api`, `packages/flutter_test/lib`, and the root `examples`
-and `docs` directories. Coverage below is by capability.
+and `docs` directories. The framework, tools and examples at that revision were used as a read-only reference. Coverage below is by capability.
 
 | Reference area | Covered (cubierto) | Pending (pendiente) |
 | --- | --- | --- |
@@ -373,10 +378,10 @@ and `docs` directories. Coverage below is by capability.
 | Animation | Integer animations with named cues and six curves, controller playback with pause/reverse/seek/repeat, retargetable size and opacity, and explicit shared transitions by tag. | Host clock/vsync, status and value listeners, cancellation futures, typed interpolation and composition, physics, continuous color transitions and automatic route observers. |
 | Gestures | Coordinate hit tests, single-pointer tap/hold/double tap, cancellation, drop targets matched by group, vertical drag and wheel scrolling, modal input blocking, two-contact focal zoom/pan with GDK touch sequences, touch-drag list scrolling with post-release inertia, reorder handles, swipe dismissal and a controlled carousel. | Recognizer arbitration and teams, pointer routing and device signals, hover and pointer signal arbitration, device-specific slop and velocity estimation, overscroll and trackpad phase integration, device testing for native touch, rotation and larger contact groups, and drag previews and enter/leave notifications. |
 | Material | Color/type/spacing tokens, light/dark SVG palettes, app bars, scaffold, buttons, fields, progress, dialogs, tabs, tables, toggles, dropdowns, discrete sliders and interval controls, checkboxes/radios, full month selection and keyboard-controlled autocomplete, modal drawers, cards, snackbars, floating actions, editable, sortable and paginated tables with selection, expandable trees, horizontal steps, paired tabs and content, bottom panels, tooltips, context menus, chips, search bars, date ranges, skeleton loaders and expansion panels. | Inherited component themes and interactive state styles, automatic component localization, floating hover overlays, other sheet/navigation variants and visual effects. |
-| Platform and adjacent libraries | Host-neutral scene and event API, Linux GTK examples with native accessibility controls and entry IME, terminal ASCII, embeddable SVG, headless PNG, Cupertino-style switches, pickers, action sheets and navigation bars, localized number/date patterns and Arabic RTL. | Reusable desktop/mobile/web hosts and services, device channels, browser accessibility and Orca speech verification, ICU/CLDR formats, schedulers and engine integration, system semantics and physics, native UIKit rendering, preview tooling and native view embedding. |
-| Repository examples | Minimal scene, layered interaction and rendering, gallery, calculator, notes, settings, archive queue, a GTK task manager with JSON persistence, a local JSON Feed reader, a bar/line dashboard, a local chat, a playable minesweeping puzzle, a Markdown editor/preview, a file manager, an image slideshow, a personal-finance ledger, a local music player, a vector drawing editor and a notes workspace with HTTP sync. | Native channels and Swift integration, embedded views and textures, splash screens and multiwindow, plus the rest of the API example catalog. |
+| Platform and adjacent libraries | Host-neutral scene and event API, Linux GTK examples with native accessibility controls and entry IME, terminal ASCII, embeddable SVG, headless PNG, Cupertino-style switches, pickers, action sheets and navigation bars, localized number/date patterns and Arabic RTL. | Reusable desktop/mobile/web hosts and services, device channels, browser accessibility and Orca speech verification, ICU/CLDR formats, schedulers and engine integration, system semantics and physics, native UIKit rendering, internationalization parity, preview tooling and native view embedding. |
+| Repository examples | Minimal scene, layered interaction and rendering, gallery, calculator, notes, settings, archive queue, a GTK task manager with JSON persistence, a local JSON Feed reader, a bar/line dashboard, a local chat, a playable minesweeping puzzle, a Markdown editor/preview, a file manager, an image slideshow, a personal-finance ledger, a local music player, a vector drawing editor, a notes workspace with HTTP sync, and an equipment checkout desk with versioned JSON. | Native channels and Swift integration, embedded views and textures, splash screens and multiwindow, plus the rest of the API example catalog. |
 | Tooling | Watch and restart with a stable application state path, searchable scene dumps, an FPS overlay, reproducible Linux bundles and static SVG web export. | In-process code reload, interactive browser builds, live remote inspection, engine tracing and mobile packaging. |
-| Tests and docs | Getting-started guide, notes tutorial, widget API, cookbook, Flutter migration map and runnable examples, native unit and interaction tests, a scene tester with pumps, finders, taps and assertions, example smoke builds, desktop process protocol and restart coverage, deterministic text/SVG snapshots, GTK accessibility smoke, headless pixel goldens and a 10,000-row viewport benchmark in CI. | Full per-component API examples, device and browser integration, text raster goldens, broader performance and accessibility coverage, profiling and more migration walkthroughs. |
+| Tests and docs | Getting-started guide, notes tutorial, widget API, cookbook, Flutter migration map and runnable examples, native unit and interaction tests, a scene tester with pumps, finders, taps and assertions, example smoke builds, desktop process protocol and restart coverage, deterministic text/SVG snapshots, GTK accessibility smoke, headless pixel goldens, a public API snapshot, and viewport and keyed reconciliation benchmarks in CI. | Full per-component API examples, device and browser integration, text raster goldens, broader performance and accessibility coverage, profiling and more migration walkthroughs. |
 
 ## Limits
 

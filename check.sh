@@ -17,6 +17,8 @@ python3 tools/dev_smoke.py
 python3 tools/bundle_smoke.py
 yerux build --native bench/list.yx -o "$temp/list-bench"
 timeout 15s "$temp/list-bench"
+yerux build --native bench/reconcile.yx -o "$temp/reconcile-bench"
+timeout 15s "$temp/reconcile-bench"
 for manifest in examples/*/yerux.toml; do
   (
     cd "${manifest%/yerux.toml}"

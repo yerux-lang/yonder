@@ -1,0 +1,29 @@
+import yonder as ui
+import std.time
+
+fn page(reversed: Bool, page_size: Int) -> ui.Widget {
+  var items = List<ui.Widget>.new()
+  for i in 0..page_size {
+    let index = if reversed { page_size - i - 1 } else { i }
+    items.push(ui.keyed("item:{index}", ui.text("Equipment {index}")))
+  }
+  return ui.column(move items, 0)
+}
+
+fn main() {
+  let rows = 120
+  let rounds = 1000
+  let forward = page(false, rows)
+  let backward = page(true, rows)
+  var scene = ui.tree(forward, 60, rows)
+  let first = scene.elements.children.at(0).id
+  let beginning = time.monotonic_ns()
+  for i in 0..rounds {
+    let reversed = i % 2 == 0
+    if reversed { scene.rebuild(backward) } else { scene.rebuild(forward) }
+    let index = if reversed { rows - 1 } else { 0 }
+    assert(scene.elements.children.at(index).id == first)
+  }
+  let elapsed = time.monotonic_ns() - beginning
+  print("{rounds} rebuilds | {rows} keyed rows | {elapsed / 1000000} ms")
+}

@@ -6,7 +6,7 @@ dependencies = ["yonder"]
 
 [[package]]
 name = "yonder"
-version = "0.8.0"
+version = "1.0.0-rc1"
 kind = "path"
 source = "../.."
 dependencies = []

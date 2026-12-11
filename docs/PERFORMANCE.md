@@ -1,6 +1,6 @@
 # Painting dirty regions
 
-Build and run the benchmark with Yerux 2.1.0 from the package root.
+Build and run the benchmark with Yerux 2.1.2 from the package root.
 
 ```sh
 yerux build --native bench/list.yx -o /tmp/yonder-list
@@ -33,3 +33,24 @@ corresponding pixels.
 The host supplies the rectangle. Layout and reconciliation still run for the
 whole visible tree. Repaint the whole viewport when scrolling, resizing or
 switching palette unless the host can compute correct damage for the change.
+
+## 1.0.0-rc1 measurements
+
+On Linux x86-64 (AMD Ryzen 5 4600H), using Yerux 2.1.2 with the native backend, the table reports medians
+of three invocations of each executable. Timings exclude compilation and are informational in CI.
+
+| Workload | Median | Work checked |
+| --- | ---: | --- |
+| Scroll a 10,000-item virtual list and render 200 frames | 11.68 ms | 4,899 rows built |
+| 1,500 full paints | 44 ms layout + 35 ms paint | 6,243,939 SVG bytes |
+| 1,500 dirty-tile paints | 44 ms layout + 6 ms paint | 875,448 SVG bytes |
+| 1,000 alternating reversals of 120 keyed siblings | 142 ms | element identity retained across each rebuild |
+
+The reversal includes reconciliation and layout. It reuses both widget descriptions and does no painting,
+so it isolates rebuild cost from widget construction and SVG encoding.
+
+```sh
+yerux build --native bench/list.yx -o /tmp/yonder-list
+yerux build --native bench/reconcile.yx -o /tmp/yonder-reconcile
+for run in 1 2 3; do /tmp/yonder-list; /tmp/yonder-reconcile; done
+```

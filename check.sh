@@ -39,6 +39,12 @@ for manifest in examples/*/yerux.toml; do
       grep -Fq 'Stalls will open at 10 a.m.' "$temp/filtered.ascii"
     fi
     case "${manifest%/yerux.toml}" in
+      examples/loan-desk)
+        "$temp/example" --interactive --write "$temp/loans.json" < fixtures/checkout.txt > "$temp/checkout.ascii"
+        grep -Fq "Loan recorded" "$temp/checkout.ascii"
+        "$temp/example" --open "$temp/loans.json" --svg --dark > "$temp/loans.svg"
+        grep -Fq "Projector | Équipe média" "$temp/loans.svg"
+        ;;
       examples/filecab)
         mkdir "$temp/library"
         printf 'mkdir New folder\nopen New folder\nup\nquit\n' |

@@ -1,0 +1,80 @@
+import std.json
+import std.text
+
+pub struct Item { label: String, holder: String }
+pub struct Catalog { items: List<Item> }
+
+pub fn sample() -> Catalog {
+  var items = List<Item>.new()
+  items.push(Item { label: String.from("Audio recorder"), holder: String.new() })
+  items.push(Item { label: String.from("Camera"), holder: String.from("Studio team") })
+  items.push(Item { label: String.from("Light meter"), holder: String.new() })
+  items.push(Item { label: String.from("Projector"), holder: String.new() })
+  items.push(Item { label: String.from("Wireless kit"), holder: String.from("Field team") })
+  return Catalog { items: move items }
+}
+
+fn valid_label(label: view String) -> Bool {
+  return !label.trim().is_empty() && label.len() <= 80 && !label.contains("\n") && !label.contains("\r")
+}
+
+pub fn lend(data: mut Catalog, index: Int, holder: view String) -> Result<Bool, String> {
+  if index < 0 || index >= data.items.len() { return Err("Select an item first") }
+  let name = holder.trim()
+  if !valid_label(name) { return Err("Enter a borrower name of 1 to 80 bytes on one line") }
+  if !data.items.at(index).holder.is_empty() { return Err("Item is already on loan") }
+  let label = data.items.at(index).label.clone()
+  data.items.set(index, Item { label: move label, holder: move name })
+  return Ok(true)
+}
+
+pub fn check_in(data: mut Catalog, index: Int) -> Result<Bool, String> {
+  if index < 0 || index >= data.items.len() { return Err("Select an item first") }
+  if data.items.at(index).holder.is_empty() { return Err("Item is already available") }
+  let label = data.items.at(index).label.clone()
+  data.items.set(index, Item { label: move label, holder: String.new() })
+  return Ok(true)
+}
+
+pub fn matches(item: view Item, needle: view String, available: Bool) -> Bool {
+  return (!available || item.holder.is_empty()) && text.to_lower(item.label).contains(text.to_lower(needle))
+}
+
+pub fn encode(data: view Catalog) -> String {
+  var rows = List<json.Value>.new()
+  for i in 0..data.items.len() {
+    let item = data.items.at(i)
+    var record = json.record()
+    record.put_str("label", item.label)
+    record.put_str("holder", item.holder)
+    rows.push(record.value())
+  }
+  var record = json.record()
+  record.put("version", json.Value.Int(1))
+  record.put("items", json.Value.Arr(move rows))
+  return json.to_string(record.value())
+}
+
+pub fn decode(contents: view String) -> Result<Catalog, String> {
+  let root = json.parse(contents).map_err(|_| String.from("Invalid inventory JSON"))?
+  if json.get_int(root, "version").unwrap_or(0) != 1 { return Err("Unsupported inventory version") }
+  var items = List<Item>.new()
+  var labels = Map<String, Bool>.new()
+  let equipment = json.get(root, "items")
+  match equipment {
+    Some(json.Value.Arr(rows)) => {
+      if rows.len() > 1000 { return Err("At most 1000 items are supported") }
+      for i in 0..rows.len() {
+        let row = rows.at(i)
+        let label = json.get_str(row, "label").ok_or("Expected an equipment label")?
+        let holder = json.get_str(row, "holder").ok_or("Expected a borrower field")?
+        if !valid_label(label) || (!holder.is_empty() && !valid_label(holder)) { return Err("Invalid equipment or borrower name") }
+        if labels.contains(label) { return Err("Duplicate equipment label") }
+        labels.insert(label.clone(), true)
+        items.push(Item { label: move label, holder: move holder })
+      }
+    }
+    _ => { return Err("Expected an array of equipment") }
+  }
+  return Ok(Catalog { items: move items })
+}

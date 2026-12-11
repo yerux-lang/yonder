@@ -1,0 +1,35 @@
+import catalog
+import desk
+import yonder as ui
+import yonder.painting
+
+test "a filtered loan and a return round-trip through the public scene" {
+  var state = desk.open(catalog.sample(), false)
+  var nav = desk.navigation()
+  var screen = desk.scene(state, nav)
+  assert(ui.press(state, nav, screen, "search"))
+  assert(ui.edit(state, nav, screen, "PROJECTOR", false))
+  let filtered = painting.ascii(painting.display(screen.render))
+  assert(filtered.contains("1 matching items") && !filtered.contains("Camera"))
+  assert(ui.press(state, nav, screen, "item:3"))
+  assert(ui.press(state, nav, screen, "lend"))
+  assert(state.message.contains("Enter a borrower"))
+  assert(ui.press(state, nav, screen, "borrower"))
+  assert(ui.edit(state, nav, screen, "  Équipe média  ", false))
+  assert(ui.press(state, nav, screen, "lend"))
+  assert(state.message.eq("Loan recorded"))
+  assert(ui.press(state, nav, screen, "theme") && state.dark)
+  let restored = catalog.decode(catalog.encode(state.inventory)).unwrap()
+  assert(restored.items.at(3).holder.eq("Équipe média"))
+  assert(ui.press(state, nav, screen, "check-in"))
+  assert(state.inventory.items.at(3).holder.is_empty())
+  assert(ui.press(state, nav, screen, "back") && nav.current().eq("inventory"))
+}
+
+test "the catalogue rejects ambiguous JSON and leaves an existing loan alone" {
+  var data = catalog.sample()
+  assert(catalog.lend(data, 1, "Different team").is_err())
+  assert(data.items.at(1).holder.eq("Studio team"))
+  assert(catalog.decode("{{\"version\":2,\"items\":[]}}").is_err())
+  assert(catalog.decode("{{\"version\":1,\"items\":[{{\"label\":\"Lens\",\"holder\":\"\"}},{{\"label\":\"Lens\",\"holder\":\"Sam\"}}]}}").is_err())
+}

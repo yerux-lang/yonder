@@ -1,0 +1,134 @@
+import catalog
+import yonder as ui
+import yonder.skin
+
+pub struct Desk {
+  inventory: catalog.Catalog,
+  selection: Int,
+  query: String,
+  borrower: String,
+  message: String,
+  only_available: Bool,
+  first: Int,
+  dark: Bool,
+}
+
+pub fn open(inventory: catalog.Catalog, dark: Bool) -> Desk {
+  return Desk {
+    inventory: move inventory, selection: -1, query: String.new(), borrower: String.new(),
+    message: String.new(), only_available: false, first: 0, dark: dark,
+  }
+}
+
+pub fn navigation() -> ui.Navigator {
+  var nav = ui.navigator("inventory")
+  nav.register("loan")
+  return move nav
+}
+
+fn inventory(state: view Desk, tokens: view skin.Tokens) -> ui.Widget {
+  var children = List<ui.Widget>.new()
+  children.push(ui.text_field(tokens.roles, "search", "Search equipment", "search"))
+  children.push(ui.text("Filter: {state.query}"))
+  children.push(ui.setting_toggle(tokens.roles, "Available only", "available", state.only_available))
+  var found = List<Int>.new()
+  for i in 0..state.inventory.items.len() {
+    if catalog.matches(state.inventory.items.at(i), state.query, state.only_available) { found.push(i) }
+  }
+  if found.is_empty() {
+    children.push(ui.text("No matching equipment"))
+  } else {
+    let count = found.len()
+    children.push(ui.pinned_feed(ui.text("{count} matching items"), count, state.first, 8, 1, "scroll", |position| {
+      let index = found.at(position)
+      let item = state.inventory.items.at(index)
+      let status = if item.holder.is_empty() { String.from("Available") } else { item.holder.clone() }
+      return ui.keyed(item.label, ui.elevated_button(tokens.roles, "{item.label} | {status}", "item:{index}"))
+    }))
+  }
+  return ui.column(move children, 0)
+}
+
+fn details(state: view Desk, tokens: view skin.Tokens) -> ui.Widget {
+  let item = state.inventory.items.at(state.selection)
+  var children = List<ui.Widget>.new()
+  children.push(ui.text(item.label))
+  if item.holder.is_empty() {
+    children.push(ui.text_field(tokens.roles, "borrower", "Borrower name", "borrower"))
+    children.push(ui.text("Borrower: {state.borrower}"))
+    children.push(ui.elevated_button(tokens.roles, "Check out", "lend"))
+  } else {
+    children.push(ui.text("On loan to {item.holder}"))
+    children.push(ui.elevated_button(tokens.roles, "Check in", "check-in"))
+  }
+  children.push(ui.elevated_button(tokens.roles, "Back to inventory", "back"))
+  return ui.column(move children, 0)
+}
+
+fn report(state: mut Desk, result: Result<Bool, String>, success: view String) {
+  match move result {
+    Ok(_) => { state.message = success.clone() }
+    Err(problem) => { state.message = move problem }
+  }
+}
+
+impl ui.StatefulWidget for Desk {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let tokens = skin.standard(self.dark)
+    var rows = List<ui.Widget>.new()
+    rows.push(ui.setting_toggle(tokens.roles, "Dark theme", "theme", self.dark))
+    if nav.current().eq("loan") {
+      rows.push(details(self, tokens))
+    } else {
+      rows.push(inventory(self, tokens))
+    }
+    rows.push(ui.semantic(ui.Role.Status, "Loan status", ui.text(self.message)))
+    return ui.scaffold(tokens.roles, ui.app_bar(tokens.roles, "Equipment Loan Desk"), ui.column(move rows, 0))
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    match event.kind {
+      ui.EventKind.Change => {
+        if event.action.eq("search") { self.query = event.value.clone(); self.first = 0 }
+        if event.action.eq("borrower") { self.borrower = event.value.clone() }
+      }
+      ui.EventKind.Scroll => {
+        if event.action.eq("scroll") {
+          var position = 0
+          if event.value.parse_int(position) { self.first = position }
+        }
+      }
+      ui.EventKind.Tap => {
+        let action = event.action.clone()
+        if action.eq("theme") { self.dark = !self.dark }
+        else if action.eq("available") { self.only_available = !self.only_available; self.first = 0 }
+        else if action.eq("back") { let _ = nav.pop(); self.message = String.new() }
+        else if action.starts_with("item:") {
+          var index = -1
+          if action.slice(5, action.len()).parse_int(index) && index >= 0 && index < self.inventory.items.len() && !nav.current().eq("loan") {
+            self.selection = index
+            self.borrower = String.new()
+            self.message = String.new()
+            let _ = nav.push("loan")
+          }
+        } else if nav.current().eq("loan") {
+          if action.eq("lend") {
+            let selection = self.selection
+            let borrower = self.borrower.clone()
+            let result = catalog.lend(self.inventory, selection, borrower)
+            report(self, move result, "Loan recorded")
+          } else if action.eq("check-in") {
+            let selection = self.selection
+            let result = catalog.check_in(self.inventory, selection)
+            report(self, move result, "Return recorded")
+          }
+        }
+      }
+      _ => {}
+    }
+  }
+}
+
+pub fn scene(state: view Desk, nav: view ui.Navigator) -> ui.Tree {
+  return ui.tree(state.build(nav), 56, 18)
+}

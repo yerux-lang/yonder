@@ -1,0 +1,8 @@
+press search
+type projector
+press item:3
+press borrower
+type Équipe média
+press lend
+press theme
+quit

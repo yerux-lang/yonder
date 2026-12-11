@@ -1,0 +1,70 @@
+import catalog
+import desk
+import yonder as ui
+import yonder.painting
+import std.env
+import std.fs
+import std.io
+
+fn session(state: mut desk.Desk, nav: mut ui.Navigator, screen: mut ui.Tree) -> Result<Bool, String> {
+  while true {
+    let line = io.read_line().map_err(|error| error.show())?
+    match move line {
+      Some(command) => {
+        if command.eq("quit") { return Ok(true) }
+        if command.starts_with("press ") {
+          let action = command.slice(6, command.len())
+          if !ui.press(state, nav, screen, action) { return Err("Unknown visible action: {action}") }
+        } else if command.starts_with("type ") {
+          if !ui.edit(state, nav, screen, command.slice(5, command.len()), false) { return Err("Focus an input first") }
+        } else if !command.is_empty() { return Err("Use press ACTION, type TEXT or quit") }
+      }
+      None => { return Ok(true) }
+    }
+  }
+  return Ok(true)
+}
+
+fn run() -> Result<Bool, String> {
+  let args = env.args()
+  var data = catalog.sample()
+  var output = String.new()
+  var dark = false
+  var svg = false
+  var interactive = false
+  var i = 1
+  while i < args.len() {
+    let arg = args.at(i)
+    if arg.eq("--dark") { dark = true }
+    else if arg.eq("--svg") { svg = true }
+    else if arg.eq("--interactive") { interactive = true }
+    else if (arg.eq("--open") || arg.eq("--write")) && i + 1 < args.len() {
+      i = i + 1
+      let path = args.at(i)
+      if arg.eq("--open") {
+        let contents = fs.read_to_string_limit(path, 1048576).map_err(|error| error.show())?
+        data = catalog.decode(contents)?
+      } else { output = path.clone() }
+    } else { return Err("Usage: loan_desk [--open FILE] [--write FILE] [--interactive] [--svg] [--dark]") }
+    i = i + 1
+  }
+  var state = desk.open(move data, dark)
+  var nav = desk.navigation()
+  var screen = desk.scene(state, nav)
+  if interactive { let _ = session(state, nav, screen)? }
+  if !output.is_empty() {
+    let _ = fs.write(output, catalog.encode(state.inventory)).map_err(|error| error.show())?
+  }
+  let image = painting.display(screen.render)
+  let scheme = if state.dark { painting.ColorScheme.Dark } else { painting.ColorScheme.Light }
+  let frame = if svg { painting.svg_scheme(image, scheme) } else { painting.ascii(image) }
+  let _ = io.write_stdout(frame).map_err(|error| error.show())?
+  return Ok(true)
+}
+
+fn main() {
+  match run() {
+    Ok(_) => {}
+    Err(error) => { let _ = io.write_stderr("{error}\n"); io.exit(1) }
+  }
+}

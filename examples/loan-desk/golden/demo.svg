@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="448" height="288" viewBox="0 0 448 288">
+  <rect x="0" y="0" width="448" height="288" fill="#f8f9fc"/>
+  <rect x="0" y="0" width="448" height="48" fill="#245463"/>
+  <text x="8" y="28" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="152" lengthAdjust="spacingAndGlyphs">Equipment Loan Desk</text>
+  <rect x="0" y="48" width="128" height="16" fill="#4a6874"/>
+  <text x="8" y="60" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="112" lengthAdjust="spacingAndGlyphs">[ ] Dark theme</text>
+  <rect x="0" y="64" width="144" height="16" fill="#4a6874"/>
+  <text x="8" y="76" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="128" lengthAdjust="spacingAndGlyphs">Search equipment</text>
+  <text x="0" y="92" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="64" lengthAdjust="spacingAndGlyphs">Filter: </text>
+  <rect x="0" y="96" width="160" height="16" fill="#4a6874"/>
+  <text x="8" y="108" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="144" lengthAdjust="spacingAndGlyphs">[ ] Available only</text>
+  <text x="0" y="124" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="128" lengthAdjust="spacingAndGlyphs">5 matching items</text>
+  <rect x="0" y="128" width="448" height="16" fill="#245463"/>
+  <text x="8" y="140" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="208" lengthAdjust="spacingAndGlyphs">Audio recorder | Available</text>
+  <rect x="0" y="144" width="448" height="16" fill="#245463"/>
+  <text x="8" y="156" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="160" lengthAdjust="spacingAndGlyphs">Camera | Studio team</text>
+  <rect x="0" y="160" width="448" height="16" fill="#245463"/>
+  <text x="8" y="172" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="184" lengthAdjust="spacingAndGlyphs">Light meter | Available</text>
+  <rect x="0" y="176" width="448" height="16" fill="#245463"/>
+  <text x="8" y="188" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="168" lengthAdjust="spacingAndGlyphs">Projector | Available</text>
+  <rect x="0" y="192" width="448" height="16" fill="#245463"/>
+  <text x="8" y="204" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="200" lengthAdjust="spacingAndGlyphs">Wireless kit | Field team</text>
+</svg>

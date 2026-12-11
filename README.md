@@ -1,5 +1,7 @@
 # yonder
 
+**Documentation:** <https://yerux-lang.github.io/yonder/>
+
 Widgets and layout in [Yerux](https://github.com/yerux-lang/yerux) without a window:
 you build a tree of widgets from your state, feed it taps and text, and get a frame as text or SVG.
 

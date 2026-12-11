@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add a getting-started guide, notes tutorial, widget API reference, cookbook and Flutter migration map.
+
 ## 0.5.0
 
 - Expose hierarchical semantics, focus by semantic ID, a dual-color SVG focus outline, and contrast and label audits. Task Desk provides native GTK screen-reader controls.

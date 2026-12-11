@@ -18,6 +18,14 @@ Then depend on this repository from your `yerux.toml`:
 yonder = { path = "../yonder" }
 ```
 
+## Guides
+
+- [Getting started](docs/GETTING_STARTED.md)
+- [Build a notes app](docs/NOTES_TUTORIAL.md)
+- [Widget API](docs/WIDGETS.md)
+- [Cookbook](docs/COOKBOOK.md)
+- [Moving a Flutter app to Yonder](docs/FLUTTER_MIGRATION.md)
+
 ## Five minutes
 
 ```yerux
@@ -353,7 +361,7 @@ and `docs` directories. Coverage below is by capability.
 | Material | Color/type/spacing tokens, light/dark SVG palettes, app bars, scaffold, buttons, fields, progress, dialogs, tabs, tables, toggles, dropdowns, sliders, checkboxes/radios, date picking, autocomplete, modal drawers, cards, snackbars, floating actions, sortable and paginated tables with selection, expandable trees, steps, paired tabs and content, bottom panels, tooltips and context menus. | Inherited component themes and interactive state styles, adaptive controls, date ranges and automatic component localization, floating hover overlays, other sheet/navigation variants, visual effects and font families. |
 | Platform and adjacent libraries | Host-neutral scene and event API, Linux GTK example with native accessibility controls, terminal ASCII, embeddable SVG, headless PNG, localized number/date patterns and Arabic RTL. | Reusable desktop/mobile/web hosts and services, device channels, browser accessibility and Orca speech verification, ICU/CLDR formats, schedulers and engine integration, system semantics and physics, Cupertino components, preview tooling and native view embedding. |
 | Repository examples | Minimal scene, layered interaction and rendering, gallery, calculator, notes, settings, archive queue, a GTK task manager with JSON persistence, a local JSON Feed reader, a bar/line dashboard, a local chat, a playable minesweeping puzzle, a Markdown editor/preview, a file manager and a PNG slideshow. | Native channels and Swift integration, embedded views and textures, splash screens and multiwindow, plus the rest of the API example catalog. |
-| Tests and docs | API reference and runnable examples in the README, native unit and interaction tests, a scene tester with pumps, finders, taps and assertions, example smoke builds, desktop process protocol and restart coverage, deterministic text/SVG snapshots, GTK accessibility smoke, headless pixel goldens and a 10,000-row viewport benchmark in CI. | Full per-component API examples, device and browser integration, text raster goldens, broader performance and accessibility coverage, profiling and migration guides. |
+| Tests and docs | API reference and runnable examples in the README, native unit and interaction tests, a scene tester with pumps, finders, taps and assertions, example smoke builds, desktop process protocol and restart coverage, deterministic text/SVG snapshots, GTK accessibility smoke, headless pixel goldens and a 10,000-row viewport benchmark in CI. | Full per-component API examples, device and browser integration, text raster goldens, broader performance and accessibility coverage, profiling and more migration walkthroughs. |
 
 ## Limits
 

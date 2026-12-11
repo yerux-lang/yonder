@@ -1,0 +1,24 @@
+# Moving a Flutter app to Yonder
+
+Begin with one screen. Port its data and actions, rebuild its widget tree,
+then choose an output host. The same state and tests can run headlessly.
+
+| Flutter concept | Yonder concept | Porting change |
+| --- | --- | --- |
+| `Widget`, `StatelessWidget` | `Widget`, `ui.StatelessWidget` or a builder function | Compose owned widget children with functions. |
+| `StatefulWidget`, `State`, `setState` | App struct implementing `ui.StatefulWidget` | Receive typed event kinds and named actions in `set_state`; let dispatch rebuild the frame. |
+| `BuildContext`, inherited values | `bindings`, explicit parameters and typed scopes | Pass host services and data into the application. |
+| `Key`, `Element` | `ui.keyed`, `ui.Element`, `ui.Tree` | Keep keys unique among siblings and stable across rebuilds. |
+| `Row`, `Column`, `Flex`, `Expanded`, `Stack` | `row`, `column`, `flex`, `expanded`, `stack` | Sizes use integer cells. Constraints go down and sizes come back up. |
+| `LayoutBuilder`, `SafeArea`, `GridView` | `by_width`, `inset_area`, `grid` or `matrix` | Supply breakpoints and safe insets from your app or host. |
+| `ListView.builder`, pinned header | `virtual_list`, `pinned_feed` | Keep a controlled offset and fixed row height. |
+| `TextEditingController`, `Form` | Controlled fields, `forms`, `textwork` | Route host text edits explicitly, including composition when needed. |
+| `Navigator`, `ModalRoute` | `Navigator`, `route_view`, `dialog` | Model route names and restoration data in the app. |
+| `CustomPainter`, `Canvas` | `painted_board`, `vector.Picture` | Emit portable drawing commands and render SVG through `painting`. |
+| `AnimationController`, `Ticker` | `motion` timelines and host ticks | Pass time from the host or pump ticks deterministically in tests. |
+| `Semantics`, keyboard focus | `semantic`, `Tree.semantics()`, `focus_next` | Expose semantic nodes through the host accessibility bridge. |
+| `WidgetTester`, golden files | `yonder.test`, ASCII/SVG/PNG captures | Test by action or role and pin renderer settings for captures. |
+
+Native windows, plugin/device APIs, IME integration, raster compositing and
+deployment are host responsibilities. Use the [coverage table](../README.md#flutter-reference-coverage)
+to scope screens before porting.

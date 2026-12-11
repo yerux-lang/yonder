@@ -49,6 +49,15 @@ for manifest in examples/*/yerux.toml; do
         diff -u "$temp/inkpad.md" "$temp/saved.md"
         grep -Fq 'font-weight="bold"' "$temp/inkpad.svg"
         ;;
+      examples/ycanvas)
+        printf 'ink 1\ndown 20 20\nmove 80 20\nup 80 60\nquit\n' |
+          "$temp/example" --empty --interactive --write "$temp/drawing.svg" > "$temp/drawing.ascii"
+        grep -Fq 'Strokes: 1' "$temp/drawing.ascii"
+        grep -Fq 'stroke="rgb(177,68,41)" stroke-width="3" d="M20 20 L80 20 L80 60 ' "$temp/drawing.svg"
+        if [[ "${YONDER_GTK_SMOKE:-0}" == 1 ]]; then
+          timeout --kill-after=2s 30s /usr/bin/python3 tests/desktop_smoke.py "$temp/example"
+        fi
+        ;;
       examples/ytunes)
         python3 tests/playback.py "$temp/example"
         ;;

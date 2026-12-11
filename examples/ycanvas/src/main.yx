@@ -1,0 +1,87 @@
+import canvas
+import yonder.painting
+import std.env
+import std.fs
+import std.io
+import std.text
+
+fn command(model: mut canvas.Canvas, line: view String) -> Bool {
+  let words = text.split_ws(line)
+  if words.is_empty() { return false }
+  let action = words.at(0)
+  if words.len() == 1 {
+    if action.eq("show") { return true }
+    if action.eq("undo") { model.undo(); return true }
+    if action.eq("redo") { model.redo(); return true }
+    if action.eq("clear") { model.clear(); return true }
+    if action.eq("cancel") { model.cancel(); return true }
+  }
+  if words.len() == 2 && action.eq("ink") {
+    var ink = 0
+    return words.at(1).parse_int(ink) && model.color(ink)
+  }
+  if words.len() == 3 {
+    var x = 0
+    var y = 0
+    if !words.at(1).parse_int(x) || !words.at(2).parse_int(y) { return false }
+    if action.eq("down") { model.start(x, y); return true }
+    if action.eq("move") { model.extend(x, y); return true }
+    if action.eq("up") { model.finish(x, y); return true }
+  }
+  return false
+}
+
+fn capture(model: view canvas.Canvas, svg: Bool, surface: Bool) -> String {
+  let tree = if surface { canvas.surface(model) } else { canvas.scene(model) }
+  let display = painting.display(tree.render)
+  if svg { return painting.svg(display) }
+  return painting.ascii(display)
+}
+
+fn run() -> Result<Bool, String> {
+  let args = env.args()
+  var svg = false
+  var interactive = false
+  var protocol = false
+  var empty = false
+  var save = String.new()
+  var i = 1
+  while i < args.len() {
+    let arg = args.at(i)
+    if arg.eq("--svg") { svg = true }
+    else if arg.eq("--interactive") { interactive = true }
+    else if arg.eq("--desktop-protocol") { interactive = true; protocol = true; empty = true }
+    else if arg.eq("--empty") { empty = true }
+    else if arg.eq("--write") && i + 1 < args.len() { i = i + 1; save = args.at(i).clone() }
+    else { return Err("Usage: ycanvas [--empty] [--svg] [--interactive] [--write FILE]") }
+    i = i + 1
+  }
+  var model = if empty { canvas.blank() } else { canvas.demo() }
+  while interactive {
+    let line = io.read_line().map_err(|error| error.show())?
+    match move line {
+      Some(value) => {
+        if value.eq("quit") { break }
+        if !command(model, value) { return Err("Unknown drawing command") }
+        if protocol {
+          let _ = io.write_stdout(capture(model, true, true)).map_err(|error| error.show())?
+        }
+      }
+      None => { break }
+    }
+  }
+  if !save.is_empty() {
+    let _ = fs.write(save, capture(model, true, true)).map_err(|error| error.show())?
+  }
+  if !protocol {
+    let _ = io.write_stdout(capture(model, svg, false)).map_err(|error| error.show())?
+  }
+  return Ok(true)
+}
+
+fn main() {
+  match run() {
+    Ok(_) => {}
+    Err(error) => { let _ = io.write_stderr("{error}\n"); io.exit(1) }
+  }
+}

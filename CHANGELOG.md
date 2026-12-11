@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add the Ycanvas drawing editor with GTK pointer input, undo/redo and SVG export.
+
 - Add the Ytunes local music player with a virtual library, queue, playback controls and a headless audio test.
 
 - Add SVG replacement tiles for dirty rectangles and profile full versus partial paint on the 10,000-row benchmark.

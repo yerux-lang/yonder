@@ -1,0 +1,39 @@
+import canvas
+import yonder.painting
+
+test "bounded stroke coordinates, cancellation and undo/redo" {
+  var drawing = canvas.blank()
+  drawing.extend(100, 100)
+  assert(drawing.strokes.is_empty())
+  drawing.start(-1, 24)
+  drawing.extend(-2, 24)
+  drawing.finish(350, 200)
+  assert(drawing.strokes.at(0).points.len() == 2)
+  let svg = painting.svg(painting.display(canvas.surface(drawing).render))
+  assert(svg.contains("M0 24 L319 191"))
+  drawing.undo()
+  assert(drawing.strokes.is_empty())
+  drawing.redo()
+  assert(drawing.strokes.len() == 1)
+  drawing.start(4, 5)
+  drawing.cancel()
+  drawing.finish(9, 10)
+  assert(drawing.strokes.len() == 1)
+  drawing.clear()
+  drawing.redo()
+  assert(drawing.strokes.is_empty())
+}
+
+test "new edits clear redo and keep each stroke's original ink" {
+  var drawing = canvas.demo()
+  assert(drawing.strokes.len() == 3)
+  drawing.undo()
+  assert(drawing.undone.len() == 1)
+  assert(drawing.color(1))
+  assert(!drawing.color(3))
+  drawing.start(8, 8)
+  drawing.finish(8, 8)
+  assert(drawing.undone.is_empty())
+  let svg = painting.svg(painting.display(canvas.surface(drawing).render))
+  assert(svg.contains("M8 8 L9 8") && svg.contains("rgb(177,68,41)") && svg.contains("rgb(20,109,121)"))
+}

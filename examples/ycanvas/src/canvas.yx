@@ -1,0 +1,156 @@
+import yonder as ui
+import yonder.vector
+import std.math
+
+pub const WIDTH: Int = 320
+pub const HEIGHT: Int = 192
+
+pub struct Stroke { ink: Int, points: List<vector.Point> }
+pub struct Canvas {
+  strokes: List<Stroke>,
+  undone: List<Stroke>,
+  current: Stroke,
+  drawing: Bool,
+  ink: Int,
+}
+
+fn stroke(ink: Int) -> Stroke {
+  return Stroke { ink: ink, points: List<vector.Point>.new() }
+}
+
+pub fn blank() -> Canvas {
+  return Canvas {
+    strokes: List<Stroke>.new(),
+    undone: List<Stroke>.new(),
+    current: stroke(0),
+    drawing: false,
+    ink: 0,
+  }
+}
+
+impl Canvas {
+  fn color(mut self, index: Int) -> Bool {
+    if index < 0 || index >= 3 { return false }
+    self.ink = index
+    return true
+  }
+
+  fn start(mut self, x: Int, y: Int) {
+    if self.drawing || self.strokes.len() >= 512 { return }
+    self.current = stroke(self.ink)
+    self.drawing = true
+    self.extend(x, y)
+  }
+
+  fn extend(mut self, x: Int, y: Int) {
+    if !self.drawing || self.current.points.len() >= 2048 { return }
+    let point = vector.Point { x: math.clamp(x, 0, WIDTH - 1), y: math.clamp(y, 0, HEIGHT - 1) }
+    let n = self.current.points.len()
+    if n > 0 {
+      let previous = self.current.points.at(n - 1)
+      if previous.x == point.x && previous.y == point.y { return }
+    }
+    self.current.points.push(point)
+  }
+
+  fn finish(mut self, x: Int, y: Int) {
+    if !self.drawing { return }
+    self.extend(x, y)
+    let completed = self.current.points.clone()
+    self.current.points.clear()
+    self.strokes.push(Stroke { ink: self.current.ink, points: move completed })
+    self.undone.clear()
+    self.drawing = false
+  }
+
+  fn cancel(mut self) {
+    self.current.points.clear()
+    self.drawing = false
+  }
+
+  fn undo(mut self) {
+    self.cancel()
+    if self.strokes.is_empty() { return }
+    let completed = self.strokes.remove(self.strokes.len() - 1)
+    self.undone.push(move completed)
+  }
+
+  fn redo(mut self) {
+    self.cancel()
+    if self.undone.is_empty() { return }
+    let completed = self.undone.remove(self.undone.len() - 1)
+    self.strokes.push(move completed)
+  }
+
+  fn clear(mut self) {
+    self.cancel()
+    self.strokes.clear()
+    self.undone.clear()
+  }
+}
+
+fn paint_stroke(picture: mut vector.Picture, stroke: view Stroke) {
+  let palette = [0x146d79, 0xb14429, 0x342b62]
+  let rgb = palette.at(stroke.ink)
+  let first = stroke.points.at(0)
+  var path = vector.trace()
+  path.begin(first.x, first.y)
+  if stroke.points.len() == 1 {
+    path.edge(first.x + 1, first.y)
+  }
+  for i in 1..stroke.points.len() {
+    let point = stroke.points.at(i)
+    path.edge(point.x, point.y)
+  }
+  picture.draw(move path, vector.Pigment.Absent, vector.Pigment.Solid(rgb), 3)
+}
+
+fn panel(canvas: view Canvas) -> ui.Widget {
+  let board = ui.painted_board(WIDTH / 8, HEIGHT / 16, |_size| {
+    var picture = vector.picture()
+    for i in 0..canvas.strokes.len() { paint_stroke(picture, canvas.strokes.at(i)) }
+    if canvas.drawing { paint_stroke(picture, canvas.current) }
+    return move picture
+  })
+  return ui.container(ui.Ink.Surface, ui.labeled("Drawing canvas", move board))
+}
+
+pub fn surface(canvas: view Canvas) -> ui.Tree {
+  return ui.tree(panel(canvas), WIDTH / 8, HEIGHT / 16)
+}
+
+pub fn scene(canvas: view Canvas) -> ui.Tree {
+  let color = match canvas.ink {
+    0 => { "Teal" }
+    1 => { "Rust" }
+    _ => { "Indigo" }
+  }
+  var children = List<ui.Widget>.new()
+  children.push(ui.text("Ycanvas  |  Pen: {color}"))
+  children.push(ui.text("Strokes: {canvas.strokes.len()}  |  Redo: {canvas.undone.len()}"))
+  children.push(panel(canvas))
+  return ui.tree(ui.padding(1, ui.column(move children, 0)), WIDTH / 8 + 2, HEIGHT / 16 + 4)
+}
+
+pub fn demo() -> Canvas {
+  var result = blank()
+  result.start(24, 158)
+  result.extend(96, 51)
+  result.extend(142, 119)
+  result.extend(212, 34)
+  result.finish(287, 158)
+  let _ = result.color(1)
+  result.start(252, 48)
+  result.extend(259, 33)
+  result.extend(275, 26)
+  result.extend(290, 33)
+  result.extend(297, 48)
+  result.extend(290, 63)
+  result.extend(275, 70)
+  result.extend(259, 63)
+  result.finish(252, 48)
+  let _ = result.color(2)
+  result.start(24, 167)
+  result.finish(287, 167)
+  return move result
+}

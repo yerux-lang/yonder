@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="336" height="256" viewBox="0 0 336 256">
+  <text x="8" y="28" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="184" lengthAdjust="spacingAndGlyphs">Ycanvas  |  Pen: Indigo</text>
+  <text x="8" y="44" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="176" lengthAdjust="spacingAndGlyphs">Strokes: 3  |  Redo: 0</text>
+  <rect x="8" y="48" width="320" height="192" fill="#f8f9fc"/>
+  <svg x="8" y="48" width="320" height="192" viewBox="0 0 320 192" overflow="hidden">
+    <path fill="none" stroke="rgb(20,109,121)" stroke-width="3" d="M24 158 L96 51 L142 119 L212 34 L287 158 "/>
+    <path fill="none" stroke="rgb(177,68,41)" stroke-width="3" d="M252 48 L259 33 L275 26 L290 33 L297 48 L290 63 L275 70 L259 63 L252 48 "/>
+    <path fill="none" stroke="rgb(52,43,98)" stroke-width="3" d="M24 167 L287 167 "/>
+  </svg>
+</svg>

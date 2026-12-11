@@ -169,3 +169,18 @@ for the tree, input, form, renderer and state APIs.
 | `locale.Catalog.render` | Build using a locale catalog and mirror layout when required. |
 | `motion.Morph.wrap`, `motion.Fade.wrap` | Apply the currently sampled shape or opacity to a child. |
 | `motion.Flight.layer(screen, artwork)` | Paint shared transition artwork above the active screen. |
+
+## Adaptive controls
+
+| Constructor | Use |
+| --- | --- |
+| `adaptive.switch_control` | Material checkbox-style switch or Cupertino-style slider with the same controlled selected state. |
+| `adaptive.picker` | Expand a menu or radio-style picker with `{action}:open`. Choices emit the base action and their value. |
+| `adaptive.action_sheet` | Show a centered dialog or a bottom-aligned sheet. Cancel restores access to the background. |
+| `adaptive.navigation_bar` | Render a title with optional Back and trailing actions in either style. |
+| `adaptive.chip` | Render a controlled selectable chip. |
+| `adaptive.search_bar` | Edit a query. The clear button emits `{action}:clear`. |
+| `adaptive.tooltip` | Show a tooltip after host hover delay, or immediately when keyboard-focused. |
+| `adaptive.expansion_panel` | Toggle access to expanded content using a labeled control. |
+| `adaptive.loader`, `adaptive.skeleton` | Provide a labeled determinate or tick-driven loader and fixed-space placeholders. |
+| `controls.date_range_picker` | Display the selected inclusive range. The base action selects a day, and `{action}:month` selects the visible month. |

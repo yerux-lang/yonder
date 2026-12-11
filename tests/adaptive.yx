@@ -1,0 +1,76 @@
+import adaptive
+import components
+import controls
+import painting
+import yonder as ui
+
+test "Cupertino controls preserve values, labels and modal input" {
+  let theme = ui.material()
+  let phone = adaptive.Style.Cupertino
+  var items = List<controls.Item>.new()
+  items.push(controls.item("Ocean", "blue"))
+  let picker = adaptive.picker(phone, theme, "Accent", "accent", items, "blue", true)
+  let screen = ui.tree(picker, 28, 5)
+  assert(screen.locate("accent:open").is_some())
+  assert(screen.keyboard_activate().is_none())
+  let switch = adaptive.switch_control(phone, theme, "Cloud sync", "sync", true)
+  let scene = ui.tree(switch, 28, 4)
+  let node = scene.target_at(2, 0).unwrap()
+  assert(node.role == ui.Role.Toggle && node.selected && node.value.eq("false"))
+  var menu = List<components.MenuItem>.new()
+  menu.push(components.MenuItem { label: String.from("Archive"), action: String.from("archive") })
+  let sheet = adaptive.action_sheet(phone, theme, move switch, "Options", menu, "cancel", true)
+  let modal = ui.tree(sheet, 30, 12)
+  assert(modal.locate("sync").is_none() && modal.locate("archive").is_some())
+  let bar = adaptive.navigation_bar(phone, theme, "Tools", "back", "Done", "done")
+  assert(ui.tree(bar, 32, 4).locate("done").is_some())
+}
+
+test "range selection normalizes dates and selects the inclusive interior" {
+  let theme = ui.material()
+  var range = controls.date_range()
+  assert(!range.choose("2025-02-29"))
+  assert(range.choose("2024-02-29") && range.choose("2024-02-27"))
+  assert(range.start.eq("2024-02-27") && range.end.eq("2024-02-29"))
+  let root = controls.date_range_picker(theme, 2024, 2, range, "date")
+  let screen = ui.tree(root, 42, 20)
+  var selected = false
+  let nodes = screen.accessibility()
+  for i in 0..nodes.len() {
+    let node = nodes.at(i)
+    if node.value.eq("2024-02-28") { selected = node.selected }
+  }
+  assert(selected)
+  assert(range.choose("2024-09-15") && range.end.is_empty())
+  range.reset()
+  assert(range.start.is_empty())
+}
+
+test "chips, search, loading states and expansion expose their controls" {
+  let theme = ui.material()
+  let search = adaptive.search_bar(theme, "Find", "query", "ember")
+  let chip = adaptive.chip(theme, "Saved", "saved", true)
+  let visible = adaptive.expansion_panel(theme, "Filters", "filters", true, move chip)
+  var children = List<ui.Widget>.new()
+  children.push(move search)
+  children.push(move visible)
+  children.push(adaptive.loader(theme, "Preparing", 20, -1, 1))
+  children.push(adaptive.skeleton(theme, "Loading results", 20, 3))
+  let screen = ui.tree(ui.column(move children, 1), 42, 18)
+  assert(screen.locate("query:clear").is_some() && screen.locate("saved").is_some())
+  assert(painting.ascii(painting.display(screen.render)).contains("Preparing.."))
+  let hidden = adaptive.expansion_panel(theme, "Filters", "filters", false, ui.elevated_button(theme, "Saved", "saved"))
+  assert(ui.tree(hidden, 42, 4).locate("saved").is_none())
+}
+
+test "tooltip delays pointer hover and opens immediately on keyboard focus" {
+  var hint = adaptive.tooltip_state(300)
+  hint.hover(true, 500)
+  hint.hover(true, 700)
+  assert(!hint.show(799) && hint.show(800))
+  hint.hover(false, 801)
+  assert(!hint.show(802))
+  hint.focused = true
+  let screen = ui.tree(adaptive.tooltip(ui.material(), ui.text("Help"), "Keyboard tip", hint, 802), 24, 6)
+  assert(painting.ascii(painting.display(screen.render)).contains("Keyboard tip"))
+}

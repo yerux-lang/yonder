@@ -146,6 +146,12 @@ fn month_button(theme: ui.Theme, number: Int, action: view String, label: view S
 
 /// A Gregorian calendar. The model owns the visible month and selected date.
 pub fn month_panel(theme: ui.Theme, year: Int, month: Int, selected: view String, action: view String) -> ui.Widget {
+  return calendar_panel(theme, year, month, selected, "", action)
+}
+
+fn date_number(value: Date) -> Int { return value.year * 10000 + value.month * 100 + value.day }
+
+fn calendar_panel(theme: ui.Theme, year: Int, month: Int, selected: view String, end: view String, action: view String) -> ui.Widget {
   let days = month_days(year, month)
   if days == 0 { return ui.text("Invalid month") }
   let ordinal = (year - 1) * 12 + month - 1
@@ -154,6 +160,8 @@ pub fn month_panel(theme: ui.Theme, year: Int, month: Int, selected: view String
   bar.push(ui.text(month_key(year, month)))
   bar.push(month_button(theme, ordinal + 1, action, "Next"))
 
+  let first = date_number(parse_date(selected).unwrap_or(Date { year: 0, month: 0, day: 0 }))
+  let last = date_number(parse_date(end).unwrap_or(Date { year: 0, month: 0, day: 0 }))
   var cells = List<ui.Widget>.new()
   cells.push(ui.text("Mo"))
   cells.push(ui.text("Tu"))
@@ -164,12 +172,48 @@ pub fn month_panel(theme: ui.Theme, year: Int, month: Int, selected: view String
   cells.push(ui.text("Su"))
   for i in 0..first_weekday(year, month) { cells.push(ui.text("")) }
   for day in 1..days + 1 {
-    let key = date_key(Date { year: year, month: month, day: day })
-    let control = ui.choice(theme, "{day}", key, action, key, ui.Role.OptionItem, key.eq(selected))
+    let date = Date { year: year, month: month, day: day }
+    let key = date_key(date)
+    let value = date_number(date)
+    let highlight = key.eq(selected) || (value >= first && value <= last)
+    let control = ui.choice(theme, "{day}", key, action, key, ui.Role.OptionItem, highlight)
     cells.push(ui.keyed(key, move control))
   }
   var calendar = List<ui.Widget>.new()
   calendar.push(ui.row(move bar, 1))
   calendar.push(ui.grid(7, 1, 0, move cells))
   return ui.column(move calendar, 1)
+}
+
+pub struct DateRange { start: String, end: String }
+
+pub fn date_range() -> DateRange { return DateRange { start: String.new(), end: String.new() } }
+
+impl DateRange {
+  /// An initial choice starts a range. The next choice completes it, in either order.
+  fn choose(mut self, value: view String) -> Bool {
+    let picked = parse_date(value)
+    if picked.is_none() { return false }
+    if self.start.is_empty() || !self.end.is_empty() {
+      self.start = value.clone()
+      self.end.clear()
+    } else if date_number(picked.unwrap()) < date_number(parse_date(self.start).unwrap_or(picked.unwrap())) {
+      self.end = self.start.clone()
+      self.start = value.clone()
+    } else {
+      self.end = value.clone()
+    }
+    return true
+  }
+
+  fn reset(mut self) { self.start.clear(); self.end.clear() }
+}
+
+/// The base action selects a day. The :month suffix changes the visible month.
+pub fn date_range_picker(theme: ui.Theme, year: Int, month: Int, range: view DateRange, action: view String) -> ui.Widget {
+  var pieces = List<ui.Widget>.new()
+  let label = if range.start.is_empty() { String.from("Choose a start date") } else if range.end.is_empty() { "Start: {range.start}. Choose an end date" } else { "{range.start} to {range.end}" }
+  pieces.push(ui.semantic(ui.Role.Status, label, ui.text(label)))
+  pieces.push(calendar_panel(theme, year, month, range.start, range.end, action))
+  return ui.column(move pieces, 1)
 }

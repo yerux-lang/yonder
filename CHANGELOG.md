@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add host-selected Cupertino-style switches, pickers, action sheets and navigation bars, plus chips, search, tooltips, loading placeholders, expansion panels and a date range picker.
+
 ## 0.6.0
 
 - Route distinct GTK touch contacts through the native Task Desk protocol and apply inertial panning to its list.

@@ -94,6 +94,10 @@ ASCII captures. The Task Desk protocol test uses Python 3 and the GNU `timeout` 
 
 ## Reference
 
+The [adaptive controls](docs/WIDGETS.md#adaptive-controls) support a
+host-selected Material or Cupertino style, search, expandable panels and
+date range selection.
+
 | `yonder` | |
 | --- | --- |
 | `text`, `colored_text`, `elevated_button`, `text_field` | leaves; the last two carry an `action` |

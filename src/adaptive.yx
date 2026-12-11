@@ -1,0 +1,114 @@
+// Controlled platform-style widgets. Applications choose the style per host.
+import yonder as ui
+import controls
+import components
+import std.math
+
+pub enum Style { Material, Cupertino }
+
+pub fn switch_control(style: Style, theme: ui.Theme, label: view String, action: view String, on: Bool) -> ui.Widget {
+  if style == Style.Material { return ui.setting_toggle(theme, label, action, on) }
+  let marker = if on { "( o)" } else { "(o )" }
+  let value = if on { "false" } else { "true" }
+  return ui.choice(theme, "{marker} {label}", label, action, value, ui.Role.Toggle, on)
+}
+
+pub fn picker(style: Style, theme: ui.Theme, label: view String, action: view String, items: view List<controls.Item>, value: view String, opened: Bool) -> ui.Widget {
+  if style == Style.Material { return controls.picker_menu(theme, label, action, items, value, opened) }
+  var choice = label.clone()
+  for i in 0..items.len() {
+    if items.at(i).value.eq(value) { choice = "{label}: {items.at(i).label}"; break }
+  }
+  var rows = List<ui.Widget>.new()
+  rows.push(ui.elevated_button(theme, choice, "{action}:open"))
+  if opened { rows.push(controls.pick_one(theme, action, items, value)) }
+  return ui.column(move rows, 0)
+}
+
+pub fn action_sheet(style: Style, theme: ui.Theme, background: ui.Widget, title: view String, actions: view List<components.MenuItem>, cancel: view String, opened: Bool) -> ui.Widget {
+  var choices = List<ui.Widget>.new()
+  for i in 0..actions.len() {
+    let choice = actions.at(i)
+    choices.push(ui.elevated_button(theme, choice.label, choice.action))
+  }
+  if style == Style.Cupertino { return components.bottom_panel(theme, move background, title, ui.column(move choices, 1), cancel, opened) }
+  return ui.dialog(theme, move background, title, ui.column(move choices, 1), cancel, opened)
+}
+
+pub fn navigation_bar(style: Style, theme: ui.Theme, title: view String, back: view String, trailing: view String, trailing_action: view String) -> ui.Widget {
+  var parts = List<ui.Widget>.new()
+  if !back.is_empty() { parts.push(ui.elevated_button(theme, "Back", back)) }
+  let caption = ui.colored_text(title, if style == Style.Cupertino { theme.on_surface } else { theme.on_primary })
+  if style == Style.Cupertino { parts.push(ui.expanded(1, ui.align(ui.Alignment.Center, ui.Alignment.Center, move caption))) }
+  else { parts.push(ui.expanded(1, move caption)) }
+  if !trailing_action.is_empty() { parts.push(ui.elevated_button(theme, trailing, trailing_action)) }
+  let background = if style == Style.Cupertino { theme.surface } else { theme.primary }
+  return ui.container(background, ui.padding(1, ui.row(move parts, 1)))
+}
+
+pub fn chip(theme: ui.Theme, label: view String, action: view String, selected: Bool) -> ui.Widget {
+  let marker = if selected { "+" } else { "-" }
+  return ui.choice(theme, "[{marker} {label}]", label, action, label, ui.Role.Check, selected)
+}
+
+pub fn search_bar(theme: ui.Theme, label: view String, action: view String, query: view String) -> ui.Widget {
+  var controls = List<ui.Widget>.new()
+  controls.push(ui.text(label))
+  controls.push(ui.expanded(1, ui.labeled(label, ui.text_field(theme, action, query, action))))
+  if !query.is_empty() { controls.push(ui.elevated_button(theme, "Clear", "{action}:clear")) }
+  return ui.row(move controls, 1)
+}
+
+pub fn expansion_panel(theme: ui.Theme, label: view String, action: view String, open: Bool, content: ui.Widget) -> ui.Widget {
+  let marker = if open { "-" } else { "+" }
+  var rows = List<ui.Widget>.new()
+  rows.push(ui.choice(theme, "{marker} {label}", label, action, label, ui.Role.Toggle, open))
+  if open { rows.push(move content) }
+  return ui.column(move rows, 1)
+}
+
+/// Keep layout stable while a load is in progress. Pass a percentage, or -1 and a host tick for indeterminate progress.
+pub fn loader(theme: ui.Theme, label: view String, width: Int, percent: Int, tick: Int) -> ui.Widget {
+  var rows = List<ui.Widget>.new()
+  if percent >= 0 {
+    rows.push(ui.text("{label} ({math.clamp(percent, 0, 100)}%)"))
+    rows.push(ui.progress(theme, width, percent))
+  } else {
+    let markers = [".", "..", "..."]
+    let phase = math.max(0, tick) % markers.len()
+    rows.push(ui.text("{label}{markers[phase]}"))
+    rows.push(ui.progress(theme, width, (phase + 1) * 25))
+  }
+  return ui.semantic(ui.Role.Status, label, ui.column(move rows, 0))
+}
+
+pub fn skeleton(theme: ui.Theme, label: view String, width: Int, lines: Int) -> ui.Widget {
+  var rows = List<ui.Widget>.new()
+  for i in 0..math.clamp(lines, 0, 128) {
+    let line_width = if i % 3 == 2 { math.max(1, width / 2) } else { width }
+    rows.push(ui.sized_box(line_width, 1, ui.container(theme.outline, ui.text(""))))
+  }
+  return ui.semantic(ui.Role.Status, label, ui.column(move rows, 0))
+}
+
+/// A host sends monotonic hover timestamps, or marks an action keyboard-focused.
+pub struct Tooltip { since: Int, hovering: Bool, focused: Bool, delay: Int }
+
+pub fn tooltip_state(delay: Int) -> Tooltip {
+  return Tooltip { since: 0, hovering: false, focused: false, delay: math.max(0, delay) }
+}
+
+impl Tooltip {
+  fn hover(mut self, inside: Bool, now: Int) {
+    if inside && !self.hovering { self.since = now }
+    self.hovering = inside
+  }
+
+  fn show(view self, now: Int) -> Bool {
+    return self.focused || (self.hovering && now.saturating_sub(self.since) >= self.delay)
+  }
+}
+
+pub fn tooltip(theme: ui.Theme, child: ui.Widget, label: view String, state: view Tooltip, now: Int) -> ui.Widget {
+  return components.hint(theme, move child, label, state.show(now))
+}

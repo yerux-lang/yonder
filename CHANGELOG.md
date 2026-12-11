@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add controlled dropdowns, sliders, checkboxes, radio groups, a Gregorian date picker and autocomplete.
+- Add UTF-8 scalar-based selection, caret movement and a scrollable multiline editor model, plus styled SVG text runs.
+- Add light/dark color, typography and spacing tokens with app bars, drawers, snackbars, cards and floating actions.
+- Add focal two-contact zoom and inertial pan for hosts that report contact IDs and time. The GTK example still uses mouse and wheel input.
+- Add a local JSON Feed reader and a bar/line dashboard with native interaction tests and reproducible captures.
+
 - Add SVG canvas paths, linear and radial gradients, strokes, callback painting and path clipping.
 - Recognize single-pointer holds, double taps and group-matched drops. Support wheel input for bounded and pinned lazy lists.
 - Animate named route pushes and pops with clipped directional slides.

@@ -10,6 +10,7 @@ pub struct Command {
   bounds: ui.Rect,
   ink: ui.Ink,
   caption: String,
+  face: ui.Face,
   picture: Option<vector.Picture>,
   local_x: Int,
   local_y: Int,
@@ -22,7 +23,7 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
   let visible = ui.intersect(bounds, clip)
   if visible.width == 0 || visible.height == 0 { return }
   if node.fill != ui.Ink.Clear {
-    out.push(Command { drawing: Drawing.Fill, bounds: visible, ink: node.fill, caption: String.new(), picture: None, local_x: 0, local_y: 0 })
+    out.push(Command { drawing: Drawing.Fill, bounds: visible, ink: node.fill, caption: String.new(), face: node.face, picture: None, local_x: 0, local_y: 0 })
   }
   if node.picture.is_some() {
     out.push(Command {
@@ -30,6 +31,7 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
       bounds: visible,
       ink: ui.Ink.Clear,
       caption: String.new(),
+      face: node.face,
       picture: node.picture.clone(),
       local_x: visible.x - bounds.x,
       local_y: visible.y - bounds.y
@@ -58,6 +60,7 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
           bounds: ui.Rect { x: start, y: bounds.y, width: x - start, height: 1 },
           ink: node.ink,
           caption: move caption,
+          face: node.face,
           picture: None,
           local_x: 0,
           local_y: 0
@@ -208,7 +211,14 @@ pub fn svg_with(frame: view DisplayList, palette: view Palette) -> String {
       out.push_str("  <rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" fill=\"{fill}\"/>\n")
     } else {
       let escaped = text.escape_html(command.caption)
-      out.push_str("  <text x=\"{x}\" y=\"{y + 12}\" fill=\"{fill}\" font-family=\"monospace\" font-size=\"13\" xml:space=\"preserve\" textLength=\"{w}\" lengthAdjust=\"spacingAndGlyphs\">{escaped}</text>\n")
+      let face = command.face
+      let pixels = math.clamp(face.pixels, 6, 16)
+      let baseline = if pixels > 13 { 14 } else { 12 }
+      out.push_str("  <text x=\"{x}\" y=\"{y + baseline}\" fill=\"{fill}\" font-family=\"monospace\" font-size=\"{pixels}\"")
+      if face.bold { out.push_str(" font-weight=\"bold\"") }
+      if face.italic { out.push_str(" font-style=\"italic\"") }
+      if face.underline { out.push_str(" text-decoration=\"underline\"") }
+      out.push_str(" xml:space=\"preserve\" textLength=\"{w}\" lengthAdjust=\"spacingAndGlyphs\">{escaped}</text>\n")
     }
   }
   out.push_str("</svg>\n")

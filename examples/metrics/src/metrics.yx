@@ -1,0 +1,176 @@
+import yonder as ui
+import yonder.controls
+import yonder.skin
+import yonder.textwork
+import yonder.touch
+import yonder.vector
+import std.math
+
+pub struct Dashboard {
+  series: String,
+  zoom: Int,
+  focal_zoom: Float,
+  shift: Float,
+  date: controls.Date,
+  year: Int,
+  month: Int,
+  calendar: Bool,
+  menu: Bool,
+}
+
+pub fn dashboard() -> Dashboard {
+  return Dashboard {
+    series: String.from("visits"),
+    zoom: 0,
+    focal_zoom: 1.0,
+    shift: 0.0,
+    date: controls.Date { year: 2026, month: 12, day: 1 },
+    year: 2026,
+    month: 12,
+    calendar: false,
+    menu: false,
+  }
+}
+
+fn series_data(series: view String) -> [Int; 7] {
+  if series.eq("orders") { return [13, 21, 19, 36, 42, 38, 51] }
+  return [28, 42, 33, 58, 50, 72, 83]
+}
+
+fn plot(size: ui.Size, values: view [Int; 7], bars: Bool, zoom: Float, pan: Float) -> vector.Picture {
+  let width = size.width * 8
+  let height = size.height * 16
+  let base = height - 10
+  let inset = 14
+  let step = (width - 2 * inset) / values.len()
+  var picture = vector.picture()
+  var clip = vector.trace()
+  clip.begin(inset, 0)
+  clip.edge(width - inset, 0)
+  clip.edge(width - inset, base)
+  clip.edge(inset, base)
+  clip.seal()
+  picture.clip_to(move clip)
+  for level in 0..5 {
+    let y = base - 1 - level * (base - 8) / 4
+    var rule = vector.trace()
+    rule.begin(inset, y)
+    rule.edge(width - inset, y)
+    picture.draw(move rule, vector.Pigment.Absent, vector.Pigment.Solid(0x9daabe), 1)
+  }
+  var line = vector.trace()
+  let bar_width = math.max(2, step / 2)
+  for i in 0..values.len() {
+    let center = inset + i * step + step / 2
+    let x = ((center - inset).to_float() * zoom + pan).to_int() + inset
+    let y = base - values[i] * (base - 8) / 100
+    if bars {
+      var bar = vector.trace()
+      bar.begin(x - bar_width / 2, base)
+      bar.edge(x - bar_width / 2, y)
+      bar.edge(x + bar_width / 2, y)
+      bar.edge(x + bar_width / 2, base)
+      bar.seal()
+      picture.draw(move bar, vector.Pigment.Solid(0x185d85), vector.Pigment.Absent, 0)
+    } else if i == 0 { line.begin(x, y) } else { line.edge(x, y) }
+  }
+  if !bars { picture.draw(move line, vector.Pigment.Absent, vector.Pigment.Solid(0x882548), 3) }
+  return move picture
+}
+
+fn chart(tokens: view skin.Tokens, title: view String, values: view [Int; 7], bars: Bool, zoom: Float, pan: Float) -> ui.Widget {
+  let board = ui.painted_board(37, 7, |size| { return plot(size, values, bars, zoom, pan) })
+  var content = List<ui.Widget>.new()
+  content.push(move board)
+  var summary = String.from("D1-D7")
+  for i in 0..values.len() { summary.push_str("  {values[i]}") }
+  content.push(ui.styled_text(summary, tokens.roles.on_primary, tokens.type.caption))
+  return skin.tile(tokens, title, ui.column(move content, 0))
+}
+
+impl Dashboard {
+  fn apply(mut self, delta: touch.Delta) {
+    let next = (self.focal_zoom * delta.zoom).max(0.75).min(3.0)
+    let ratio = next / self.focal_zoom
+    self.shift = (delta.center_x - (delta.center_x - delta.x - self.shift) * ratio).max(-640.0).min(280.0)
+    self.focal_zoom = next
+  }
+}
+
+impl ui.StatefulWidget for Dashboard {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let tokens = skin.standard(false)
+    let theme = tokens.roles
+    var choices = List<controls.Item>.new()
+    choices.push(controls.item("Visits", "visits"))
+    choices.push(controls.item("Orders", "orders"))
+    let values = series_data(self.series)
+    let scale = self.focal_zoom * (1.0 + self.zoom.to_float() * 0.1)
+    let date = controls.date_key(self.date)
+    var rows = List<ui.Widget>.new()
+    rows.push(skin.banner(tokens, "Traffic dashboard", "", "", "Date", "calendar"))
+    var selectors = List<ui.Widget>.new()
+    selectors.push(controls.picker_menu(theme, "Series", "series", choices, self.series, self.menu))
+    selectors.push(ui.range_track(theme, "Zoom", "zoom", 18, 12, self.zoom))
+    rows.push(ui.row(move selectors, tokens.space.roomy))
+    var runs = List<textwork.Run>.new()
+    runs.push(textwork.run("Sample week  ", theme.on_surface, tokens.type.heading))
+    runs.push(textwork.run(date, theme.on_surface, tokens.type.body))
+    rows.push(textwork.styled_line(runs))
+    var charts = List<ui.Widget>.new()
+    charts.push(chart(tokens, "Volume by day", values, true, scale, self.shift))
+    charts.push(chart(tokens, "Daily trend", values, false, scale, self.shift))
+    rows.push(ui.row(move charts, tokens.space.normal))
+    let content = ui.column(move rows, tokens.space.normal)
+    var calendar = List<ui.Widget>.new()
+    calendar.push(ui.elevated_button(theme, "Close calendar", "calendar"))
+    if self.calendar {
+      calendar.push(controls.month_panel(theme, self.year, self.month, date, "date"))
+    }
+    return skin.side_sheet(tokens, move content, 49, ui.column(move calendar, tokens.space.normal), self.calendar)
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    if event.action.eq("calendar") { self.calendar = !self.calendar; return }
+    if event.action.eq("series:open") { self.menu = !self.menu; return }
+    if event.action.eq("series") {
+      self.series = event.value.clone()
+      self.menu = false
+      return
+    }
+    if event.action.eq("zoom") { let _ = event.value.parse_int(self.zoom); return }
+    if event.action.eq("date:month") || event.action.eq("date") {
+      match controls.parse_date(event.value) {
+        Some(date) => {
+          self.year = date.year
+          self.month = date.month
+          if event.action.eq("date") { self.date = date; self.calendar = false }
+        }
+        None => {}
+      }
+    }
+  }
+}
+
+pub fn scene(model: view Dashboard, nav: view ui.Navigator) -> ui.Tree {
+  return ui.tree(model.build(nav), 80, 21)
+}
+
+fn apply_delta(model: mut Dashboard, delta: Option<touch.Delta>) {
+  match move delta {
+    Some(value) => { model.apply(value) }
+    None => {}
+  }
+}
+
+/// Replay host input with content-local SVG coordinates and a monotonic clock.
+pub fn replay_touch(model: mut Dashboard) {
+  var surface = touch.surface()
+  let _ = surface.down(8, 62.0, 44.0, 0)
+  let _ = surface.down(9, 158.0, 44.0, 0)
+  apply_delta(model, surface.move_to(9, 185.0, 44.0, 24))
+  let _ = surface.up(9, 25)
+  apply_delta(model, surface.move_to(8, 53.0, 44.0, 43))
+  let _ = surface.up(8, 46)
+  apply_delta(model, surface.advance(112))
+}

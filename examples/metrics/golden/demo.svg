@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="336" viewBox="0 0 640 336">
+  <rect x="0" y="0" width="640" height="48" fill="#245463"/>
+  <text x="8" y="30" fill="#ffffff" font-family="monospace" font-size="16" font-weight="bold" xml:space="preserve" textLength="136" lengthAdjust="spacingAndGlyphs">Traffic dashboard</text>
+  <rect x="584" y="16" width="48" height="16" fill="#245463"/>
+  <text x="592" y="28" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="32" lengthAdjust="spacingAndGlyphs">Date</text>
+  <rect x="0" y="64" width="144" height="16" fill="#245463"/>
+  <text x="8" y="76" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="128" lengthAdjust="spacingAndGlyphs">Series: Visits v</text>
+  <text x="160" y="76" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="144" lengthAdjust="spacingAndGlyphs">o-----------------</text>
+  <text x="0" y="110" fill="#17242a" font-family="monospace" font-size="16" font-weight="bold" xml:space="preserve" textLength="104" lengthAdjust="spacingAndGlyphs">Sample week  </text>
+  <text x="104" y="108" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="80" lengthAdjust="spacingAndGlyphs">2026-12-01</text>
+  <rect x="0" y="128" width="312" height="176" fill="#4a6874"/>
+  <text x="8" y="158" fill="#ffffff" font-family="monospace" font-size="16" font-weight="bold" xml:space="preserve" textLength="104" lengthAdjust="spacingAndGlyphs">Volume by day</text>
+  <svg x="8" y="160" width="296" height="112" viewBox="0 0 296 112" overflow="hidden">
+    <defs><clipPath id="clip-11"><path d="M14 0 L282 0 L282 102 L14 102 Z "/></clipPath></defs>
+    <g clip-path="url(#clip-11)">
+    <path fill="none" stroke="rgb(157,170,190)" stroke-width="1" d="M14 101 L282 101 "/>
+    <path fill="none" stroke="rgb(157,170,190)" stroke-width="1" d="M14 78 L282 78 "/>
+    <path fill="none" stroke="rgb(157,170,190)" stroke-width="1" d="M14 54 L282 54 "/>
+    <path fill="none" stroke="rgb(157,170,190)" stroke-width="1" d="M14 31 L282 31 "/>
+    <path fill="none" stroke="rgb(157,170,190)" stroke-width="1" d="M14 7 L282 7 "/>
+    <path fill="rgb(24,93,133)" stroke="none" stroke-width="0" d="M24 102 L24 76 L42 76 L42 102 Z "/>
+    <path fill="rgb(24,93,133)" stroke="none" stroke-width="0" d="M62 102 L62 63 L80 63 L80 102 Z "/>
+    <path fill="rgb(24,93,133)" stroke="none" stroke-width="0" d="M100 102 L100 71 L118 71 L118 102 Z "/>
+    <path fill="rgb(24,93,133)" stroke="none" stroke-width="0" d="M138 102 L138 48 L156 48 L156 102 Z "/>
+    <path fill="rgb(24,93,133)" stroke="none" stroke-width="0" d="M176 102 L176 55 L194 55 L194 102 Z "/>
+    <path fill="rgb(24,93,133)" stroke="none" stroke-width="0" d="M214 102 L214 35 L232 35 L232 102 Z "/>
+    <path fill="rgb(24,93,133)" stroke="none" stroke-width="0" d="M252 102 L252 24 L270 24 L270 102 Z "/>
+    </g>
+  </svg>
+  <text x="8" y="284" fill="#ffffff" font-family="monospace" font-size="10" xml:space="preserve" textLength="264" lengthAdjust="spacingAndGlyphs">D1-D7  28  42  33  58  50  72  83</text>
+  <rect x="320" y="128" width="312" height="176" fill="#4a6874"/>
+  <text x="328" y="158" fill="#ffffff" font-family="monospace" font-size="16" font-weight="bold" xml:space="preserve" textLength="88" lengthAdjust="spacingAndGlyphs">Daily trend</text>
+  <svg x="328" y="160" width="296" height="112" viewBox="0 0 296 112" overflow="hidden">
+    <defs><clipPath id="clip-15"><path d="M14 0 L282 0 L282 102 L14 102 Z "/></clipPath></defs>
+    <g clip-path="url(#clip-15)">
+    <path fill="none" stroke="rgb(157,170,190)" stroke-width="1" d="M14 101 L282 101 "/>
+    <path fill="none" stroke="rgb(157,170,190)" stroke-width="1" d="M14 78 L282 78 "/>
+    <path fill="none" stroke="rgb(157,170,190)" stroke-width="1" d="M14 54 L282 54 "/>
+    <path fill="none" stroke="rgb(157,170,190)" stroke-width="1" d="M14 31 L282 31 "/>
+    <path fill="none" stroke="rgb(157,170,190)" stroke-width="1" d="M14 7 L282 7 "/>
+    <path fill="none" stroke="rgb(136,37,72)" stroke-width="3" d="M33 76 L71 63 L109 71 L147 48 L185 55 L223 35 L261 24 "/>
+    </g>
+  </svg>
+  <text x="328" y="284" fill="#ffffff" font-family="monospace" font-size="10" xml:space="preserve" textLength="264" lengthAdjust="spacingAndGlyphs">D1-D7  28  42  33  58  50  72  83</text>
+</svg>

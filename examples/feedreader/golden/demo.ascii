@@ -1,0 +1,24 @@
+|######################################################################|
+|##Filters##Field Dispatch#############################################|
+|######################################################################|
+|                                                                      |
+|_Search headlines_                                                    |
+|                                                                      |
+|Headlines (7)                                                         |
+|#* A night at the observatory#########################################|
+|_* Saturday market moves indoors______________________________________|
+|_* Cycle path reopens_________________________________________________|
+|_* Library adds evening hours_________________________________________|
+|                                                                      |
+|____________________________________________________________          |
+|_A night at the observatory_________________________________          |
+|_https://example.org/observatory____________________________          |
+|_The public telescope opens this Friday.                   _          |
+|_Volunteers will guide the first session.                  _          |
+|_Bring a warm layer for the outdoor queue.                 _          |
+|_#Earlier#_#Later#_#Left#_#Right#___________________________          |
+|____________________________________________________________          |
+|                                                                      |
+|                                                                      |
+|                                                          #Mark read# |
+|                                                                      |

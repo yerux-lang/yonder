@@ -1,0 +1,51 @@
+import feedreader
+import yonder as ui
+import yonder.painting
+import std.env
+import std.fs
+import std.io
+
+fn run(args: view List<String>) -> Result<Int, String> {
+  var path = String.from("fixtures/dispatch.json")
+  var query = String.new()
+  var item = String.new()
+  var svg = false
+  var at = 1
+  while at < args.len() {
+    let arg = args.at(at)
+    if arg.eq("--svg") { svg = true } else if arg.eq("--open") && at + 1 < args.len() {
+      at = at + 1
+      path = args.at(at).clone()
+    } else if arg.eq("--search") && at + 1 < args.len() {
+      at = at + 1
+      query = args.at(at).clone()
+    } else if arg.eq("--item") && at + 1 < args.len() {
+      at = at + 1
+      item = args.at(at).clone()
+    } else { return Err("Usage: feedreader [--open FILE] [--search TEXT] [--item ID] [--svg]") }
+    at = at + 1
+  }
+  let data = fs.read_to_string(path).map_err(|err| err.show())?
+  var reader = feedreader.decode(data)?
+  var nav = ui.navigator("feed")
+  var tree = feedreader.scene(reader, nav)
+  if !query.is_empty() {
+    let _ = ui.press(reader, nav, tree, "search")
+    let _ = ui.edit(reader, nav, tree, query, true)
+  }
+  if item.is_empty() { let _ = ui.press(reader, nav, tree, "article") } else {
+    ui.dispatch(reader, nav, tree, ui.Event { kind: ui.EventKind.Change, action: String.from("article"), value: move item })
+    if reader.active < 0 { return Err("Article ID not found") }
+  }
+  let frame = painting.display(tree.render)
+  let output = if svg { painting.svg(frame) } else { painting.ascii(frame) }
+  let _ = io.write_stdout(output)
+  return Ok(0)
+}
+
+fn main() {
+  match run(env.args()) {
+    Ok(_) => {}
+    Err(err) => { let _ = io.write_stderr("{err}\n"); io.exit(1) }
+  }
+}

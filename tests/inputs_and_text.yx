@@ -1,0 +1,120 @@
+import yonder as ui
+import controls
+import textwork
+import touch
+import skin
+import painting
+
+fn options() -> List<controls.Item> {
+  var list = List<controls.Item>.new()
+  list.push(controls.item("Blue", "blue"))
+  list.push(controls.item("Green", "green"))
+  list.push(controls.Item { label: String.from("Greyscale"), value: String.from("gray"), enabled: false })
+  return move list
+}
+
+test "controlled menu, check, radios, and completion report values through focus and pointers" {
+  let theme = ui.material()
+  let entries = options()
+  var screen = ui.tree(controls.picker_menu(theme, "Color", "color", entries, "blue", true), 26, 5)
+  assert(screen.locate("color:open").is_some())
+  assert(screen.focus_next(true))
+  let green = screen.keyboard_activate().unwrap()
+  assert(green.kind == ui.EventKind.Change && green.value.eq("green"))
+  screen.rebuild(controls.check_mark(theme, "Unread", "unread", true))
+  let position = screen.locate("unread").unwrap()
+  screen.pointer_down(position.0, position.1)
+  assert(screen.pointer_up(position.0, position.1).unwrap().value.eq("false"))
+  screen.rebuild(controls.pick_one(theme, "mode", entries, "green"))
+  let radios = screen.accessibility()
+  assert(radios.at(1).selected && radios.at(1).role == ui.Role.Radio && radios.at(2).action.is_empty())
+  screen.rebuild(controls.suggestions(theme, "Search", "search", "gRe", entries, 4, true))
+  let nodes = screen.accessibility()
+  assert(nodes.len() == 2 && nodes.at(1).value.eq("green"))
+  assert(nodes.at(1).action.eq("search:pick"))
+}
+
+test "the range track handles captured drag, keyboard, and clamped bounds" {
+  let theme = ui.material()
+  var screen = ui.tree(ui.range_track(theme, "Volume", "volume", 11, 20, 5), 11, 1)
+  screen.pointer_down(2, 0)
+  assert(screen.pointer_drag(7, 99).unwrap().value.eq("14"))
+  screen.rebuild(ui.range_track(theme, "Volume", "volume", 11, 20, 14))
+  assert(screen.pointer_drag(7, 99).is_none())
+  assert(screen.pointer_up(99, 99).unwrap().value.eq("20"))
+  assert(screen.adjust_range(-4).unwrap().value.eq("10"))
+  assert(screen.keyboard_activate().is_none())
+}
+
+test "the date panel uses leap days, Monday-first alignment and month boundaries" {
+  assert(controls.parse_date("2024-02-29").is_some())
+  assert(controls.parse_date("2100-02-29").is_none())
+  assert(controls.date_key(controls.date(4, 1, 1).unwrap()).eq("0004-01-01"))
+  let panel = ui.tree(controls.month_panel(ui.material(), 2024, 2, "2024-02-29", "date"), 42, 10)
+  let nodes = panel.accessibility()
+  var first = false
+  var leap = false
+  for i in 0..nodes.len() {
+    let node = nodes.at(i)
+    if node.value.eq("2024-02-01") { first = node.bounds.x == 18 }
+    if node.value.eq("2024-02-29") { leap = node.selected }
+  }
+  assert(first && leap)
+  let minimum = ui.tree(controls.month_panel(ui.material(), 1, 1, "", "date"), 42, 10)
+  let edges = minimum.accessibility()
+  assert(edges.at(0).action.is_empty() && edges.at(2).value.eq("0001-02-01"))
+}
+
+test "the editor handles scalar selection, edits, scrolling and sticky columns" {
+  var editor = textwork.editor("aéz\nx\nlast longest\nend")
+  editor.select(2, 3)
+  assert(editor.selected().eq("é"))
+  editor.replace("ø")
+  editor.backspace()
+  assert(editor.content.starts_with("az\n"))
+  editor.navigate(textwork.Direction.End, false)
+  editor.navigate(textwork.Direction.Down, false)
+  assert(editor.cursor().column == 1)
+  editor.navigate(textwork.Direction.Down, false)
+  assert(editor.cursor().column == 2)
+  editor.navigate(textwork.Direction.End, false)
+  editor.reveal(2, 7)
+  assert(editor.top == 1 && editor.left > 0)
+  let frame = ui.tree(textwork.editor_view(editor, ui.material(), "Notes", "notes", 2, 7, true), 7, 2)
+  let svg = painting.svg(painting.display(frame.render))
+  assert(svg.contains("|"))
+  assert(frame.locate("notes").is_some())
+}
+
+test "styled runs and tokenized components render with focus and notices expire" {
+  let tokens = skin.standard(true)
+  var bits = List<textwork.Run>.new()
+  bits.push(textwork.run("Summary", tokens.roles.on_surface, tokens.type.heading))
+  let line = textwork.styled_line(bits)
+  let frame = ui.tree(skin.tile(tokens, "Today", move line), 22, 4)
+  assert(painting.svg_with(painting.display(frame.render), tokens.colors).contains("font-weight=\"bold\""))
+  var note = skin.message()
+  note.show("Updated", 2)
+  assert(!note.step() && note.step() && !note.step())
+  let blocked = ui.tree(skin.side_sheet(tokens, ui.elevated_button(tokens.roles, "Old", "old"), 12, ui.elevated_button(tokens.roles, "Close", "close"), true), 24, 5)
+  assert(blocked.locate("old").is_none() && blocked.locate("close").is_some())
+}
+
+test "touch uses IDs for focal pinch and inertial pan" {
+  var gesture = touch.surface()
+  assert(gesture.down(1, 0.0, 0.0, 0))
+  assert(gesture.down(2, 20.0, 0.0, 1))
+  assert(!gesture.down(3, 30.0, 0.0, 2))
+  let pinch = gesture.move_to(2, 40.0, 0.0, 16).unwrap()
+  assert(pinch.zoom == 2.0 && pinch.x == 10.0 && pinch.center_x == 20.0)
+  assert(gesture.up(2, 17))
+  let pan = gesture.move_to(1, 24.0, -12.0, 32).unwrap()
+  assert(pan.zoom == 1.0 && pan.x == 24.0 && pan.y == -12.0)
+  assert(gesture.up(1, 33))
+  let coast = gesture.advance(49).unwrap()
+  assert(coast.x > 0.0 && coast.y < 0.0 && coast.zoom == 1.0)
+  assert(gesture.down(9, 0.0, 0.0, 50))
+  assert(gesture.advance(60).is_none())
+  gesture.cancel()
+  assert(gesture.advance(900).is_none())
+}

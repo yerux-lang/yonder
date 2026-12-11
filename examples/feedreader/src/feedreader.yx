@@ -1,0 +1,178 @@
+import yonder as ui
+import yonder.controls
+import yonder.skin
+import yonder.textwork
+import std.json
+import std.math
+
+pub struct Article { id: String, title: String, body: String, url: String }
+
+pub struct Reader {
+  title: String,
+  articles: List<Article>,
+  read: Map<String,
+  Bool>,
+  active: Int,
+  offset: Int,
+  query: String,
+  completing: Bool,
+  unread: Bool,
+  drawer: Bool,
+  detail: textwork.Editor,
+  feedback: skin.Message,
+}
+
+pub fn decode(data: view String) -> Result<Reader, String> {
+  let root = json.parse(data).map_err(|_| String.from("Invalid feed JSON"))?
+  let title = json.get_str(root, "title").ok_or("Missing feed title")?
+  let value = json.get(root, "items").ok_or("Missing feed items")?
+  var articles = List<Article>.new()
+  var seen = Map<String, Bool>.new()
+  match move value {
+    json.Value.Arr(entries) => {
+      for i in 0..entries.len() {
+        let entry = entries.at(i)
+        let id = json.get_str(entry, "id").ok_or("Missing article ID")?
+        if id.is_empty() || seen.contains(id) { return Err("Empty or duplicate article ID") }
+        seen.insert(id.clone(), true)
+        let title = json.get_str(entry, "title").unwrap_or("Untitled article")
+        let summary = json.get_str(entry, "summary").unwrap_or("No plain-text content.")
+        let body = json.get_str(entry, "content_text").unwrap_or(move summary)
+        let url = json.get_str(entry, "url").unwrap_or("")
+        articles.push(Article { id: move id, title: move title, body: move body, url: move url })
+      }
+    }
+    _ => { return Err("Feed items must be an array") }
+  }
+  return Ok(Reader {
+    title: move title,
+    articles: move articles,
+    read: Map<String,
+    Bool>.new(),
+    active: -1,
+    offset: 0,
+    query: String.new(),
+    completing: false,
+    unread: false,
+    drawer: false,
+    detail: textwork.editor("Select a headline to read."),
+    feedback: skin.message(),
+  })
+}
+
+impl Reader {
+  fn show(mut self, id: view String) {
+    for i in 0..self.articles.len() {
+      let article = self.articles.at(i)
+      if !article.id.eq(id) { continue }
+      self.active = i
+      self.detail = textwork.editor(article.body)
+      self.completing = false
+      return
+    }
+  }
+
+  fn build_list(view self, tokens: view skin.Tokens) -> ui.Widget {
+    let theme = tokens.roles
+    var matches = List<Int>.new()
+    let needle = self.query.trim().to_lower()
+    for i in 0..self.articles.len() {
+      let article = self.articles.at(i)
+      if (!self.unread || !self.read.contains(article.id)) && article.title.to_lower().contains(needle) {
+        matches.push(i)
+      }
+    }
+    let label = "Headlines ({matches.len()})"
+    let header = ui.container(theme.primary, ui.styled_text(label, theme.on_primary, tokens.type.heading))
+    return ui.pinned_feed(move header, matches.len(), self.offset, 4, 1, "headlines", |row| {
+      let index = matches.at(row)
+      let article = self.articles.at(index)
+      let marker = if self.read.contains(article.id) { " " } else { "*" }
+      let label = "{marker} {article.title}"
+      let choice = ui.choice(theme, label, article.title, "article", article.id, ui.Role.OptionItem, index == self.active)
+      return ui.keyed(article.id, move choice)
+    })
+  }
+}
+
+impl ui.StatefulWidget for Reader {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let tokens = skin.standard(false)
+    let theme = tokens.roles
+    var titles = List<controls.Item>.new()
+    for i in 0..self.articles.len() {
+      let article = self.articles.at(i)
+      if !self.unread || !self.read.contains(article.id) {
+        titles.push(controls.item(article.title, article.id))
+      }
+    }
+    var body = List<ui.Widget>.new()
+    body.push(skin.banner(tokens, self.title, "Filters", "filters", "", ""))
+    body.push(controls.suggestions(theme, "Search headlines", "search", self.query, titles, 3, self.completing))
+    body.push(self.build_list(tokens))
+    var details = List<ui.Widget>.new()
+    let article_title = if self.active < 0 { String.from("Reading pane") } else { self.articles.at(self.active).title.clone() }
+    if self.active >= 0 {
+      let article = self.articles.at(self.active)
+      if !article.url.is_empty() {
+        details.push(ui.styled_text(article.url, theme.on_primary, tokens.type.caption))
+      }
+    }
+    details.push(textwork.editor_view(self.detail, theme, "Article text", "", 3, 58, false))
+    if self.active >= 0 {
+      var actions = List<ui.Widget>.new()
+      actions.push(ui.elevated_button(theme, "Earlier", "earlier"))
+      actions.push(ui.elevated_button(theme, "Later", "later"))
+      actions.push(ui.elevated_button(theme, "Left", "left"))
+      actions.push(ui.elevated_button(theme, "Right", "right"))
+      details.push(ui.row(move actions, tokens.space.normal))
+    }
+    body.push(skin.tile(tokens, article_title, ui.column(move details, 0)))
+    var scene = ui.column(move body, tokens.space.normal)
+    if self.active >= 0 {
+      let article = self.articles.at(self.active)
+      if !self.read.contains(article.id) { scene = skin.quick_action(tokens, move scene, "Mark read", "read") }
+    }
+    var filters = List<ui.Widget>.new()
+    filters.push(ui.styled_text("Feed filters", theme.on_surface, tokens.type.heading))
+    filters.push(controls.check_mark(theme, "Unread only", "unread", self.unread))
+    filters.push(ui.elevated_button(theme, "Close", "filters"))
+    let drawer = ui.column(move filters, tokens.space.normal)
+    let scene = skin.notice(tokens, move scene, self.feedback, "Dismiss", "dismiss")
+    return skin.side_sheet(tokens, move scene, 23, move drawer, self.drawer)
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    if event.action.eq("headlines") { let _ = event.value.parse_int(self.offset); return }
+    if event.action.eq("filters") { self.drawer = !self.drawer; return }
+    if event.action.eq("unread") {
+      self.unread = event.value.eq("true")
+      self.offset = 0
+      return
+    }
+    if event.action.eq("search") {
+      self.query = event.value.clone()
+      self.offset = 0
+      self.completing = event.kind == ui.EventKind.Change
+      return
+    }
+    if event.action.eq("article") || event.action.eq("search:pick") { self.show(event.value); return }
+    if event.action.eq("earlier") { self.detail.scroll(-1, 0); return }
+    if event.action.eq("later") { self.detail.scroll(1, 0); return }
+    if event.action.eq("left") { self.detail.scroll(0, -8); return }
+    if event.action.eq("right") { self.detail.scroll(0, 8); return }
+    if event.action.eq("dismiss") { self.feedback.dismiss(); return }
+    if event.action.eq("read") && self.active >= 0 {
+      let article = self.articles.at(self.active)
+      self.read.insert(article.id.clone(), true)
+      self.offset = math.max(0, self.offset - 1)
+      self.feedback.show("Marked as read", 90)
+    }
+  }
+
+  fn tick(mut self) -> Bool { return self.feedback.step() }
+}
+
+pub fn scene(reader: view Reader, nav: view ui.Navigator) -> ui.Tree {
+  return ui.tree(reader.build(nav), 70, 24)
+}

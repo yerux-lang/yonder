@@ -1,0 +1,19 @@
+import metrics
+import yonder as ui
+import yonder.painting
+import std.env
+import std.io
+
+fn main() {
+  let args = env.args()
+  var model = metrics.dashboard()
+  var svg = false
+  for i in 1..args.len() {
+    if args.at(i).eq("--touch") { metrics.replay_touch(model) } else if args.at(i).eq("--svg") { svg = true } else { let _ = io.write_stderr("Usage: metrics [--svg] [--touch]\n"); io.exit(1) }
+  }
+  let nav = ui.navigator("metrics")
+  let tree = metrics.scene(model, nav)
+  let frame = painting.display(tree.render)
+  let output = if svg { painting.svg(frame) } else { painting.ascii(frame) }
+  let _ = io.write_stdout(output)
+}

@@ -1,0 +1,35 @@
+import feedreader
+import yonder as ui
+import yonder.painting
+import std.fs
+
+test "the reader opens a local feed, completes a search, scrolls article text and hides read items" {
+  let data = fs.read_to_string("fixtures/dispatch.json").unwrap()
+  var state = feedreader.decode(data).unwrap()
+  var nav = ui.navigator("feed")
+  var tree = feedreader.scene(state, nav)
+  assert(ui.press(state, nav, tree, "search"))
+  assert(ui.edit(state, nav, tree, "observ", false))
+  assert(ui.press(state, nav, tree, "search:pick"))
+  assert(state.active == 0 && !state.completing)
+  assert(ui.press(state, nav, tree, "later"))
+  let text = painting.ascii(painting.display(tree.render))
+  assert(text.contains("The last entry is at 9:30 p.m."))
+  assert(ui.press(state, nav, tree, "read"))
+  assert(state.read.contains("observatory"))
+  assert(ui.press(state, nav, tree, "filters"))
+  assert(ui.press(state, nav, tree, "unread"))
+  assert(ui.press(state, nav, tree, "filters"))
+  assert(state.unread && tree.locate("article").is_none())
+  assert(painting.ascii(painting.display(tree.render)).contains("Headlines (0)"))
+}
+
+test "bad feeds report errors and empty feeds remain browsable" {
+  assert(feedreader.decode("broken").is_err())
+  assert(feedreader.decode("{{\"title\":\"Feed\",\"items\":{{}}}}").is_err())
+  let state = feedreader.decode("{{\"title\":\"Feed\",\"items\":[]}}").unwrap()
+  let nav = ui.navigator("feed")
+  let tree = feedreader.scene(state, nav)
+  assert(tree.locate("article").is_none())
+  assert(painting.ascii(painting.display(tree.render)).contains("Headlines (0)"))
+}

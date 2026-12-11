@@ -1,0 +1,86 @@
+import yonder as ui
+import painting
+import std.math
+
+pub struct TypeScale { caption: ui.Face, body: ui.Face, heading: ui.Face }
+
+pub struct Space { compact: Int, normal: Int, roomy: Int }
+
+pub struct Tokens { roles: ui.Theme, colors: painting.Palette, type: TypeScale, space: Space }
+
+pub fn standard(dark: Bool) -> Tokens {
+  var colors = painting.light()
+  if dark { colors = painting.dark() }
+  return Tokens {
+    roles: ui.material(),
+    colors: move colors,
+    type: TypeScale {
+      caption: ui.Face { pixels: 10, bold: false, italic: false, underline: false },
+      body: ui.body_face(),
+      heading: ui.Face { pixels: 16, bold: true, italic: false, underline: false }
+    },
+    space: Space { compact: 0, normal: 1, roomy: 2 }
+  }
+}
+
+pub fn banner(tokens: view Tokens, title: view String, lead_label: view String, lead_action: view String, end_label: view String, end_action: view String) -> ui.Widget {
+  let theme = tokens.roles
+  var elements = List<ui.Widget>.new()
+  if !lead_action.is_empty() { elements.push(ui.elevated_button(theme, lead_label, lead_action)) }
+  elements.push(ui.expanded(1, ui.styled_text(title, theme.on_primary, tokens.type.heading)))
+  if !end_action.is_empty() { elements.push(ui.elevated_button(theme, end_label, end_action)) }
+  return ui.container(theme.primary, ui.padding(tokens.space.normal, ui.row(move elements, tokens.space.normal)))
+}
+
+/// Keep the background mounted while only the open side sheet receives input.
+pub fn side_sheet(tokens: view Tokens, background: ui.Widget, width: Int, content: ui.Widget, open: Bool) -> ui.Widget {
+  let inner = ui.container(tokens.roles.surface, ui.padding(tokens.space.normal, move content))
+  let aligned = ui.align(ui.Alignment.Start, ui.Alignment.Start, ui.sized_box(width, 4096, move inner))
+  return ui.modal_panel(move background, move aligned, open)
+}
+
+pub fn tile(tokens: view Tokens, title: view String, content: ui.Widget) -> ui.Widget {
+  var elements = List<ui.Widget>.new()
+  elements.push(ui.styled_text(title, tokens.roles.on_primary, tokens.type.heading))
+  elements.push(move content)
+  return ui.container(tokens.roles.outline, ui.padding(tokens.space.normal, ui.column(move elements, tokens.space.compact)))
+}
+
+pub struct Message { label: String, left: Int }
+
+pub fn message() -> Message { return Message { label: String.new(), left: 0 } }
+
+impl Message {
+  fn show(mut self, label: view String, ticks: Int) {
+    self.label = label.clone()
+    self.left = math.max(0, ticks)
+  }
+
+  fn dismiss(mut self) { self.left = 0 }
+
+  fn step(mut self) -> Bool {
+    if self.left == 0 { return false }
+    self.left = self.left - 1
+    return self.left == 0
+  }
+}
+
+pub fn notice(tokens: view Tokens, background: ui.Widget, state: view Message, label: view String, action: view String) -> ui.Widget {
+  var layers = List<ui.Widget>.new()
+  layers.push(move background)
+  if state.left == 0 { return ui.stack(move layers) }
+  var row = List<ui.Widget>.new()
+  row.push(ui.styled_text(state.label, tokens.roles.on_primary, tokens.type.body))
+  if !action.is_empty() { row.push(ui.elevated_button(tokens.roles, label, action)) }
+  let message = ui.container(tokens.roles.outline, ui.padding(tokens.space.normal, ui.row(move row, tokens.space.normal)))
+  layers.push(ui.align(ui.Alignment.Center, ui.Alignment.End, move message))
+  return ui.stack(move layers)
+}
+
+pub fn quick_action(tokens: view Tokens, background: ui.Widget, label: view String, action: view String) -> ui.Widget {
+  var layers = List<ui.Widget>.new()
+  layers.push(move background)
+  let button = ui.padding(tokens.space.normal, ui.elevated_button(tokens.roles, label, action))
+  layers.push(ui.align(ui.Alignment.End, ui.Alignment.End, move button))
+  return ui.stack(move layers)
+}

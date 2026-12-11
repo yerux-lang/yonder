@@ -29,6 +29,10 @@ for manifest in examples/*/yerux.toml; do
       "$temp/example" --svg --dark > "$temp/dark.svg"
       diff -u golden/dark.svg "$temp/dark.svg"
     fi
+    if [[ "${manifest%/yerux.toml}" == "examples/feedreader" ]]; then
+      "$temp/example" --open fixtures/dispatch.json --search market > "$temp/filtered.ascii"
+      grep -Fq 'Stalls will open at 10 a.m.' "$temp/filtered.ascii"
+    fi
     if [[ "${manifest%/yerux.toml}" == "examples/taskdesk" ]]; then
       python3 tests/protocol.py "$temp/example"
     fi

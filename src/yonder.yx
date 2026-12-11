@@ -2,13 +2,13 @@
 import std.math as math
 import vector
 
-pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList }
+pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList, RangeTrack, EntryPane }
 
 pub enum Ink { Clear, Surface, Primary, OnPrimary, OnSurface, Outline, Error }
 
 pub enum Alignment { Start, Center, End }
 
-pub enum Role { None, Text, Button, TextField, TabList, Tab, Dialog, List, Table, ColumnHeader, Toggle }
+pub enum Role { None, Text, Button, TextField, TabList, Tab, Dialog, List, Table, ColumnHeader, Toggle, Check, Radio, OptionItem, Range }
 
 /// A visible, labeled object that a window host can expose to assistive technology.
 pub struct SemanticNode {
@@ -19,7 +19,12 @@ pub struct SemanticNode {
   bounds: Rect,
   selected: Bool,
   focused: Bool,
+  value: String,
 }
+
+pub struct Face { pixels: Int, bold: Bool, italic: Bool, underline: Bool }
+
+pub fn body_face() -> Face { return Face { pixels: 13, bold: false, italic: false, underline: false } }
 
 pub struct Theme { surface: Ink, primary: Ink, on_primary: Ink, on_surface: Ink, outline: Ink }
 
@@ -76,6 +81,8 @@ pub struct Widget {
   horizontal: Alignment,
   vertical: Alignment,
   picture: Option<vector.Picture>,
+  face: Face,
+  value: Option<String>,
   children: List<Widget>,
 }
 
@@ -97,6 +104,8 @@ fn widget(kind: Kind, children: List<Widget>) -> Widget {
     horizontal: Alignment.Start,
     vertical: Alignment.Start,
     picture: None,
+    face: body_face(),
+    value: None,
     children: move children
   }
 }
@@ -121,6 +130,53 @@ pub fn colored_text(caption: view String, ink: Ink) -> Widget {
   result.role = Role.Text
   result.ink = ink
   return move result
+}
+
+pub fn styled_text(caption: view String, ink: Ink, face: Face) -> Widget {
+  var result = colored_text(caption, ink)
+  result.face = face
+  return move result
+}
+
+/// A button that emits a change with an explicit value.
+pub fn choice(theme: Theme, caption: view String, label: view String, action: view String, value: view String, role: Role, selected: Bool) -> Widget {
+  var result = elevated_button(theme, caption, action)
+  result.role = role
+  result.label = label.clone()
+  result.value = Some(value.clone())
+  result.selected = selected
+  if !selected || action.is_empty() { result.fill = theme.outline }
+  return move result
+}
+
+/// A controlled discrete range from zero to `steps`.
+pub fn range_track(theme: Theme, label: view String, action: view String, width: Int, steps: Int, value: Int) -> Widget {
+  var result = widget(Kind.RangeTrack, List<Widget>.new())
+  result.role = Role.Range
+  result.label = label.clone()
+  result.action = action.clone()
+  result.width = math.clamp(width, 1, 4096)
+  result.amount = limit(steps)
+  result.offset = math.clamp(value, 0, result.amount)
+  result.ink = theme.on_surface
+  if result.amount == 0 { result.action = String.new() }
+  return move result
+}
+
+/// Associate a custom multiline view with the usual field focus and text input.
+pub fn entry_pane(label: view String, action: view String, child: Widget) -> Widget {
+  var result = single(Kind.EntryPane, move child)
+  result.role = Role.TextField
+  result.label = label.clone()
+  result.action = action.clone()
+  return move result
+}
+
+pub fn modal_panel(background: Widget, panel: Widget, opened: Bool) -> Widget {
+  var layers = List<Widget>.new()
+  layers.push(move background)
+  if opened { layers.push(move panel) }
+  return widget(Kind.Modal, move layers)
 }
 
 pub fn elevated_button(theme: Theme, caption: view String, action: view String) -> Widget {
@@ -506,6 +562,10 @@ pub struct RenderObject {
   label: String,
   selected: Bool,
   picture: Option<vector.Picture>,
+  face: Face,
+  value: Option<String>,
+  range_steps: Int,
+  range_value: Int,
   scroll_offset: Int,
   scroll_limit: Int,
   children: List<RenderObject>,
@@ -524,6 +584,10 @@ fn render_box(w: view Widget, id: Int, size: Size, children: List<RenderObject>)
     label: w.label.clone(),
     selected: w.selected,
     picture: w.picture.clone(),
+    face: w.face,
+    value: w.value.clone(),
+    range_steps: 0,
+    range_value: 0,
     scroll_offset: 0,
     scroll_limit: 0,
     children: move children
@@ -741,8 +805,24 @@ fn layout_modal(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObj
   return render_box(w, e.id, size, move children)
 }
 
+fn layout_range(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
+  let size = fit(c, w.width, 1)
+  var result = render_box(w, e.id, size, List<RenderObject>.new())
+  result.range_steps = w.amount
+  result.range_value = w.offset
+  result.value = Some("{w.offset}")
+  var track = String.new()
+  let knob = (math.max(0, size.width - 1) * w.offset + w.amount / 2) / math.max(1, w.amount)
+  for i in 0..size.width {
+    if i == knob { track.push_char('o') } else { track.push_char('-') }
+  }
+  result.caption = move track
+  return move result
+}
+
 fn layout(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
   if w.kind == Kind.Flow { return layout_flow(w, e, c) }
+  if w.kind == Kind.RangeTrack { return layout_range(w, e, c) }
   if w.kind == Kind.Artboard { return render_box(w, e.id, fit(c, w.width, w.height), List<RenderObject>.new()) }
   if w.kind == Kind.RoutePane { return layout_route(w, e, c) }
   if w.kind == Kind.WindowedList { return layout_window(w, e, c) }
@@ -788,7 +868,7 @@ fn first_active_child(node: view RenderObject) -> Int {
 }
 
 fn active(node: view RenderObject) -> Bool {
-  return !node.action.is_empty() && (node.kind == Kind.Button || node.kind == Kind.Field)
+  return !node.action.is_empty() && (node.kind == Kind.Button || node.kind == Kind.Field || node.kind == Kind.EntryPane || node.kind == Kind.RangeTrack)
 }
 
 fn hit(node: view RenderObject, ox: Int, oy: Int, x: Int, y: Int) -> Int {
@@ -832,15 +912,55 @@ fn scroll_request(node: view RenderObject, id: Int, delta: Int) -> Option<Event>
   return None
 }
 
-fn find_target(node: view RenderObject, id: Int, target: mut Event) -> Bool {
-  if id == 0 { return false }
+fn find_target(node: view RenderObject, id: Int, target: mut Event) -> Option<Kind> {
+  if id == 0 { return None }
   if id == node.id && active(node) {
     target.action = node.action.clone()
-    if node.kind == Kind.Field { target.kind = EventKind.Change }
-    return true
+    if node.kind == Kind.Field || node.kind == Kind.EntryPane { target.kind = EventKind.Change }
+    match node.value {
+      Some(value) => {
+        target.kind = EventKind.Change
+        target.value = value.clone()
+      }
+      None => {}
+    }
+    return Some(node.kind)
   }
-  for i in first_active_child(node)..node.children.len() { if find_target(node.children.at(i), id, target) { return true } }
-  return false
+  for i in first_active_child(node)..node.children.len() {
+    let found = find_target(node.children.at(i), id, target)
+    if found.is_some() { return found }
+  }
+  return None
+}
+
+struct RangeHit { action: String, left: Int, width: Int, steps: Int, value: Int }
+
+fn find_range(node: view RenderObject, id: Int, ox: Int, oy: Int, clip: Rect) -> Option<RangeHit> {
+  if id == 0 { return None }
+  let rect = absolute(node.bounds, ox, oy)
+  let visible = intersect(rect, clip)
+  if visible.width == 0 || visible.height == 0 { return None }
+  if node.id == id && node.kind == Kind.RangeTrack && active(node) {
+    return Some(RangeHit { action: node.action.clone(), left: rect.x, width: rect.width, steps: node.range_steps, value: node.range_value })
+  }
+  for i in first_active_child(node)..node.children.len() {
+    let found = find_range(node.children.at(i), id, rect.x, rect.y, visible)
+    if found.is_some() { return move found }
+  }
+  return None
+}
+
+fn range_event(target: view RangeHit, requested: Int) -> Option<Event> {
+  let step = math.clamp(requested, 0, target.steps)
+  if step == target.value { return None }
+  return Some(Event { kind: EventKind.Change, action: target.action.clone(), value: "{step}" })
+}
+
+fn range_at(target: view RangeHit, x: Int) -> Option<Event> {
+  let span = target.width - 1
+  if span <= 0 { return None }
+  let cell = math.clamp(x.saturating_sub(target.left), 0, span)
+  return range_event(target, (cell * target.steps + span / 2) / span)
 }
 
 fn collect(nodes: mut List<SemanticNode>, node: view RenderObject, clip: Rect, ox: Int, oy: Int, focus: Int) {
@@ -850,7 +970,7 @@ fn collect(nodes: mut List<SemanticNode>, node: view RenderObject, clip: Rect, o
   if node.role != Role.None && (!node.caption.is_empty() || !node.label.is_empty() || node.role != Role.Text) {
     var label = node.label.clone()
     if label.is_empty() { label = node.caption.clone() }
-    nodes.push(SemanticNode { id: node.id, role: node.role, label: move label, action: node.action.clone(), bounds: visible, selected: node.selected, focused: focus == node.id })
+    nodes.push(SemanticNode { id: node.id, role: node.role, label: move label, action: node.action.clone(), bounds: visible, selected: node.selected, focused: focus == node.id, value: node.value.clone().unwrap_or("") })
   }
   for i in first_active_child(node)..node.children.len() {
     collect(nodes, node.children.at(i), visible, rect.x, rect.y, focus)
@@ -858,7 +978,7 @@ fn collect(nodes: mut List<SemanticNode>, node: view RenderObject, clip: Rect, o
 }
 
 fn focusable(node: view SemanticNode) -> Bool {
-  return !node.action.is_empty() && (node.role == Role.Button || node.role == Role.TextField || node.role == Role.Tab || node.role == Role.Toggle)
+  return !node.action.is_empty() && (node.role == Role.Button || node.role == Role.TextField || node.role == Role.Tab || node.role == Role.Toggle || node.role == Role.Range || node.role == Role.Check || node.role == Role.Radio || node.role == Role.OptionItem)
 }
 
 pub struct Tree {
@@ -870,6 +990,7 @@ pub struct Tree {
   focus: Int,
   pointer_active: Bool,
   scroll_target: Int,
+  range_target: Int,
   pointer_y: Int,
 }
 
@@ -878,7 +999,7 @@ pub fn tree(root: view Widget, width: Int, height: Int) -> Tree {
   var serial = 1
   let elements = mount(root, serial)
   let render = layout(root, elements, viewport)
-  return Tree { elements: move elements, render: move render, viewport: viewport, serial: serial, pressed: 0, focus: 0, pointer_active: false, scroll_target: 0, pointer_y: 0 }
+  return Tree { elements: move elements, render: move render, viewport: viewport, serial: serial, pressed: 0, focus: 0, pointer_active: false, scroll_target: 0, range_target: 0, pointer_y: 0 }
 }
 
 impl Tree {
@@ -920,8 +1041,9 @@ impl Tree {
     let nodes = self.accessibility()
     for i in 0..nodes.len() {
       let node = nodes.at(i)
-      if node.focused && focusable(node) && node.role != Role.TextField {
-        return Some(Event { kind: EventKind.Tap, action: node.action.clone(), value: String.new() })
+      if node.focused && focusable(node) && node.role != Role.TextField && node.role != Role.Range {
+        var event = Event { kind: EventKind.Tap, action: String.new(), value: String.new() }
+        if find_target(self.render, node.id, event).is_some() { return Some(move event) }
       }
     }
     return None
@@ -954,7 +1076,7 @@ impl Tree {
     for i in 0..nodes.len() {
       let node = nodes.at(i)
       if node.id == id && focusable(node) {
-        return Some(SemanticNode { id: id, role: node.role, label: node.label.clone(), action: node.action.clone(), bounds: node.bounds, selected: node.selected, focused: node.focused })
+        return Some(SemanticNode { id: id, role: node.role, label: node.label.clone(), action: node.action.clone(), bounds: node.bounds, selected: node.selected, focused: node.focused, value: node.value.clone() })
       }
     }
     return None
@@ -970,7 +1092,15 @@ impl Tree {
   fn pointer_down(mut self, x: Int, y: Int) {
     self.pointer_active = true
     self.pressed = hit(self.render, 0, 0, x, y)
-    self.scroll_target = scroll_hit(self.render, 0, 0, x, y)
+    let range = find_range(self.render, self.pressed, 0, 0, self.render.bounds)
+    self.range_target = 0
+    self.scroll_target = 0
+    if range.is_some() {
+      self.range_target = self.pressed
+      self.focus = self.pressed
+    } else {
+      self.scroll_target = scroll_hit(self.render, 0, 0, x, y)
+    }
     self.pointer_y = y
   }
 
@@ -983,16 +1113,36 @@ impl Tree {
     return scroll_request(self.render, self.scroll_target, delta)
   }
 
+  /// Move a pointer captured by a range control or a scroll viewport.
+  fn pointer_drag(mut self, x: Int, y: Int) -> Option<Event> {
+    if self.range_target != 0 {
+      match find_range(self.render, self.range_target, 0, 0, self.render.bounds) {
+        Some(target) => { return range_at(target, x) }
+        None => { return None }
+      }
+    }
+    return self.pointer_slide(y)
+  }
+
+  /// Adjust the keyboard-focused range by whole steps.
+  fn adjust_range(view self, steps: Int) -> Option<Event> {
+    match find_range(self.render, self.focus, 0, 0, self.render.bounds) {
+      Some(target) => { return range_event(target, target.value.saturating_add(steps)) }
+      None => { return None }
+    }
+  }
+
   fn pointer_cancel(mut self) {
     self.pointer_active = false
     self.pressed = 0
     self.scroll_target = 0
+    self.range_target = 0
   }
 
   fn pointer_up(mut self, x: Int, y: Int) -> Option<Event> {
     if !self.pointer_active { return None }
-    if self.scroll_target != 0 && y != self.pointer_y {
-      let event = self.pointer_slide(y)
+    if self.range_target != 0 || (self.scroll_target != 0 && y != self.pointer_y) {
+      let event = self.pointer_drag(x, y)
       self.pointer_cancel()
       return move event
     }
@@ -1001,8 +1151,11 @@ impl Tree {
     if hit(self.render, 0, 0, x, y) != last { return None }
     if last == 0 { self.focus = 0; return None }
     var event = Event { kind: EventKind.Tap, action: String.new(), value: String.new() }
-    if !find_target(self.render, last, event) { return None }
-    if event.kind == EventKind.Change {
+    let kind = match find_target(self.render, last, event) {
+      Some(kind) => { kind }
+      None => { return None }
+    }
+    if kind == Kind.Field || kind == Kind.EntryPane {
       self.focus = last
       return None
     }

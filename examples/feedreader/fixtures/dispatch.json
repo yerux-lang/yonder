@@ -1,0 +1,13 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "Field Dispatch",
+  "items": [
+    {"id": "observatory", "title": "A night at the observatory", "summary": "The public telescope opens this Friday.\nVolunteers will guide the first session.\nBring a warm layer for the outdoor queue.\nThe last entry is at 9:30 p.m.", "url": "https://example.org/observatory"},
+    {"id": "market", "title": "Saturday market moves indoors", "content_text": "Stalls will open at 10 a.m. in the old station hall.\nPlease use the east entrance."},
+    {"id": "cycle", "title": "Cycle path reopens", "content_text": "The river path is open between the ferry and the park."},
+    {"id": "library", "title": "Library adds evening hours", "content_text": "The main branch now stays open until 8 p.m."},
+    {"id": "garden", "title": "Spring planting workshop", "content_text": "Bring your own gloves and meet at the gate."},
+    {"id": "choir", "title": "Choir hosts an open rehearsal", "content_text": "New singers can meet the group on Wednesday."},
+    {"id": "trail", "title": "A walking guide to the wetlands", "content_text": "The visitor center has printed maps."}
+  ]
+}

@@ -1,0 +1,43 @@
+import metrics
+import yonder as ui
+import yonder.painting
+
+fn choose(state: mut metrics.Dashboard, nav: mut ui.Navigator, tree: mut ui.Tree, action: view String, value: view String) -> Bool {
+  let nodes = tree.accessibility()
+  for i in 0..nodes.len() {
+    let node = nodes.at(i)
+    if node.action.eq(action) && node.value.eq(value) {
+      let box = node.bounds
+      return ui.tap(state, nav, tree, box.x + box.width / 2, box.y + box.height / 2)
+    }
+  }
+  return false
+}
+
+test "the dashboard switches series, slides zoom and picks a date through the scene" {
+  var state = metrics.dashboard()
+  var nav = ui.navigator("metrics")
+  var tree = metrics.scene(state, nav)
+  let original = painting.svg(painting.display(tree.render))
+  assert(original.contains("fill=\"rgb(24,93,133)\"") && original.contains("stroke=\"rgb(136,37,72)\""))
+  assert(ui.press(state, nav, tree, "series:open"))
+  assert(choose(state, nav, tree, "series", "orders"))
+  assert(painting.ascii(painting.display(tree.render)).contains("13  21  19"))
+  assert(ui.press(state, nav, tree, "zoom"))
+  assert(state.zoom > 0)
+  assert(ui.press(state, nav, tree, "calendar"))
+  assert(choose(state, nav, tree, "date:month", "2027-01-01"))
+  assert(choose(state, nav, tree, "date", "2027-01-08"))
+  assert(!state.calendar)
+  assert(painting.ascii(painting.display(tree.render)).contains("2027-01-08"))
+}
+
+test "replayed pinch and inertial pan change the chart viewport" {
+  var state = metrics.dashboard()
+  let nav = ui.navigator("metrics")
+  let first = metrics.scene(state, nav)
+  metrics.replay_touch(state)
+  assert(state.focal_zoom > 1.0 && state.shift < 0.0)
+  let second = metrics.scene(state, nav)
+  assert(!painting.svg(painting.display(first.render)).eq(painting.svg(painting.display(second.render))))
+}

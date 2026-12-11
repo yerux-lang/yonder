@@ -70,6 +70,8 @@ motion.Curve.EaseInOut)`), return `self.motion.tick()` from `tick`, read `value(
 | [examples/ysettings](examples/ysettings/) | settings tabs, validation, modal navigation, table and light/dark captures |
 | [examples/yqueue](examples/yqueue/) | wrapping controls, keyboard toggle, a dragged viewport and a staged upload |
 | [examples/taskdesk](examples/taskdesk/) | GTK task manager with vector artwork, timed input, sliding screens, a pinned list and JSON persistence |
+| [examples/feedreader](examples/feedreader/) | local JSON Feed reader with autocomplete, a pinned list, unread filtering and a scrollable article pane |
+| [examples/metrics](examples/metrics/) | dashboard with bar and line charts, series selection, zoom, a date picker and a touch replay |
 
 Run `bash check.sh` with Yerux 2.0.0 to verify lockfiles, run tests and reproduce the SVG and
 ASCII captures. The Task Desk protocol test uses Python 3. CI uploads the captures as `yonder-captures`.
@@ -79,6 +81,8 @@ ASCII captures. The Task Desk protocol test uses Python 3. CI uploads the captur
 | `yonder` | |
 | --- | --- |
 | `text`, `colored_text`, `elevated_button`, `text_field` | leaves; the last two carry an `action` |
+| `styled_text(text, ink, face)`, `entry_pane(label, action, child)` | styled text and focusable custom text views |
+| `range_track(theme, label, action, width, steps, value)` | discrete slider from zero to `steps` |
 | `row`, `column`, `flex`, `stack`, `list_view(children, offset)` | many children |
 | `flow(items, column_gap, line_gap)` | horizontal layout with line breaks at the available width |
 | `scrolling_list(items, offset, action)` | vertical viewport with a bounded offset controlled by the application |
@@ -104,6 +108,10 @@ ASCII captures. The Task Desk protocol test uses Python 3. CI uploads the captur
 | `yonder.motion` | `scheduler()`; `start`, `start_cues`, `repeat`, `stop`, `tick`, `value`, `running`; `Curve.Linear/EaseIn/EaseOut/EaseInOut` |
 | `yonder.vector` | build paths and pictures with solid fills, linear ramps, radial gradients, strokes and a path clip |
 | `yonder.gestures` | route pointer events with configurable hold and double-tap intervals and group-matched drag and drop |
+| `yonder.touch` | `surface()` for two-contact focal pinch, pan and inertial motion |
+| `yonder.controls` | `picker_menu`, `check_mark`, `pick_one`, `month_panel` and `suggestions` |
+| `yonder.textwork` | `editor`, `editor_view`, `run` and `styled_line` |
+| `yonder.skin` | `standard` tokens, `banner`, `side_sheet`, `tile`, `message`/`notice` and `quick_action` |
 | `yonder.painting` | `display(tree.render)`, `ascii`, `svg`, `svg_with(frame, palette)`, `svg_scheme(frame, ColorScheme.Light/Dark)` |
 | `yonder.forms` | build a form with `input` and `form`, then `set`, `value`, `validate`, `build`; rules `Optional`, `Required`, `IntegerRange(low, high)` |
 
@@ -157,6 +165,41 @@ optional clipping. Coordinates, stroke widths and gradient radii are local SVG
 pixels. The SVG backend clips artwork to its layout bounds. Text-mode frames
 display the surrounding widgets.
 
+## Controls, text and theme
+
+Controls keep their values in application state. The dropdown emits a tap as
+`{action}:open` and the chosen option as a `Change` on the base action. Checkboxes
+emit `"true"` or `"false"`, and radios emit the option value. The calendar emits a
+date as `YYYY-MM-DD` and reports the first day of a browsed month via
+`{action}:month`. Autocomplete reports field edits on its base action and
+chosen suggestions via `{action}:pick`. A host can use the semantic node's
+`selected` and `value` fields to identify options. Send captured pointer moves
+through `pointer_drag(x, y)` and slider arrow keys through
+`adjust_range(delta)`. Dispatch the returned events to rebuild the slider.
+
+A multiline `Editor` keeps its content, caret, selection anchor and scroll
+offsets in the model. Map host input to `place(row, column, extend)` or
+`navigate(direction, extend)`, use `replace`, `backspace` and `delete_forward`
+for edits, and pass the viewport size to `reveal` after moving the caret.
+`select` takes byte offsets and snaps them to UTF-8 scalar boundaries.
+`editor_view` draws the visible selection and takes the focused state from the
+host. Horizontal and vertical scrolling use cell offsets. `styled_line`
+combines runs with ink, size, bold, italic and underline in SVG.
+
+`skin.standard(dark)` gives you semantic ink roles, a palette for `svg_with`,
+and reusable typography and spacing. Its widgets provide an app bar, a modal
+drawer, cards, snackbars and a floating action button. A `Message` expires after
+the requested number of `step` calls and can be dismissed explicitly.
+
+## Touch hosts
+
+Forward at most two contact IDs and their local coordinates to
+`touch.Surface.down`, `move_to` and `up` with monotonic milliseconds. Consume
+each returned delta as translation, focal point and relative scale, then call
+`advance` from the host clock to integrate decaying pan after release. Call
+`cancel` on lost capture. Task Desk's GTK adapter forwards mouse and wheel
+events. The metrics example replays touch input without a physical device.
+
 ## Flutter reference coverage
 
 Source snapshot `flutter_multiplataforma` at `c9a30373097`. The inventory uses
@@ -166,20 +209,20 @@ and `docs` directories. Coverage below is by capability.
 
 | Reference area | Covered (cubierto) | Pending (pendiente) |
 | --- | --- | --- |
-| Widgets | Declarative tree, keys, explicit application state, named route stack with tick-based push/pop slides, modal panels, focus traversal, basic semantics, text input and validation, rows/columns/flow/grid/table, controlled and virtual lists, fixed-height lazy rows with one pinned header. | Lifecycle and inherited context, notifications, deep links, exit/cross-route transitions, restoration, overlays and multiwindow, configurable focus/actions/shortcuts, rich text and selection, editing and IME, async builders, images, platform views and textures, accessibility bridge, scroll controllers and notifications, composable sliver geometry, variable-height lazy rows and bidirectional viewports. |
-| Rendering | Constraints, cell measurements, positioned boxes, row/column/flow/grid/stack placement, clipping, hit testing, display lists, ASCII and SVG, palette-based fills, custom SVG painting with line/cubic paths, solid fills and strokes, linear/radial gradients and path clipping. | Vertical flow, alignment within and between lines, intrinsic sizing and baselines, independent layout/paint invalidation, composited layers, arbitrary transforms, layout-aware painting callbacks, pixel rendering of vector art outside SVG, text shaping, images and filters, accelerated output, and general-purpose sliver geometry. |
+| Widgets | Declarative tree, keys, explicit application state, named route stack with tick-based push/pop slides, modal panels, focus traversal, basic semantics, validated fields, UTF-8 scalar selection and editing in a scrollable multiline view, styled spans, rows/columns/flow/grid/table, controlled and virtual lists, fixed-height lazy rows with one pinned header. | Lifecycle and inherited context, notifications, deep links, exit/cross-route transitions, restoration, overlays and multiwindow, configurable focus/actions/shortcuts, inline widget spans, wrapped/rich editing, clipboard and IME, async builders, images, platform views and textures, accessibility bridge, scroll controllers and notifications, composable sliver geometry, variable-height lazy rows and bidirectional viewports. |
+| Rendering | Constraints, cell measurements, positioned boxes, row/column/flow/grid/stack placement, clipping, hit testing, display lists, ASCII and SVG, palette-based fills, styled SVG text, custom SVG painting with line/cubic paths, solid fills and strokes, linear/radial gradients and path clipping. | Vertical flow, alignment within and between lines, intrinsic sizing and baselines, independent layout/paint invalidation, composited layers, arbitrary transforms, layout-aware painting callbacks, pixel rendering of vector art outside SVG, text shaping, bidirectional layout, grapheme metrics, images and filters, accelerated output, and general-purpose sliver geometry. |
 | Animation | Named, deterministic integer animations with four easing curves, terminal values, repeat, and multi-cue paths with timed holds. Explicit frame integration. | Host clock/vsync, status and value listeners, cancellation futures, pause/reverse/seek, typed interpolation and composition, richer curves and physics, implicit animations and animated transitions. |
-| Gestures | Coordinate hit tests, single-pointer tap/hold/double tap, cancellation, drop targets matched by group, vertical drag and wheel scroll requests, and modal input blocking. | Recognizer arbitration and teams, pointer routing and device signals, hover and pointer signal arbitration, device-specific slop and velocity tracking, momentum and overscroll, multi-pointer interactions, scale/rotation, and drag previews and enter/leave notifications. |
-| Material | Semantic colors, light/dark SVG palettes, app bars, scaffold, buttons, fields, progress, dialogs, tabs, tables and the controlled on/off setting. | Component themes and interactive state styles, adaptive controls, sliders and selection groups, menus and pickers, sheets and snackbars, drawers and other navigation variants, visual effects, localization and typography. |
+| Gestures | Coordinate hit tests, single-pointer tap/hold/double tap, cancellation, drop targets matched by group, vertical drag and wheel scrolling, modal input blocking, two-contact focal zoom/pan and post-release inertial pan through a host contact API. | Recognizer arbitration and teams, pointer routing and device signals, hover and pointer signal arbitration, device-specific slop and velocity estimation, scroll momentum/overscroll integration, native multitouch adapters, rotation and larger contact groups, and drag previews and enter/leave notifications. |
+| Material | Color/type/spacing tokens, light/dark SVG palettes, app bars, scaffold, buttons, fields, progress, dialogs, tabs, tables, toggles, dropdowns, sliders, checkboxes/radios, date picking, autocomplete, modal drawers, cards, snackbars and floating actions. | Inherited component themes and interactive state styles, adaptive controls, date ranges and localization, other sheet/navigation variants, visual effects and font families. |
 | Platform and adjacent libraries | Host-neutral scene and event API, structured semantics, SVG output and a Linux GTK example host. | Reusable desktop/mobile/web hosts and services, device channels, native accessibility, schedulers and engine integration, system semantics and physics, Cupertino components, preview tooling and native view embedding. |
-| Repository examples | Minimal scene, layered interaction and rendering, gallery, calculator, notes, settings, archive queue and a GTK task manager with JSON persistence. | Asset-backed lists, native channels and Swift integration, embedded views and textures, splash screens and multiwindow, plus the rest of the API example catalog. |
+| Repository examples | Minimal scene, layered interaction and rendering, gallery, calculator, notes, settings, archive queue, a GTK task manager with JSON persistence, a local JSON Feed reader and a bar/line dashboard. | Asset-backed lists, native channels and Swift integration, embedded views and textures, splash screens and multiwindow, plus the rest of the API example catalog. |
 | Tests and docs | API reference and runnable examples in the README, native unit and interaction tests, example smoke builds, desktop process protocol and restart coverage, and deterministic text/SVG snapshots in CI. | Full per-component API examples, device and browser integration, engine/pixel goldens, performance and accessibility platform coverage, profiling and migration guides. |
 
 ## Limits
 
 Yonder renders headless frames. Native windows and IME are provided by the
-host, as in Task Desk. Text uses one cell per character and has no shaping or
-wrapping. The host supplies the gesture clock and the animation ticks.
+host, as in Task Desk. Text uses one cell per Unicode scalar, with explicit line breaks. The host
+supplies the gesture clock, keyboard and contact events, and animation ticks.
 
 ## License
 

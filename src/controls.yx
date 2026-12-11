@@ -1,0 +1,175 @@
+import yonder as ui
+import std.math
+
+pub struct Item { label: String, value: String, enabled: Bool }
+
+pub fn item(label: view String, value: view String) -> Item {
+  return Item { label: label.clone(), value: value.clone(), enabled: true }
+}
+
+fn option(theme: ui.Theme, entry: view Item, action: view String, selected: Bool, role: ui.Role) -> ui.Widget {
+  var target = action.clone()
+  if !entry.enabled { target = String.new() }
+  return ui.keyed(entry.value, ui.choice(theme, entry.label, entry.label, target, entry.value, role, selected))
+}
+
+/// Show a list of choices when the model marks this menu open.
+pub fn picker_menu(theme: ui.Theme, label: view String, action: view String, entries: view List<Item>, value: view String, open: Bool) -> ui.Widget {
+  var current = label.clone()
+  for i in 0..entries.len() {
+    let entry = entries.at(i)
+    if entry.value.eq(value) {
+      current = "{label}: {entry.label}"
+      break
+    }
+  }
+  var children = List<ui.Widget>.new()
+  children.push(ui.elevated_button(theme, "{current} v", "{action}:open"))
+  if open {
+    for i in 0..entries.len() {
+      let entry = entries.at(i)
+      children.push(option(theme, entry, action, entry.value.eq(value), ui.Role.OptionItem))
+    }
+  }
+  return ui.column(move children, 0)
+}
+
+pub fn check_mark(theme: ui.Theme, label: view String, action: view String, checked: Bool) -> ui.Widget {
+  if checked { return ui.choice(theme, "[x] {label}", label, action, "false", ui.Role.Check, true) }
+  return ui.choice(theme, "[ ] {label}", label, action, "true", ui.Role.Check, false)
+}
+
+pub fn pick_one(theme: ui.Theme, action: view String, entries: view List<Item>, current: view String) -> ui.Widget {
+  var children = List<ui.Widget>.new()
+  for i in 0..entries.len() {
+    let entry = entries.at(i)
+    let selected = entry.value.eq(current)
+    var target = action.clone()
+    if !entry.enabled { target = String.new() }
+    let symbol = if selected { "(o)" } else { "( )" }
+    let control = ui.choice(theme, "{symbol} {entry.label}", entry.label, target, entry.value, ui.Role.Radio, selected)
+    children.push(ui.keyed(entry.value, move control))
+  }
+  return ui.column(move children, 0)
+}
+
+/// Filter local choices by a case-insensitive substring. Select a choice with `{action}:pick`.
+pub fn suggestions(theme: ui.Theme, label: view String, action: view String, query: view String, entries: view List<Item>, maximum: Int, expanded: Bool) -> ui.Widget {
+  var children = List<ui.Widget>.new()
+  let caption = if query.is_empty() { label.clone() } else { query.clone() }
+  children.push(ui.labeled(label, ui.text_field(theme, action, caption, action)))
+  let needle = query.trim().to_lower()
+  if expanded && !needle.is_empty() && maximum > 0 {
+    var shown = 0
+    for i in 0..entries.len() {
+      let entry = entries.at(i)
+      if !entry.enabled || !entry.label.to_lower().contains(needle) { continue }
+      children.push(option(theme, entry, "{action}:pick", false, ui.Role.OptionItem))
+      shown = shown + 1
+      if shown >= maximum { break }
+    }
+  }
+  return ui.column(move children, 0)
+}
+
+pub struct Date { year: Int, month: Int, day: Int }
+
+fn leap(year: Int) -> Bool {
+  return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+pub fn month_days(year: Int, month: Int) -> Int {
+  if month < 1 || month > 12 || year < 1 || year > 9999 { return 0 }
+  if month == 2 { return if leap(year) { 29 } else { 28 } }
+  if month == 4 || month == 6 || month == 9 || month == 11 { return 30 }
+  return 31
+}
+
+pub fn date(year: Int, month: Int, day: Int) -> Option<Date> {
+  if day < 1 || day > month_days(year, month) { return None }
+  return Some(Date { year: year, month: month, day: day })
+}
+
+fn two(number: Int) -> String {
+  if number < 10 { return "0{number}" }
+  return "{number}"
+}
+
+fn month_key(year: Int, month: Int) -> String {
+  let number = "{year}"
+  let missing = math.max(0, 4 - number.len())
+  var key = String.new()
+  for i in 0..missing { key.push_char('0') }
+  key.push_str("{number}-{two(month)}")
+  return move key
+}
+
+pub fn date_key(value: Date) -> String {
+  return "{month_key(value.year, value.month)}-{two(value.day)}"
+}
+
+pub fn parse_date(value: view String) -> Option<Date> {
+  if value.len() != 10 { return None }
+  let parts = value.split("-")
+  if parts.len() != 3 || parts.at(0).len() != 4 || parts.at(1).len() != 2 || parts.at(2).len() != 2 {
+    return None
+  }
+  var year = 0
+  var month = 0
+  var day = 0
+  if !parts.at(0).parse_int(year) || !parts.at(1).parse_int(month) || !parts.at(2).parse_int(day) {
+    return None
+  }
+  match date(year, month, day) {
+    Some(parsed) => {
+      if date_key(parsed).eq(value) { return Some(parsed) }
+      return None
+    }
+    None => { return None }
+  }
+}
+
+fn first_weekday(year: Int, month: Int) -> Int {
+  let before = year - 1
+  var days = before * 365 + before / 4 - before / 100 + before / 400
+  for i in 1..month { days = days + month_days(year, i) }
+  return days % 7
+}
+
+fn month_button(theme: ui.Theme, number: Int, action: view String, label: view String) -> ui.Widget {
+  if number < 0 || number >= 9999 * 12 {
+    return ui.choice(theme, label, label, "", "", ui.Role.OptionItem, false)
+  }
+  let value = month_key(number / 12 + 1, number % 12 + 1)
+  return ui.choice(theme, label, label, "{action}:month", "{value}-01", ui.Role.OptionItem, true)
+}
+
+/// A Gregorian calendar. The model owns the visible month and selected date.
+pub fn month_panel(theme: ui.Theme, year: Int, month: Int, selected: view String, action: view String) -> ui.Widget {
+  let days = month_days(year, month)
+  if days == 0 { return ui.text("Invalid month") }
+  let ordinal = (year - 1) * 12 + month - 1
+  var bar = List<ui.Widget>.new()
+  bar.push(month_button(theme, ordinal - 1, action, "Prev"))
+  bar.push(ui.text(month_key(year, month)))
+  bar.push(month_button(theme, ordinal + 1, action, "Next"))
+
+  var cells = List<ui.Widget>.new()
+  cells.push(ui.text("Mo"))
+  cells.push(ui.text("Tu"))
+  cells.push(ui.text("We"))
+  cells.push(ui.text("Th"))
+  cells.push(ui.text("Fr"))
+  cells.push(ui.text("Sa"))
+  cells.push(ui.text("Su"))
+  for i in 0..first_weekday(year, month) { cells.push(ui.text("")) }
+  for day in 1..days + 1 {
+    let key = date_key(Date { year: year, month: month, day: day })
+    let control = ui.choice(theme, "{day}", key, action, key, ui.Role.OptionItem, key.eq(selected))
+    cells.push(ui.keyed(key, move control))
+  }
+  var calendar = List<ui.Widget>.new()
+  calendar.push(ui.row(move bar, 1))
+  calendar.push(ui.grid(7, 1, 0, move cells))
+  return ui.column(move calendar, 1)
+}

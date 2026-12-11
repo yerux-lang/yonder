@@ -166,7 +166,7 @@ impl Pointer {
         if !nearby(x, y, contact.x, contact.y) { contact.moved = true }
         return None
       }
-      None => { return screen.pointer_slide(y) }
+      None => { return screen.pointer_drag(x, y) }
     }
   }
 

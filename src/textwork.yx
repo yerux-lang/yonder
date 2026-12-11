@@ -1,0 +1,247 @@
+import yonder as ui
+import std.math
+
+pub struct Run { content: String, ink: ui.Ink, face: ui.Face }
+
+pub fn run(content: view String, ink: ui.Ink, face: ui.Face) -> Run {
+  return Run { content: content.clone(), ink: ink, face: face }
+}
+
+pub fn styled_line(runs: view List<Run>) -> ui.Widget {
+  var children = List<ui.Widget>.new()
+  for i in 0..runs.len() {
+    let part = runs.at(i)
+    if !part.content.is_empty() {
+      children.push(ui.styled_text(part.content, part.ink, part.face))
+    }
+  }
+  return ui.row(move children, 0)
+}
+
+pub enum Direction { Left, Right, Up, Down, Start, End }
+
+pub struct Editor {
+  content: String,
+  caret: Int,
+  anchor: Int,
+  top: Int,
+  left: Int,
+  preferred_column: Int,
+}
+
+pub fn editor(content: view String) -> Editor {
+  return Editor { content: content.clone(), caret: 0, anchor: 0, top: 0, left: 0, preferred_column: -1 }
+}
+
+fn boundary(content: view String, offset: Int) -> Int {
+  let end = math.clamp(offset, 0, content.len())
+  var index = 0
+  while index < end {
+    let next = index + content.char_size(index)
+    if next > end { return index }
+    index = next
+  }
+  return index
+}
+
+fn next_char(content: view String, index: Int) -> Int {
+  if index >= content.len() { return content.len() }
+  return index + content.char_size(index)
+}
+
+fn previous_char(content: view String, index: Int) -> Int {
+  if index == 0 { return 0 }
+  var position = index - 1
+  while position > 0 && content.byte(position) >= 128 && content.byte(position) < 192 {
+    position = position - 1
+  }
+  return position
+}
+
+fn end_of_line(content: view String, start: Int) -> Int {
+  var index = start
+  while index < content.len() && content.byte(index) != 10 { index = next_char(content, index) }
+  return index
+}
+
+fn start_of_line(content: view String, line: Int) -> Int {
+  var at = 0
+  for i in 0..line {
+    let end = end_of_line(content, at)
+    if end >= content.len() { return content.len() }
+    at = end + 1
+  }
+  return at
+}
+
+fn cell_at(content: view String, start: Int, column: Int) -> Int {
+  var at = start
+  for i in 0..column {
+    if at == content.len() || content.byte(at) == 10 { return at }
+    at = next_char(content, at)
+  }
+  return at
+}
+
+pub struct Cursor { row: Int, column: Int }
+
+fn cursor_for(content: view String, end: Int) -> Cursor {
+  var result = Cursor { row: 0, column: 0 }
+  var index = 0
+  while index < end {
+    if content.byte(index) == 10 {
+      result.row = result.row + 1
+      result.column = 0
+    } else { result.column = result.column + 1 }
+    index = next_char(content, index)
+  }
+  return result
+}
+
+impl Editor {
+  fn cursor(view self) -> Cursor { return cursor_for(self.content, self.caret) }
+
+  fn selected(view self) -> String {
+    return self.content.slice(math.min(self.anchor, self.caret), math.max(self.anchor, self.caret))
+  }
+
+  /// Set a selection by UTF-8 byte offsets, snapping to scalar boundaries.
+  fn select(mut self, anchor: Int, caret: Int) {
+    self.anchor = boundary(self.content, anchor)
+    self.caret = boundary(self.content, caret)
+    self.preferred_column = -1
+  }
+
+  fn replace(mut self, replacement: view String) {
+    let start = math.min(self.anchor, self.caret)
+    let end = math.max(self.anchor, self.caret)
+    let before = self.content.slice(0, start)
+    let after = self.content.slice(end, self.content.len())
+    let caret = start + replacement.len()
+    self.content = "{before}{replacement}{after}"
+    self.select(caret, caret)
+    self.scroll(0, 0)
+  }
+
+  fn backspace(mut self) {
+    if self.caret == self.anchor { self.anchor = previous_char(self.content, self.caret) }
+    self.replace("")
+  }
+
+  fn delete_forward(mut self) {
+    if self.caret == self.anchor { self.anchor = next_char(self.content, self.caret) }
+    self.replace("")
+  }
+
+  /// Convert a row and column relative to the scrolled viewport into a caret.
+  fn place(mut self, row: Int, column: Int, extend: Bool) {
+    let start = start_of_line(self.content, self.top.saturating_add(math.max(0, row)))
+    self.caret = cell_at(self.content, start, self.left.saturating_add(math.max(0, column)))
+    if !extend { self.anchor = self.caret }
+    self.preferred_column = -1
+  }
+
+  fn navigate(mut self, direction: Direction, extend: Bool) {
+    let cursor = self.cursor()
+    let start = start_of_line(self.content, cursor.row)
+    var preferred = -1
+    match direction {
+      Direction.Left => {
+        if !extend && self.anchor != self.caret { self.caret = math.min(self.anchor, self.caret) } else { self.caret = previous_char(self.content, self.caret) }
+      }
+      Direction.Right => {
+        if !extend && self.anchor != self.caret { self.caret = math.max(self.anchor, self.caret) } else { self.caret = next_char(self.content, self.caret) }
+      }
+      Direction.Start => { self.caret = start }
+      Direction.End => { self.caret = end_of_line(self.content, start) }
+      Direction.Up => {
+        preferred = if self.preferred_column < 0 { cursor.column } else { self.preferred_column }
+        let previous = start_of_line(self.content, math.max(0, cursor.row - 1))
+        self.caret = cell_at(self.content, previous, preferred)
+      }
+      Direction.Down => {
+        preferred = if self.preferred_column < 0 { cursor.column } else { self.preferred_column }
+        let end = end_of_line(self.content, start)
+        if end < self.content.len() { self.caret = cell_at(self.content, end + 1, preferred) }
+      }
+    }
+    if !extend { self.anchor = self.caret }
+    self.preferred_column = preferred
+  }
+
+  fn scroll(mut self, rows: Int, columns: Int) {
+    var line = 0
+    var longest = 0
+    var column = 0
+    var at = 0
+    while at < self.content.len() {
+      if self.content.byte(at) == 10 {
+        longest = math.max(longest, column)
+        column = 0
+        line = line + 1
+      } else { column = column + 1 }
+      at = next_char(self.content, at)
+    }
+    self.top = math.clamp(self.top.saturating_add(rows), 0, line)
+    self.left = math.clamp(self.left.saturating_add(columns), 0, math.max(longest, column))
+  }
+
+  fn reveal(mut self, rows: Int, columns: Int) {
+    let position = self.cursor()
+    self.top = math.clamp(self.top, math.max(0, position.row - math.max(1, rows) + 1), position.row)
+    self.left = math.clamp(self.left, math.max(0, position.column - math.max(1, columns) + 1), position.column)
+  }
+}
+
+fn selection_part(widget: ui.Widget, fill: ui.Ink) -> ui.Widget {
+  return ui.container(fill, move widget)
+}
+
+fn editor_line(state: view Editor, start: Int, width: Int, theme: ui.Theme, focused: Bool) -> ui.Widget {
+  let end = end_of_line(state.content, start)
+  let first = cell_at(state.content, start, state.left)
+  let last = cell_at(state.content, first, width)
+  let lower = math.min(state.caret, state.anchor)
+  let upper = math.max(state.caret, state.anchor)
+  var parts = List<ui.Widget>.new()
+  var at = first
+  for i in 0..width {
+    let caret = focused && at == state.caret
+    if at == last {
+      if caret && last == end && state.cursor().column >= state.left {
+        parts.push(selection_part(ui.colored_text("|", theme.on_primary), theme.primary))
+      }
+      break
+    }
+    let next = next_char(state.content, at)
+    let letter = state.content.slice(at, next)
+    if caret {
+      var face = ui.body_face()
+      face.underline = true
+      parts.push(selection_part(ui.styled_text(letter, theme.on_primary, face), theme.primary))
+    } else if at >= lower && at < upper {
+      parts.push(selection_part(ui.colored_text(letter, theme.on_primary), theme.outline))
+    } else {
+      parts.push(ui.colored_text(letter, theme.on_surface))
+    }
+    at = next
+  }
+  return ui.row(move parts, 0)
+}
+
+/// Build a clipped multiline field with visible cursor and selection.
+pub fn editor_view(state: view Editor, theme: ui.Theme, label: view String, action: view String, rows: Int, columns: Int, focused: Bool) -> ui.Widget {
+  let height = math.clamp(rows, 0, 4096)
+  let width = math.clamp(columns, 0, 4096)
+  var lines = List<ui.Widget>.new()
+  var index = start_of_line(state.content, state.top)
+  for row in 0..height {
+    let line = editor_line(state, index, width, theme, focused)
+    lines.push(ui.sized_box(width, 1, move line))
+    let end = end_of_line(state.content, index)
+    if end == state.content.len() { break }
+    index = end + 1
+  }
+  let content = ui.sized_box(width, height, ui.column(move lines, 0))
+  return ui.entry_pane(label, action, ui.container(theme.surface, move content))
+}

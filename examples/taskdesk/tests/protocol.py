@@ -59,7 +59,10 @@ def main(executable):
         with connect(executable, store) as send:
             frame = send("frame")
             assert "Task Desk" in frame["svg"]
-            frame = tap(send, frame, "new", 200)
+            assert any(node["label"] == "Task Desk" for node in frame["semantics"])
+            action = next(node for node in frame["semantics"] if node["action"] == "new")
+            assert action["role"] == "button"
+            frame = send("semantic", id=action["id"], ms=200)
             assert frame["route"] == "editor"
             frame = settle(send, 300)
             frame = tap(send, frame, "title", 500)

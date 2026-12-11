@@ -1,0 +1,71 @@
+import yonder as ui
+import controls
+import std.math
+import std.collections
+
+pub enum Language { English, Spanish, Arabic }
+
+pub struct Catalog { language: Language, phrases: Map<String, String> }
+
+pub fn catalog(tag: view String) -> Catalog {
+  let normal = tag.to_lower()
+  let mut_language = if normal.eq("ar") || normal.starts_with("ar-") { Language.Arabic } else if normal.eq("es") || normal.starts_with("es-") { Language.Spanish } else { Language.English }
+  return Catalog { language: mut_language, phrases: Map<String, String>.new() }
+}
+
+impl Catalog {
+  fn rtl(view self) -> Bool { return self.language == Language.Arabic }
+
+  fn put(mut self, key: view String, translation: view String) {
+    self.phrases.insert(key.clone(), translation.clone())
+  }
+
+  fn message(view self, key: view String, fallback: view String) -> String {
+    return collections.map_with(self.phrases, key, |item: view String| item.clone()).unwrap_or(fallback.clone())
+  }
+
+  fn render(view self, build: view fn(view Catalog) -> ui.Widget) -> ui.Widget {
+    let result = build(self)
+    if self.rtl() { return ui.right_to_left(move result) }
+    return move result
+  }
+
+  /// Format an integer count of the smallest unit with a fixed number of decimal places.
+  fn number(view self, amount: Int, decimals: Int) -> String {
+    let precision = math.clamp(decimals, 0, 18)
+    let raw = "{amount}"
+    let signed = amount < 0
+    let start = if signed { 1 } else { 0 }
+    let size = raw.len() - start
+    let whole = math.max(size - precision, 1)
+    let total = whole + precision
+    let group = if self.language == Language.English { ',' } else if self.rtl() { '٬' } else { '.' }
+    let point = if self.language == Language.English { '.' } else if self.rtl() { '٫' } else { ',' }
+    var result = String.new()
+    if signed { result.push_char('-') }
+    for i in 0..total {
+      if i == whole { result.push_char(point) } else if i > 0 && i < whole && (whole - i) % 3 == 0 { result.push_char(group) }
+      let j = i + size - total
+      let digit = if j < 0 { '0' } else { raw.char_at(start + j) }
+      result.push_char(arabic_digit(digit, self.rtl()))
+    }
+    return move result
+  }
+
+  fn date(view self, date: controls.Date) -> String {
+    if controls.date(date.year, date.month, date.day).is_none() { return String.new() }
+    let iso = controls.date_key(date)
+    let parts = iso.split("-")
+    if self.language == Language.English { return "{parts.at(1)}/{parts.at(2)}/{parts.at(0)}" }
+    let result = "{parts.at(2)}/{parts.at(1)}/{parts.at(0)}"
+    if !self.rtl() { return result }
+    var translated = String.new()
+    for i in 0..result.len() { translated.push_char(arabic_digit(result.char_at(i), true)) }
+    return move translated
+  }
+}
+
+fn arabic_digit(digit: Char, enabled: Bool) -> Char {
+  if !enabled || digit < '0' || digit > '9' { return digit }
+  return Char.from_int('٠'.to_int() + digit.to_int() - '0'.to_int())
+}

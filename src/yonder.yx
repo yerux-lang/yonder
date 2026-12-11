@@ -2,13 +2,13 @@
 import std.math as math
 import vector
 
-pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList, RangeTrack, EntryPane, Anchored, Ratio, Bounds, Insets, Fit, Adaptive, Matrix, Overlay }
+pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList, RangeTrack, EntryPane, Anchored, Ratio, Bounds, Insets, Fit, Adaptive, Matrix, Overlay, Directional }
 
 pub enum Ink { Clear, Surface, Primary, OnPrimary, OnSurface, Outline, Error }
 
 pub enum Alignment { Start, Center, End }
 
-pub enum Role { None, Text, Button, TextField, TabList, Tab, Dialog, List, Table, ColumnHeader, Toggle, Check, Radio, OptionItem, Range }
+pub enum Role { None, Text, Button, TextField, TabList, Tab, Dialog, List, Table, ColumnHeader, Toggle, Check, Radio, OptionItem, Range, Group, Tree, TreeItem, Steps, Status }
 
 /// A visible, labeled object that a window host can expose to assistive technology.
 pub struct SemanticNode {
@@ -21,6 +21,42 @@ pub struct SemanticNode {
   focused: Bool,
   value: String,
 }
+
+pub struct Accessible { parent: Int, node: SemanticNode }
+
+pub fn role_name(role: Role) -> String {
+  match role {
+    Role.None => { return String.new() }
+    Role.Text => { return String.from("text") }
+    Role.Button => { return String.from("button") }
+    Role.TextField => { return String.from("text-field") }
+    Role.TabList => { return String.from("tab-list") }
+    Role.Tab => { return String.from("tab") }
+    Role.Dialog => { return String.from("dialog") }
+    Role.List => { return String.from("list") }
+    Role.Table => { return String.from("table") }
+    Role.ColumnHeader => { return String.from("column-header") }
+    Role.Toggle => { return String.from("toggle") }
+    Role.Check => { return String.from("checkbox") }
+    Role.Radio => { return String.from("radio") }
+    Role.OptionItem => { return String.from("option") }
+    Role.Range => { return String.from("slider") }
+    Role.Group => { return String.from("group") }
+    Role.Tree => { return String.from("tree") }
+    Role.TreeItem => { return String.from("tree-item") }
+    Role.Steps => { return String.from("steps") }
+    Role.Status => { return String.from("status") }
+  }
+}
+
+pub fn semantic(role: Role, label: view String, child: Widget) -> Widget {
+  var result = single(Kind.Container, move child)
+  result.role = role
+  result.label = label.clone()
+  return move result
+}
+
+pub fn right_to_left(child: Widget) -> Widget { return single(Kind.Directional, move child) }
 
 pub struct Face { pixels: Int, bold: Bool, italic: Bool, underline: Bool }
 
@@ -665,6 +701,7 @@ pub struct RenderObject {
   shared: String,
   scale_x: Int,
   scale_y: Int,
+  rtl: Bool,
   children: List<RenderObject>,
 }
 
@@ -691,6 +728,7 @@ fn render_box(w: view Widget, id: Int, size: Size, children: List<RenderObject>)
     shared: w.shared.clone(),
     scale_x: 4096,
     scale_y: 4096,
+    rtl: false,
     children: move children
   }
 }
@@ -1061,7 +1099,22 @@ fn layout_range(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObj
   return move result
 }
 
+fn mirror(node: mut RenderObject) {
+  if node.rtl { return }
+  node.rtl = true
+  for i in 0..node.children.len() {
+    let bounds = node.children.at(i).bounds
+    node.children[i].bounds.x = node.bounds.width - bounds.x - bounds.width
+    mirror(node.children[i])
+  }
+}
+
 fn layout(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
+  if w.kind == Kind.Directional {
+    var direction = layout_single(w, e, c)
+    mirror(direction)
+    return move direction
+  }
   if w.kind == Kind.Flow { return layout_flow(w, e, c) }
   if w.kind == Kind.Fit { return layout_fit(w, e, c) }
   if w.kind == Kind.Matrix { return layout_matrix(w, e, c) }
@@ -1212,18 +1265,23 @@ fn range_at(target: view RangeHit, x: Int) -> Option<Event> {
   return range_event(target, (cell * target.steps + span / 2) / span)
 }
 
-fn collect(nodes: mut List<SemanticNode>, node: view RenderObject, clip: Rect, ox: Int, oy: Int, focus: Int) {
+fn semantic_node(node: view RenderObject, visible: Rect, focus: Int) -> SemanticNode {
+  let label = if node.label.is_empty() { node.caption.clone() } else { node.label.clone() }
+  return SemanticNode { id: node.id, role: node.role, label: move label, action: node.action.clone(), bounds: visible, selected: node.selected, focused: focus == node.id, value: node.value.clone().unwrap_or("") }
+}
+
+fn collect<T>(nodes: mut List<T>, node: view RenderObject, clip: Rect, ox: Int, oy: Int, focus: Int, parent: Int, wrap: view fn(Int, SemanticNode) -> T) {
   if node.kind == Kind.Overlay { return }
   let rect = absolute(node.bounds, ox, oy)
   let visible = intersect(rect, clip)
   if visible.width == 0 || visible.height == 0 { return }
+  var ancestor = parent
   if node.role != Role.None && (!node.caption.is_empty() || !node.label.is_empty() || node.role != Role.Text) {
-    var label = node.label.clone()
-    if label.is_empty() { label = node.caption.clone() }
-    nodes.push(SemanticNode { id: node.id, role: node.role, label: move label, action: node.action.clone(), bounds: visible, selected: node.selected, focused: focus == node.id, value: node.value.clone().unwrap_or("") })
+    nodes.push(wrap(parent, semantic_node(node, visible, focus)))
+    ancestor = node.id
   }
   for i in first_active_child(node)..node.children.len() {
-    collect(nodes, node.children.at(i), visible, rect.x, rect.y, focus)
+    collect(nodes, node.children.at(i), visible, rect.x, rect.y, focus, ancestor, wrap)
   }
 }
 
@@ -1240,7 +1298,7 @@ fn find_shared(node: view RenderObject, clip: Rect, x: Int, y: Int, tag: view St
 }
 
 fn focusable(node: view SemanticNode) -> Bool {
-  return !node.action.is_empty() && (node.role == Role.Button || node.role == Role.TextField || node.role == Role.Tab || node.role == Role.Toggle || node.role == Role.Range || node.role == Role.Check || node.role == Role.Radio || node.role == Role.OptionItem)
+  return !node.action.is_empty() && (node.role == Role.Button || node.role == Role.TextField || node.role == Role.Tab || node.role == Role.Toggle || node.role == Role.Range || node.role == Role.Check || node.role == Role.Radio || node.role == Role.OptionItem || node.role == Role.TreeItem)
 }
 
 pub struct Tree {
@@ -1277,8 +1335,25 @@ impl Tree {
   /// Visible semantics in reading order, with bounds clipped to the viewport.
   fn accessibility(view self) -> List<SemanticNode> {
     var nodes = List<SemanticNode>.new()
-    collect(nodes, self.render, self.render.bounds, 0, 0, self.focus)
+    collect(nodes, self.render, self.render.bounds, 0, 0, self.focus, 0, |parent, node| { return move node })
     return move nodes
+  }
+
+  /// Visible semantic nodes in preorder with nearest semantic parent ID (0 at root).
+  fn semantics(view self) -> List<Accessible> {
+    var nodes = List<Accessible>.new()
+    collect(nodes, self.render, self.render.bounds, 0, 0, self.focus, 0, |parent, node| { return Accessible { parent: parent, node: move node } })
+    return move nodes
+  }
+
+  fn focus_rect(view self) -> Option<Rect> {
+    return self.target(self.focus).map(|node| node.bounds)
+  }
+
+  fn focus_id(mut self, id: Int) -> Bool {
+    if self.target(id).is_none() { return false }
+    self.focus = id
+    return true
   }
 
   fn resize(mut self, root: view Widget, width: Int, height: Int) {

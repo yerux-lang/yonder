@@ -35,6 +35,9 @@ for manifest in examples/*/yerux.toml; do
     fi
     if [[ "${manifest%/yerux.toml}" == "examples/taskdesk" ]]; then
       python3 tests/protocol.py "$temp/example"
+      if [[ "${YONDER_GTK_SMOKE:-0}" == 1 ]]; then
+        timeout --kill-after=2s 30s /usr/bin/python3 tests/desktop_smoke.py "$temp/example"
+      fi
     fi
     if [[ "${manifest%/yerux.toml}" == "examples/ynotes" ]]; then
       "$temp/example" --write "$temp/notes.json"

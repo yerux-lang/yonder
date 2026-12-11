@@ -1,0 +1,64 @@
+import yonder as ui
+import painting
+import test as harness
+import a11y
+import locale
+import controls
+
+test "semantics preserve parentage, activation IDs, and visible focus" {
+  let theme = ui.material()
+  let screen = ui.semantic(ui.Role.Group, "Library", ui.elevated_button(theme, "Open", "open"))
+  var scene = ui.tree(screen, 18, 3)
+  let branch = scene.semantics()
+  assert(branch.len() == 2 && branch.at(1).parent == branch.at(0).node.id)
+  assert(scene.focus_id(branch.at(1).node.id) && scene.keyboard_activate().unwrap().action.eq("open"))
+  assert(painting.svg_focused(scene, painting.dark()).contains("data-focus"))
+  assert(a11y.unnamed_controls(scene).is_empty())
+  scene.rebuild(ui.elevated_button(theme, "", "unnamed"))
+  assert(a11y.unnamed_controls(scene).len() == 1)
+}
+
+test "palette pairs meet normal text contrast and malformed colors are rejected" {
+  let light = painting.light()
+  let dark = painting.dark()
+  assert(a11y.contrast(light.on_surface, light.surface).unwrap() >= 4.5)
+  assert(a11y.contrast(light.on_primary, light.primary).unwrap() >= 4.5)
+  assert(a11y.contrast(light.on_primary, light.outline).unwrap() >= 4.5)
+  assert(a11y.contrast(dark.on_surface, dark.surface).unwrap() >= 4.5)
+  assert(a11y.contrast(dark.on_primary, dark.primary).unwrap() >= 4.5)
+  assert(a11y.contrast("#000000", "#FFFFFF").unwrap() == 21.0)
+  assert(a11y.contrast("#aaaaaa", "#aaaaaa").unwrap() == 1.0)
+  assert(a11y.contrast("#1234g6", "#ffffff").is_none())
+}
+
+test "locale catalogs format signs, grouping, dates and mirror hit testing without reversing reading order" {
+  var es = locale.catalog("es-CO")
+  es.put("open", "Abrir")
+  assert(es.message("open", "Open").eq("Abrir"))
+  assert(es.message("missing", "Fallback").eq("Fallback"))
+  assert(es.number(-9223372036854775807 - 1, 2).eq("-92.233.720.368.547.758,08"))
+  let ar = locale.catalog("ar")
+  assert(ar.number(3, 2).eq("٠٫٠٣"))
+  let day = controls.date(2024, 2, 29).unwrap()
+  assert(ar.date(day).eq("٢٩/٠٢/٢٠٢٤") && es.date(day).eq("29/02/2024"))
+  let widget = ar.render(|catalog| {
+    var items = List<ui.Widget>.new()
+    items.push(ui.elevated_button(ui.material(), "ألف", "first"))
+    items.push(ui.elevated_button(ui.material(), "باء", "second"))
+    return ui.row(move items, 1)
+  })
+  var scene = harness.tester(32, 3)
+  scene.pump_widget(widget)
+  let nodes = scene.tree.accessibility()
+  assert(nodes.at(0).action.eq("first") && nodes.at(0).bounds.x > nodes.at(1).bounds.x)
+  assert(scene.tap(harness.action("first")).is_some() && scene.svg().contains("direction=\"rtl\""))
+}
+
+test "golden_test compares complete SVG output and reports missing snapshots" {
+  var frame = harness.tester(6, 1)
+  frame.pump_widget(ui.text("OK"))
+  assert(harness.golden_test(frame, "tests/fixtures/golden.svg").unwrap())
+  frame.pump_widget(ui.text("Changed"))
+  assert(!harness.golden_test(frame, "tests/fixtures/golden.svg").unwrap())
+  assert(harness.golden_test(frame, "tests/fixtures/missing.svg").is_err())
+}

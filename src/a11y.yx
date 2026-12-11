@@ -1,0 +1,41 @@
+import yonder as ui
+
+fn decimal(hex: Char) -> Int {
+  if hex >= '0' && hex <= '9' { return hex.to_int() - '0'.to_int() }
+  if hex >= 'a' && hex <= 'f' { return hex.to_int() - 'a'.to_int() + 10 }
+  if hex >= 'A' && hex <= 'F' { return hex.to_int() - 'A'.to_int() + 10 }
+  return -1
+}
+
+fn luminance(color: view String) -> Option<Float> {
+  if color.len() != 7 || color.byte(0) != 35 { return None }
+  let weights = [0.2126, 0.7152, 0.0722]
+  var light = 0.0
+  for i in 0..3 {
+    let at = 1 + 2 * i
+    let high = decimal(color.char_at(at))
+    let low = decimal(color.char_at(at + 1))
+    if high < 0 || low < 0 { return None }
+    let value = (16 * high + low).to_float() / 255.0
+    let linear = if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).pow(2.4) }
+    light = light + weights[i] * linear
+  }
+  return Some(light)
+}
+
+/// WCAG sRGB contrast for opaque six-digit hex colors.
+pub fn contrast(first: view String, second: view String) -> Option<Float> {
+  let a = luminance(first)?
+  let b = luminance(second)?
+  return Some((a.max(b) + 0.05) / (a.min(b) + 0.05))
+}
+
+pub fn unnamed_controls(scene: view ui.Tree) -> List<Int> {
+  let nodes = scene.semantics()
+  var unnamed = List<Int>.new()
+  for i in 0..nodes.len() {
+    let entry = nodes.at(i)
+    if !entry.node.action.is_empty() && entry.node.label.trim().is_empty() { unnamed.push(entry.node.id) }
+  }
+  return move unnamed
+}

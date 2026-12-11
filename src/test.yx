@@ -1,6 +1,7 @@
 // A deterministic test host using the same layout and input routing as a window host.
 import yonder as ui
 import painting
+import std.fs
 
 pub enum MatchBy { Label, Action, Value, Role }
 
@@ -82,4 +83,21 @@ impl SceneTester {
 
   fn ascii(view self) -> String { return painting.ascii(painting.display(self.tree.render)) }
   fn svg(view self) -> String { return painting.svg(painting.display(self.tree.render)) }
+}
+
+/// Exact, deterministic SVG snapshot check against a file relative to the test working directory.
+pub fn golden_test(scene: view SceneTester, expected: view String) -> Result<Bool, String> {
+  let baseline = fs.read_to_string(expected).map_err(|err| err.show())?
+  return Ok(scene.svg().eq(baseline))
+}
+
+/// Compare already rasterized snapshots. Pin the renderer and fonts for PNG goldens.
+pub fn golden_png(actual: view String, expected: view String) -> Result<Bool, String> {
+  let found = fs.read_bytes(actual).map_err(|err| err.show())?
+  let baseline = fs.read_bytes(expected).map_err(|err| err.show())?
+  if found.len() < 8 || baseline.len() < 8 || found.len() != baseline.len() { return Ok(false) }
+  let png = [137, 80, 78, 71, 13, 10, 26, 10]
+  for i in 0..8 { if found.at(i).to_int() != png[i] { return Ok(false) } }
+  for i in 0..found.len() { if found.at(i) != baseline.at(i) { return Ok(false) } }
+  return Ok(true)
 }

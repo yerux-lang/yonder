@@ -29,7 +29,7 @@ class Desktop:
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8",
         )
         self.window = Gtk.Window(title="Task Desk", resizable=False)
-        self.window.connect("destroy", lambda unused: Gtk.main_quit())
+        self.window.connect("destroy", lambda unused: Gtk.main_quit() if Gtk.main_level() else None)
         self.window.connect("key-press-event", self.on_key)
         self.window.connect("focus-out-event", self.on_focus_out)
 
@@ -63,7 +63,19 @@ class Desktop:
         self.status.set_line_wrap(True)
         self.status.set_max_width_chars(80)
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        body.pack_start(self.canvas, True, True, 0)
+        self.native = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.native.get_accessible().set_name("Task Desk controls")
+        self.native_rows = []
+        alternate = Gtk.ScrolledWindow()
+        alternate.set_size_request(WIDTH, HEIGHT)
+        alternate.add(self.native)
+        self.views = Gtk.Stack()
+        self.views.add_named(self.canvas, "canvas")
+        self.views.add_named(alternate, "accessible")
+        self.switch = Gtk.ToggleButton(label="Screen reader view")
+        self.switch.connect("toggled", self.on_view)
+        body.pack_start(self.switch, False, False, 0)
+        body.pack_start(self.views, True, True, 0)
         body.pack_start(self.entry, False, False, 4)
         body.pack_start(self.status, False, False, 4)
         self.window.add(body)
@@ -91,22 +103,14 @@ class Desktop:
 
     def update(self, response):
         markup = response["svg"]
-        focus = next((item for item in response["targets"] if item["focused"]), None)
-        if focus is not None:
-            x = focus["left"] * CELL_WIDTH + 1
-            y = focus["top"] * CELL_HEIGHT + 1
-            w = focus["width"] * CELL_WIDTH - 2
-            h = focus["height"] * CELL_HEIGHT - 2
-            outline = (f'<rect x="{x}" y="{y}" width="{w}" height="{h}" '
-                       'fill="none" stroke="#ffbd42" stroke-width="2"/>')
-            body, closing, tail = markup.rpartition("</svg>")
-            markup = body + outline + closing + tail
         loader = GdkPixbuf.PixbufLoader.new_with_type("svg")
         loader.write(markup.encode("utf-8"))
         loader.close()
         self.pixbuf = loader.get_pixbuf()
         self.image.set_from_pixbuf(self.pixbuf)
-        self.status.set_text(response["status"])
+        if self.status.get_text() != response["status"]:
+            self.status.set_text(response["status"])
+        self.update_native(response["semantics"])
 
         self.rendering = True
         try:
@@ -123,6 +127,34 @@ class Desktop:
                 self.canvas.grab_focus()
         finally:
             self.rendering = False
+
+    def on_view(self, button):
+        self.views.set_visible_child_name("accessible" if button.get_active() else "canvas")
+        if not button.get_active():
+            self.canvas.grab_focus()
+
+    def update_native(self, nodes):
+        rows = [(item["id"], item["role"], item["label"], item["action"], item["selected"])
+                for item in nodes if item["label"]]
+        if rows == self.native_rows:
+            return
+        focused = self.window.get_focus()
+        keep = getattr(focused, "semantic_id", None)
+        for widget in self.native.get_children():
+            self.native.remove(widget)
+        for ident, role, label, action, selected in rows:
+            if action:
+                widget = Gtk.Button(label=label)
+                widget.semantic_id = ident
+                widget.connect("clicked", lambda _widget, key=ident: self.request("semantic", id=key))
+                widget.get_accessible().set_description(role + (", selected" if selected else ""))
+            else:
+                widget = Gtk.Label(label=label, xalign=0)
+            self.native.pack_start(widget, False, False, 0)
+            widget.show()
+            if keep == ident and action:
+                widget.grab_focus()
+        self.native_rows = rows
 
     def position(self, event):
         return {"x": int(event.x // CELL_WIDTH), "y": int(event.y // CELL_HEIGHT)}
@@ -166,6 +198,8 @@ class Desktop:
 
     def on_key(self, _window, event):
         key = Gdk.keyval_name(event.keyval)
+        if self.switch.get_active() and key in ("Tab", "ISO_Left_Tab", "Return", "KP_Enter", "space"):
+            return False
         if key in ("Tab", "ISO_Left_Tab"):
             self.request("focus", reverse=bool(event.state & Gdk.ModifierType.SHIFT_MASK))
         elif key == "Escape":
@@ -201,9 +235,16 @@ class Desktop:
             GLib.timeout_add(24, self.tick)
             Gtk.main()
         finally:
-            self.child.stdin.close()
-            self.child.stdout.close()
+            self.close()
+
+    def close(self):
+        self.child.stdin.close()
+        self.child.stdout.close()
+        try:
             self.child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.child.kill()
+            self.child.wait(timeout=2)
 
 
 def main():

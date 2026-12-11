@@ -17,6 +17,7 @@ pub struct Command {
   scale_x: Int,
   scale_y: Int,
   opacity: Int,
+  rtl: Bool,
 }
 
 pub struct DisplayList { width: Int, height: Int, commands: List<Command> }
@@ -28,7 +29,7 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
   if node.opacity == 0 { return }
   if node.opacity < 100 { opacity_marker(out, Drawing.OpenOpacity, node.opacity) }
   if node.fill != ui.Ink.Clear {
-    out.push(Command { drawing: Drawing.Fill, bounds: visible, ink: node.fill, caption: String.new(), face: node.face, picture: None, local_x: 0, local_y: 0, scale_x: 4096, scale_y: 4096, opacity: 100 })
+    out.push(Command { drawing: Drawing.Fill, bounds: visible, ink: node.fill, caption: String.new(), face: node.face, picture: None, local_x: 0, local_y: 0, scale_x: 4096, scale_y: 4096, opacity: 100, rtl: false })
   }
   if node.picture.is_some() {
     out.push(Command {
@@ -42,12 +43,18 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
       local_y: visible.y - bounds.y,
       scale_x: node.scale_x,
       scale_y: node.scale_y,
-      opacity: 100
+      opacity: 100,
+      rtl: false
     })
   }
   if !node.caption.is_empty() {
     var start = bounds.x
     if node.kind == ui.Kind.Button || node.kind == ui.Kind.Field { start = start + node.scale_x / 4096 }
+    if node.rtl {
+      let count = text.chars(node.caption).len()
+      let padding = if node.kind == ui.Kind.Button || node.kind == ui.Kind.Field { node.scale_x / 4096 } else { 0 }
+      start = math.max(start, bounds.x + bounds.width - count * node.scale_x / 4096 - padding)
+    }
     if bounds.y >= visible.y {
       var caption = String.new()
       let right = visible.x + visible.width
@@ -80,7 +87,8 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
           local_y: 0,
           scale_x: node.scale_x,
           scale_y: node.scale_y,
-          opacity: 100
+          opacity: 100,
+          rtl: node.rtl
         })
       }
     }
@@ -102,6 +110,7 @@ fn opacity_marker(out: mut List<Command>, drawing: Drawing, percent: Int) {
     scale_x: 4096,
     scale_y: 4096,
     opacity: percent,
+    rtl: false,
   })
 }
 
@@ -259,6 +268,7 @@ pub fn svg_with(frame: view DisplayList, palette: view Palette) -> String {
       if face.bold { out.push_str(" font-weight=\"bold\"") }
       if face.italic { out.push_str(" font-style=\"italic\"") }
       if face.underline { out.push_str(" text-decoration=\"underline\"") }
+      if command.rtl { out.push_str(" direction=\"rtl\" unicode-bidi=\"embed\" text-anchor=\"end\" transform=\"translate({w} 0)\"") }
       out.push_str(" xml:space=\"preserve\" textLength=\"{w}\" lengthAdjust=\"spacingAndGlyphs\">{escaped}</text>\n")
     }
   }
@@ -320,4 +330,16 @@ pub enum ColorScheme { Light, Dark }
 pub fn svg_scheme(frame: view DisplayList, scheme: ColorScheme) -> String {
   if scheme == ColorScheme.Dark { return svg_with(frame, dark()) }
   return svg_with(frame, light())
+}
+
+/// SVG frame with a two-color keyboard focus indicator, independent of the palette.
+pub fn svg_focused(scene: view ui.Tree, palette: view Palette) -> String {
+  let svg = svg_with(display(scene.render), palette)
+  match scene.focus_rect() {
+    Some(r) => {
+      let body = svg.slice(0, svg.len() - 7)
+      return "{body}  <rect data-focus=\"true\" x=\"{r.x * 8 + 2}\" y=\"{r.y * 16 + 2}\" width=\"{r.width * 8 - 4}\" height=\"{r.height * 16 - 4}\" fill=\"none\" stroke=\"black\" stroke-width=\"4\"/>\n  <rect x=\"{r.x * 8 + 2}\" y=\"{r.y * 16 + 2}\" width=\"{r.width * 8 - 4}\" height=\"{r.height * 16 - 4}\" fill=\"none\" stroke=\"white\" stroke-width=\"2\"/>\n</svg>\n"
+    }
+    None => { return svg }
+  }
 }

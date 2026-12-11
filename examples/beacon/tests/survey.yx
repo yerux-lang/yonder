@@ -1,0 +1,43 @@
+import beacon
+import yonder as ui
+import yonder.test as harness
+
+test "a flagged landing blocks the first move and clearing the safe sites wins" {
+  var model = beacon.survey(21)
+  var nav = ui.navigator("survey")
+  var scene = harness.tester(47, 24)
+  scene.pump_widget(model.build(nav))
+  assert(ui.press(model, nav, scene.tree, "mode"))
+  assert(ui.press(model, nav, scene.tree, "cell:14"))
+  assert(model.sites.at(14).flag)
+  assert(ui.press(model, nav, scene.tree, "mode"))
+  assert(ui.press(model, nav, scene.tree, "cell:14"))
+  assert(model.phase == beacon.Phase.Ready)
+  model.flag(14)
+  model.reveal(14)
+  assert(model.phase == beacon.Phase.Surveying && model.neighboring(14) == 0 && model.cleared > 1)
+  for i in 0..model.sites.len() {
+    if !model.sites.at(i).hazard { model.reveal(i) }
+  }
+  scene.pump_widget(model.build(nav))
+  scene.expect(harness.action("cell:14"), 0)
+  assert(scene.ascii().contains("Survey complete."))
+  assert(ui.press(model, nav, scene.tree, "reset") && model.phase == beacon.Phase.Ready)
+}
+
+test "a hazard ends the survey and a fresh seeded grid can be opened" {
+  var model = beacon.survey(-8)
+  model.reveal(0)
+  var found = false
+  for i in 0..model.sites.len() {
+    if model.sites.at(i).hazard {
+      model.reveal(i)
+      found = true
+      break
+    }
+  }
+  assert(found && model.phase == beacon.Phase.Lost)
+  let nav = ui.navigator("survey")
+  let scene = beacon.scene(model, nav)
+  assert(scene.locate("cell:20").is_none())
+}

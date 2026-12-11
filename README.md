@@ -3,6 +3,8 @@
 Widgets and layout in [Yerux](https://github.com/yerux-lang/yerux) without a window:
 you build a tree of widgets from your state, feed it taps and text, and get a frame as text or SVG.
 
+Current package version is **0.4.0**.
+
 ## Install
 
 ```sh
@@ -72,9 +74,11 @@ motion.Curve.EaseInOut)`), return `self.motion.tick()` from `tick`, read `value(
 | [examples/taskdesk](examples/taskdesk/) | GTK task manager with vector artwork, timed input, sliding screens, a pinned list and JSON persistence |
 | [examples/feedreader](examples/feedreader/) | local JSON Feed reader with autocomplete, a pinned list, unread filtering and a scrollable article pane |
 | [examples/metrics](examples/metrics/) | dashboard with bar and line charts, series selection, zoom, a date picker and a touch replay |
+| [examples/relay](examples/relay/) | local chat with rooms, two identities, validation and message previews |
+| [examples/beacon](examples/beacon/) | playable minesweeping puzzle with a responsive grid and a protected first move |
 
 Run `bash check.sh` with Yerux 2.0.0 to verify lockfiles, run tests and reproduce the SVG and
-ASCII captures. The Task Desk protocol test uses Python 3. CI uploads the captures as `yonder-captures`.
+ASCII captures. The Task Desk protocol test uses Python 3 and the GNU `timeout` command. CI uploads the captures as `yonder-captures`.
 
 ## Reference
 
@@ -84,7 +88,9 @@ ASCII captures. The Task Desk protocol test uses Python 3. CI uploads the captur
 | `styled_text(text, ink, face)`, `entry_pane(label, action, child)` | styled text and focusable custom text views |
 | `range_track(theme, label, action, width, steps, value)` | discrete slider from zero to `steps` |
 | `row`, `column`, `flex`, `stack`, `list_view(children, offset)` | many children |
-| `flow(items, column_gap, line_gap)` | horizontal layout with line breaks at the available width |
+| `flow`, `wrap_lines` | horizontal wrapping at the available width with optional per-line alignment |
+| `anchored`, `ratio`, `bounded`, `fit_box`, `inset_area`, `by_width` | stack edge positioning, proportional and constrained boxes, scaling, host insets and responsive branches |
+| `matrix(widths, gap, cells)` | weighted columns, widget cells and content-sized rows |
 | `scrolling_list(items, offset, action)` | vertical viewport with a bounded offset controlled by the application |
 | `pinned_feed(header, count, offset, visible_rows, row_height, action, build)` | lazy fixed-height rows below a pinned header |
 | `painted_board(width, height, paint)` | callback-built vector artwork for an SVG frame |
@@ -105,7 +111,9 @@ ASCII captures. The Task Desk protocol test uses Python 3. CI uploads the captur
 
 | module | |
 | --- | --- |
-| `yonder.motion` | `scheduler()`; `start`, `start_cues`, `repeat`, `stop`, `tick`, `value`, `running`; `Curve.Linear/EaseIn/EaseOut/EaseInOut` |
+| `yonder.motion` | named cues with `scheduler`, manual playback with `timeline`, target-driven `morph` and `fading`, tagged `flight` |
+| `yonder.bindings` | typed environments and providers, revision callbacks through `signal` and `value` |
+| `yonder.test` | `tester`, `pump_widget`, `resize`, `pump`, `find`, `tap`, `expect`, ASCII and SVG captures |
 | `yonder.vector` | build paths and pictures with solid fills, linear ramps, radial gradients, strokes and a path clip |
 | `yonder.gestures` | route pointer events with configurable hold and double-tap intervals and group-matched drag and drop |
 | `yonder.touch` | `surface()` for two-contact focal pinch, pan and inertial motion |
@@ -113,7 +121,7 @@ ASCII captures. The Task Desk protocol test uses Python 3. CI uploads the captur
 | `yonder.textwork` | `editor`, `editor_view`, `run` and `styled_line` |
 | `yonder.skin` | `standard` tokens, `banner`, `side_sheet`, `tile`, `message`/`notice` and `quick_action` |
 | `yonder.painting` | `display(tree.render)`, `ascii`, `svg`, `svg_with(frame, palette)`, `svg_scheme(frame, ColorScheme.Light/Dark)` |
-| `yonder.forms` | build a form with `input` and `form`, then `set`, `value`, `validate`, `build`; rules `Optional`, `Required`, `IntegerRange(low, high)` |
+| `yonder.forms` | controlled forms and fields with built-in rules, custom validators, multiline editors, event handling, reset and error focus |
 
 ## How layout works
 
@@ -121,7 +129,17 @@ Constraints go down and sizes come up, in whole cells. A cell is 8 x 16 pixels i
 what the others leave. `ListView` clips painting and input to its viewport. For large data, size
 a virtual list's viewport and pass how many whole rows to build. A grid uses the incoming width
 and shares available columns evenly. Tables use that same layout, treating their first row as
-column headers.
+column headers. `matrix` accepts actual widgets in row-major order and uses
+column weights and the tallest cell per row. `wrap_lines` can center or end-align
+each line. In a `stack`, `anchored(Edges, child)` uses nonnegative edge offsets,
+with `-1` leaving an edge free. Opposite edges stretch the child.
+
+`bounded` intersects the requested extents with the parent's available space.
+`ratio` measures proportions in cells. `fit_box` supports contain, down-only and
+cover, with clipping and pointer bounds in the fitted coordinates. `inset_area`
+takes the host's remaining safe insets in cells. `by_width` chooses between two
+built branches using the incoming maximum width. A host can call
+`Tree.resize(widget, width, height)` to re-layout the existing scene.
 
 `Tree.accessibility()` returns semantics in tree order. A host can map Tab and Shift+Tab to
 `focus_next`, Enter or Space to `activate` for buttons and tabs, and text input to `edit`.
@@ -191,6 +209,45 @@ and reusable typography and spacing. Its widgets provide an app bar, a modal
 drawer, cards, snackbars and a floating action button. A `Message` expires after
 the requested number of `step` calls and can be dismissed explicitly.
 
+## Playback, shared elements and scoped state
+
+A `motion.Timeline` exposes playback status and supports seek, pause, resume,
+repeat and reverse in caller-supplied ticks. Sample any integer interval with
+Linear, EaseIn, EaseOut, EaseInOut, SmoothStep or StepEnd. `morph.target`
+animates size and opacity and switches the semantic ink at the midpoint.
+`fading.target` changes opacity alone. A new target starts from the current
+value. SVG composites fades as a group. ASCII shows the group at 50% or above.
+
+Give each end of a shared transition a tag via `shared_mark`. Construct
+`motion.flight` from the laid-out source and destination, supply the shared
+artwork to `layer`, and advance the flight in the app's frame callback. During
+the flight, the caller suppresses the destination artwork. Its bounds must
+remain mounted for measurement, for example with `fade(0, artwork)`.
+Use unique tags within each scene.
+
+`bindings.environment<T>()` creates a typed, lexical scope. `provide` builds a
+subtree with a binding that can shadow an outer value. `signal` offers
+subscribe/remove callbacks with revision numbers. `value` sends callbacks only
+on unequal updates and can provide the current value to a subtree. The host
+still controls when to rebuild the scene.
+
+## Form and test hosts
+
+Use `forms.checked` to return a custom error string and `forms.multiline`
+to attach a controlled multiline editor to a field. `Form.handle` routes
+change and submit events. `Form.edit_with` applies a selection or editing
+operation, and `Form.scene(theme, focused_action)` paints the active editor.
+Use `forms.Form.focus_first_error` after validation to focus the first visible
+invalid input and `Tree.set_tab_order` to configure action order. Remaining
+visible controls follow their tree order. `textwork.editing` also provides a
+standalone text controller with `set_text`, navigation and selection.
+
+In a test, import `yonder.test as harness`, call `harness.tester(width, height)`
+and `pump_widget(widget)`, then use `find` or `expect` with a label, action,
+role or value finder. `tap` requires a unique hit-tested target and returns its
+event. Dispatch it to your model and call `pump(state, nav, ticks)` for
+deterministic animations. Use `ascii()` or `svg()` to inspect the frame.
+
 ## Touch hosts
 
 Forward at most two contact IDs and their local coordinates to
@@ -204,19 +261,19 @@ events. The metrics example replays touch input without a physical device.
 
 Source snapshot `flutter_multiplataforma` at `c9a30373097`. The inventory uses
 `packages/flutter/lib/src`, the public libraries in `packages/flutter/lib`,
-`packages/flutter/test`, `packages/flutter/examples/api`, and the root `examples`
+`packages/flutter/test`, `packages/flutter/examples/api`, `packages/flutter_test/lib`, and the root `examples`
 and `docs` directories. Coverage below is by capability.
 
 | Reference area | Covered (cubierto) | Pending (pendiente) |
 | --- | --- | --- |
-| Widgets | Declarative tree, keys, explicit application state, named route stack with tick-based push/pop slides, modal panels, focus traversal, basic semantics, validated fields, UTF-8 scalar selection and editing in a scrollable multiline view, styled spans, rows/columns/flow/grid/table, controlled and virtual lists, fixed-height lazy rows with one pinned header. | Lifecycle and inherited context, notifications, deep links, exit/cross-route transitions, restoration, overlays and multiwindow, configurable focus/actions/shortcuts, inline widget spans, wrapped/rich editing, clipboard and IME, async builders, images, platform views and textures, accessibility bridge, scroll controllers and notifications, composable sliver geometry, variable-height lazy rows and bidirectional viewports. |
-| Rendering | Constraints, cell measurements, positioned boxes, row/column/flow/grid/stack placement, clipping, hit testing, display lists, ASCII and SVG, palette-based fills, styled SVG text, custom SVG painting with line/cubic paths, solid fills and strokes, linear/radial gradients and path clipping. | Vertical flow, alignment within and between lines, intrinsic sizing and baselines, independent layout/paint invalidation, composited layers, arbitrary transforms, layout-aware painting callbacks, pixel rendering of vector art outside SVG, text shaping, bidirectional layout, grapheme metrics, images and filters, accelerated output, and general-purpose sliver geometry. |
-| Animation | Named, deterministic integer animations with four easing curves, terminal values, repeat, and multi-cue paths with timed holds. Explicit frame integration. | Host clock/vsync, status and value listeners, cancellation futures, pause/reverse/seek, typed interpolation and composition, richer curves and physics, implicit animations and animated transitions. |
+| Widgets | Declarative tree, keys, explicit application state and typed lexical providers, named route stack with tick-based push/pop slides, modal panels, configurable focus traversal, basic semantics, custom validation and controlled form editing, UTF-8 scalar selection and editing in a scrollable multiline view, styled spans, rows/columns/flow/grid/table, controlled and virtual lists, fixed-height lazy rows with one pinned header. | Lifecycle-integrated dependency tracking and notifications, deep links, automatic route transition matching, restoration, overlays and multiwindow, focus groups and platform shortcuts, inline widget spans, wrapped/rich editing, clipboard and IME, async builders, images, platform views and textures, accessibility bridge, scroll controllers and notifications, composable sliver geometry, variable-height lazy rows and bidirectional viewports. |
+| Rendering | Constraints, cell measurements, positioned stacks, aligned horizontal wrapping, weighted widget tables, aspect and bounds constraints, fitted scaling, host safe insets, responsive branches, clipping, hit testing, display lists, ASCII and SVG, palette-based fills, styled SVG text, custom SVG painting with line/cubic paths, solid fills and strokes, linear/radial gradients and path clipping. | Vertical flow, wrap cross-axis alignment, intrinsic sizing and baselines, independent layout/paint invalidation, composited layers, arbitrary transforms, layout-aware painting callbacks, pixel rendering of vector art outside SVG, text shaping, bidirectional layout, grapheme metrics, images and filters, accelerated output, and general-purpose sliver geometry. |
+| Animation | Integer animations with named cues and six curves, controller playback with pause/reverse/seek/repeat, retargetable size and opacity, and explicit shared transitions by tag. | Host clock/vsync, status and value listeners, cancellation futures, typed interpolation and composition, physics, continuous color transitions and automatic route observers. |
 | Gestures | Coordinate hit tests, single-pointer tap/hold/double tap, cancellation, drop targets matched by group, vertical drag and wheel scrolling, modal input blocking, two-contact focal zoom/pan and post-release inertial pan through a host contact API. | Recognizer arbitration and teams, pointer routing and device signals, hover and pointer signal arbitration, device-specific slop and velocity estimation, scroll momentum/overscroll integration, native multitouch adapters, rotation and larger contact groups, and drag previews and enter/leave notifications. |
 | Material | Color/type/spacing tokens, light/dark SVG palettes, app bars, scaffold, buttons, fields, progress, dialogs, tabs, tables, toggles, dropdowns, sliders, checkboxes/radios, date picking, autocomplete, modal drawers, cards, snackbars and floating actions. | Inherited component themes and interactive state styles, adaptive controls, date ranges and localization, other sheet/navigation variants, visual effects and font families. |
 | Platform and adjacent libraries | Host-neutral scene and event API, structured semantics, SVG output and a Linux GTK example host. | Reusable desktop/mobile/web hosts and services, device channels, native accessibility, schedulers and engine integration, system semantics and physics, Cupertino components, preview tooling and native view embedding. |
-| Repository examples | Minimal scene, layered interaction and rendering, gallery, calculator, notes, settings, archive queue, a GTK task manager with JSON persistence, a local JSON Feed reader and a bar/line dashboard. | Asset-backed lists, native channels and Swift integration, embedded views and textures, splash screens and multiwindow, plus the rest of the API example catalog. |
-| Tests and docs | API reference and runnable examples in the README, native unit and interaction tests, example smoke builds, desktop process protocol and restart coverage, and deterministic text/SVG snapshots in CI. | Full per-component API examples, device and browser integration, engine/pixel goldens, performance and accessibility platform coverage, profiling and migration guides. |
+| Repository examples | Minimal scene, layered interaction and rendering, gallery, calculator, notes, settings, archive queue, a GTK task manager with JSON persistence, a local JSON Feed reader, a bar/line dashboard, a local chat and a playable minesweeping puzzle. | Asset-backed lists, native channels and Swift integration, embedded views and textures, splash screens and multiwindow, plus the rest of the API example catalog. |
+| Tests and docs | API reference and runnable examples in the README, native unit and interaction tests, a scene tester with pumps, finders, taps and assertions, example smoke builds, desktop process protocol and restart coverage, and deterministic text/SVG snapshots in CI. | Full per-component API examples, device and browser integration, engine/pixel goldens, performance and accessibility platform coverage, profiling and migration guides. |
 
 ## Limits
 

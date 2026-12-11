@@ -1,6 +1,9 @@
+import yonder as ui
+import std.math
+
 // Animations driven by ticks: nothing here reads a clock, so a host decides how long a tick lasts and a test
 // advances them one by one. Values are whole cells or percentages.
-pub enum Curve { Linear, EaseIn, EaseOut, EaseInOut }
+pub enum Curve { Linear, EaseIn, EaseOut, EaseInOut, SmoothStep, StepEnd }
 
 /// A destination and the number of ticks to reach it. Use the same destination to hold a value.
 pub struct Cue { destination: Int, ticks: Int, curve: Curve }
@@ -46,6 +49,8 @@ fn eased(curve: Curve, at: Int, ticks: Int) -> Int {
     Curve.Linear => { return t }
     Curve.EaseIn => { return t * t / 1000 }
     Curve.EaseOut => { return 1000 - (1000 - t) * (1000 - t) / 1000 }
+    Curve.SmoothStep => { return t * t * (3000 - 2 * t) / 1000000 }
+    Curve.StepEnd => { return if t >= 1000 { 1000 } else { 0 } }
     Curve.EaseInOut => {
       if t < 500 { return 2 * t * t / 1000 }
       return 1000 - 2 * (1000 - t) * (1000 - t) / 1000
@@ -136,5 +141,176 @@ impl Scheduler {
       if self.animations.at(i).repeats || !finished(self.animations.at(i)) { return true }
     }
     return false
+  }
+}
+
+pub enum Playback { Resting, Forward, Reverse, Paused, AtStart, AtEnd }
+
+/// A seekable timeline driven by an explicit number of ticks.
+pub struct Timeline {
+  duration: Int,
+  cursor: Int,
+  direction: Int,
+  status: Playback,
+  loop: Bool,
+}
+
+pub fn timeline(ticks: Int) -> Timeline {
+  return Timeline { duration: math.max(1, ticks), cursor: 0, direction: 1, status: Playback.Resting, loop: false }
+}
+
+impl Timeline {
+  fn play(mut self, reverse: Bool, repeat: Bool) {
+    self.loop = repeat
+    self.direction = if reverse { -1 } else { 1 }
+    if reverse { self.status = if self.cursor == 0 { Playback.AtStart } else { Playback.Reverse } } else { self.status = if self.cursor == self.duration { Playback.AtEnd } else { Playback.Forward } }
+    if repeat && (self.status == Playback.AtStart || self.status == Playback.AtEnd) {
+      self.status = if reverse { Playback.Reverse } else { Playback.Forward }
+    }
+  }
+
+  fn seek(mut self, tick: Int) {
+    self.cursor = math.clamp(tick, 0, self.duration)
+    if self.running() { self.play(self.direction < 0, self.loop) }
+  }
+
+  fn pause(mut self) {
+    if self.running() { self.status = Playback.Paused }
+  }
+
+  fn resume(mut self) {
+    if self.status == Playback.Paused { self.play(self.direction < 0, self.loop) }
+  }
+
+  fn running(view self) -> Bool { return self.status == Playback.Forward || self.status == Playback.Reverse }
+
+  fn advance(mut self, ticks: Int) -> Bool {
+    if ticks <= 0 || !self.running() { return false }
+    let before = self.cursor
+    let distance = if self.direction > 0 { self.duration - before } else { before }
+    let travel = math.min(ticks, distance)
+    if self.loop && ticks > distance {
+      let next = (ticks - distance - 1) % self.duration + 1
+      self.cursor = if self.direction > 0 { next } else { self.duration - next }
+    } else {
+      self.cursor = before + travel * self.direction
+      if !self.loop && travel == distance {
+        self.status = if self.direction > 0 { Playback.AtEnd } else { Playback.AtStart }
+      }
+    }
+    return before != self.cursor
+  }
+
+  fn sample(view self, first: Int, last: Int, curve: Curve) -> Int {
+    if self.cursor == self.duration { return last }
+    return interpolate(first, last, eased(curve, self.cursor, self.duration))
+  }
+}
+
+pub struct Appearance { width: Int, height: Int, opacity: Int, ink: ui.Ink }
+
+pub struct Morph {
+  start: Appearance,
+  end: Appearance,
+  clock: Timeline,
+  curve: Curve,
+}
+
+pub fn morph(initial: Appearance) -> Morph {
+  return Morph { start: initial, end: initial, clock: timeline(1), curve: Curve.Linear }
+}
+
+impl Morph {
+  fn target(mut self, next: Appearance, ticks: Int, curve: Curve) {
+    if self.end.width == next.width && self.end.height == next.height &&
+      self.end.opacity == next.opacity && self.end.ink == next.ink { return }
+    self.start = self.current()
+    self.end = next
+    self.clock = timeline(ticks)
+    self.curve = curve
+    if ticks > 0 { self.clock.play(false, false) } else { self.clock.seek(1) }
+  }
+
+  fn tick(mut self) -> Bool { return self.clock.advance(1) }
+
+  fn current(view self) -> Appearance {
+    let blend = self.clock.sample(0, 1000, self.curve)
+    let ink = if blend < 500 { self.start.ink } else { self.end.ink }
+    return Appearance {
+      width: interpolate(self.start.width, self.end.width, blend),
+      height: interpolate(self.start.height, self.end.height, blend),
+      opacity: interpolate(self.start.opacity, self.end.opacity, blend),
+      ink: ink,
+    }
+  }
+
+  fn wrap(view self, child: ui.Widget) -> ui.Widget {
+    let appearance = self.current()
+    return ui.fade(appearance.opacity, ui.sized_box(appearance.width, appearance.height, ui.container(appearance.ink, move child)))
+  }
+}
+
+pub struct Fade {
+  start: Int,
+  end: Int,
+  clock: Timeline,
+  curve: Curve,
+}
+
+pub fn fading(percent: Int) -> Fade {
+  let initial = math.clamp(percent, 0, 100)
+  return Fade { start: initial, end: initial, clock: timeline(1), curve: Curve.Linear }
+}
+
+impl Fade {
+  fn target(mut self, percent: Int, ticks: Int, curve: Curve) {
+    let next = math.clamp(percent, 0, 100)
+    if next == self.end { return }
+    self.start = self.current()
+    self.end = next
+    self.clock = timeline(ticks)
+    self.curve = curve
+    if ticks > 0 { self.clock.play(false, false) } else { self.clock.seek(1) }
+  }
+
+  fn tick(mut self) -> Bool { return self.clock.advance(1) }
+  fn current(view self) -> Int { return self.clock.sample(self.start, self.end, self.curve) }
+  fn wrap(view self, child: ui.Widget) -> ui.Widget { return ui.fade(self.current(), move child) }
+}
+
+/// A matched transition between two laid-out scenes using the caller's shared artwork.
+pub struct Flight { source: ui.Rect, destination: ui.Rect, clock: Timeline, curve: Curve }
+
+pub fn flight(source: view ui.Tree, destination: view ui.Tree, tag: view String, ticks: Int, curve: Curve) -> Option<Flight> {
+  let from = source.shared_bounds(tag)?
+  let to = destination.shared_bounds(tag)?
+  var clock = timeline(ticks)
+  if ticks > 0 { clock.play(false, false) } else { clock.seek(1) }
+  return Some(Flight { source: from, destination: to, clock: clock, curve: curve })
+}
+
+impl Flight {
+  fn tick(mut self) -> Bool { return self.clock.advance(1) }
+  fn flying(view self) -> Bool { return self.clock.running() }
+
+  fn position(view self) -> ui.Rect {
+    return ui.Rect {
+      x: self.clock.sample(self.source.x, self.destination.x, self.curve),
+      y: self.clock.sample(self.source.y, self.destination.y, self.curve),
+      width: self.clock.sample(self.source.width, self.destination.width, self.curve),
+      height: self.clock.sample(self.source.height, self.destination.height, self.curve),
+    }
+  }
+
+  fn layer(view self, screen: ui.Widget, artwork: ui.Widget) -> ui.Widget {
+    var layers = List<ui.Widget>.new()
+    layers.push(move screen)
+    if self.flying() {
+      let rect = self.position()
+      let edges = ui.Edges { left: rect.x, top: rect.y, right: -1, bottom: -1 }
+      let placed = ui.anchored(edges, ui.decoration(ui.sized_box(rect.width, rect.height, move artwork)))
+      layers.push(move placed)
+    }
+    return ui.stack(move layers)
   }
 }

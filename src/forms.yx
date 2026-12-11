@@ -1,52 +1,125 @@
-// Stateful form fields. Applications decide when and where to save a validated form.
+// Controlled fields and validation. Applications decide when to save a valid form.
 import yonder as ui
+import textwork
+import std.math
 
 pub enum Rule { Optional, Required, IntegerRange(Int, Int) }
 
-pub struct Input { name: String, label: String, value: String, rule: Rule, error: String }
+pub struct Input {
+  name: String,
+  label: String,
+  value: String,
+  rule: Rule,
+  error: String,
+  initial: String,
+  validator: Option<fn(view String) -> String>,
+  editor: Option<textwork.Editor>,
+  rows: Int,
+  columns: Int,
+}
 
 pub fn input(name: view String, label: view String, initial: view String, rule: Rule) -> Input {
-  return Input { name: name.clone(), label: label.clone(), value: initial.clone(), rule: rule, error: String.new() }
+  return Input {
+    name: name.clone(),
+    label: label.clone(),
+    value: initial.clone(),
+    rule: rule,
+    error: String.new(),
+    initial: initial.clone(),
+    validator: None,
+    editor: None,
+    rows: 0,
+    columns: 0,
+  }
+}
+
+/// A validator returns the error to display or an empty string.
+pub fn checked(field: Input, validator: fn(view String) -> String) -> Input {
+  var result = move field
+  result.validator = Some(move validator)
+  return move result
+}
+
+pub fn multiline(field: Input, rows: Int, columns: Int) -> Input {
+  var result = move field
+  result.editor = Some(textwork.editing(result.value))
+  result.rows = math.clamp(rows, 1, 4096)
+  result.columns = math.clamp(columns, 1, 4096)
+  return move result
 }
 
 pub struct Form { fields: List<Input> }
 
 pub fn form(fields: List<Input>) -> Form { return Form { fields: move fields } }
 
-fn problem(field: view Input) -> String {
-  let value = field.value.trim()
-  match field.rule {
+fn builtin(rule: Rule, value: view String) -> String {
+  let trimmed = value.trim()
+  match rule {
     Optional => { return String.new() }
     Required => {
-      if value.is_empty() { return String.from("Required") }
+      if trimmed.is_empty() { return String.from("Required") }
       return String.new()
     }
     IntegerRange(low, high) => {
       var number = 0
-      if !value.parse_int(number) || number < low || number > high { return "Enter an integer from {low} to {high}" }
+      if !trimmed.parse_int(number) || number < low || number > high { return "Enter an integer from {low} to {high}" }
       return String.new()
     }
   }
 }
 
+fn problem(field: view Input) -> String {
+  let error = builtin(field.rule, field.value)
+  if !error.is_empty() { return error }
+  match field.validator {
+    Some(validate) => { return validate(field.value) }
+    None => { return String.new() }
+  }
+}
+
+fn set_value(field: mut Input, value: view String) {
+  field.value = value.clone()
+  match mut field.editor {
+    Some(editor) => { editor.set_text(value); editor.reveal(field.rows, field.columns) }
+    None => {}
+  }
+}
+
 impl Form {
-  fn set(mut self, name: view String, value: view String) -> Bool {
+  fn index(view self, name: view String) -> Int {
     for i in 0..self.fields.len() {
-      if self.fields.at(i).name.eq(name) {
-        self.fields[i].value = value.clone()
-        let invalid = problem(self.fields.at(i))
-        self.fields[i].error = move invalid
-        return true
-      }
+      if self.fields.at(i).name.eq(name) { return i }
     }
-    return false
+    return -1
+  }
+
+  fn set(mut self, name: view String, value: view String) -> Bool {
+    let index = self.index(name)
+    if index < 0 { return false }
+    set_value(self.fields[index], value)
+    self.fields[index].error = problem(self.fields.at(index))
+    return true
+  }
+
+  fn edit_with(mut self, name: view String, operation: view fn(mut textwork.Editor)) -> Bool {
+    let index = self.index(name)
+    if index < 0 { return false }
+    let rows = self.fields.at(index).rows
+    let columns = self.fields.at(index).columns
+    let updated = edit_value(self.fields[index], rows, columns, operation)
+    if updated { self.fields[index].error = problem(self.fields.at(index)) }
+    return updated
+  }
+
+  fn handle(mut self, event: view ui.Event) -> Bool {
+    if event.kind != ui.EventKind.Change && event.kind != ui.EventKind.Submit { return false }
+    return self.set(event.action, event.value)
   }
 
   fn value(view self, name: view String) -> Option<String> {
-    for i in 0..self.fields.len() {
-      if self.fields.at(i).name.eq(name) { return Some(self.fields.at(i).value.clone()) }
-    }
-    return None
+    let index = self.index(name)
+    if index < 0 { return None }
+    return Some(self.fields.at(index).value.clone())
   }
 
   fn validate(mut self) -> Bool {
@@ -59,16 +132,52 @@ impl Form {
     return valid
   }
 
-  fn build(view self, theme: ui.Theme) -> ui.Widget {
+  fn reset(mut self) {
+    for i in 0..self.fields.len() {
+      let initial = self.fields.at(i).initial.clone()
+      set_value(self.fields[i], initial)
+      if self.fields.at(i).rows > 0 {
+        self.fields[i].editor = Some(textwork.editing(initial))
+      }
+      self.fields[i].error = String.new()
+    }
+  }
+
+  fn focus_first_error(view self, tree: mut ui.Tree) -> Bool {
+    for i in 0..self.fields.len() {
+      let field = self.fields.at(i)
+      if !field.error.is_empty() && tree.focus_action(field.name) { return true }
+    }
+    return false
+  }
+
+  fn build(view self, theme: ui.Theme) -> ui.Widget { return self.scene(theme, "") }
+
+  fn scene(view self, theme: ui.Theme, focused: view String) -> ui.Widget {
     var rows = List<ui.Widget>.new()
     for i in 0..self.fields.len() {
       let field = self.fields.at(i)
       var parts = List<ui.Widget>.new()
       parts.push(ui.text(field.label))
-      parts.push(ui.labeled(field.label, ui.text_field(theme, field.name, field.value, field.name)))
+      match field.editor {
+        Some(editor) => { parts.push(textwork.editor_view(editor, theme, field.label, field.name, field.rows, field.columns, focused.eq(field.name))) }
+        None => { parts.push(ui.labeled(field.label, ui.text_field(theme, field.name, field.value, field.name))) }
+      }
       if !field.error.is_empty() { parts.push(ui.colored_text(field.error, ui.Ink.Error)) }
       rows.push(ui.keyed(field.name, ui.column(move parts, 0)))
     }
     return ui.column(move rows, 1)
+  }
+}
+
+fn edit_value(field: mut Input, rows: Int, columns: Int, operation: view fn(mut textwork.Editor)) -> Bool {
+  match mut field.editor {
+    Some(editor) => {
+      operation(editor)
+      editor.reveal(rows, columns)
+      field.value = editor.text()
+      return true
+    }
+    None => { return false }
   }
 }

@@ -1,0 +1,85 @@
+// A deterministic test host using the same layout and input routing as a window host.
+import yonder as ui
+import painting
+
+pub enum MatchBy { Label, Action, Value, Role }
+
+pub struct Finder { by: MatchBy, value: String, role: ui.Role }
+
+pub fn label(value: view String) -> Finder { return Finder { by: MatchBy.Label, value: value.clone(), role: ui.Role.None } }
+
+pub fn action(value: view String) -> Finder { return Finder { by: MatchBy.Action, value: value.clone(), role: ui.Role.None } }
+
+pub fn value(value: view String) -> Finder { return Finder { by: MatchBy.Value, value: value.clone(), role: ui.Role.None } }
+
+pub fn role(value: ui.Role) -> Finder { return Finder { by: MatchBy.Role, value: String.new(), role: value } }
+
+fn matches(finder: view Finder, node: view ui.SemanticNode) -> Bool {
+  match finder.by {
+    MatchBy.Label => { return node.label.eq(finder.value) }
+    MatchBy.Action => { return node.action.eq(finder.value) }
+    MatchBy.Value => { return node.value.eq(finder.value) }
+    MatchBy.Role => { return node.role == finder.role }
+  }
+}
+
+pub struct SceneTester { tree: ui.Tree }
+
+pub fn tester(width: Int, height: Int) -> SceneTester {
+  return SceneTester { tree: ui.tree(ui.text(""), width, height) }
+}
+
+impl SceneTester {
+  fn pump_widget(mut self, root: view ui.Widget) { self.tree.rebuild(root) }
+
+  fn resize(mut self, root: view ui.Widget, width: Int, height: Int) {
+    self.tree.resize(root, width, height)
+  }
+
+  fn pump<S: ui.StatefulWidget>(mut self, state: mut S, nav: mut ui.Navigator, ticks: Int) -> Bool {
+    var changed = false
+    for i in 0..ticks {
+      if ui.screen_frame(state, nav, self.tree) { changed = true }
+    }
+    return changed
+  }
+
+  fn find(view self, finder: view Finder) -> List<ui.SemanticNode> {
+    let nodes = self.tree.accessibility()
+    var found = List<ui.SemanticNode>.new()
+    for i in 0..nodes.len() {
+      let node = nodes.at(i)
+      if matches(finder, node) {
+        found.push(ui.SemanticNode {
+          id: node.id, role: node.role, label: node.label.clone(), action: node.action.clone(),
+          bounds: node.bounds, selected: node.selected, focused: node.focused, value: node.value.clone(),
+        })
+      }
+    }
+    return move found
+  }
+
+  fn expect(view self, finder: view Finder, count: Int) {
+    let actual = self.find(finder).len()
+    if actual != count { panic("Expected {count} matching widgets, found {actual}") }
+  }
+
+  fn tap(mut self, finder: view Finder) -> Option<ui.Event> {
+    let found = self.find(finder)
+    if found.len() != 1 { return None }
+    let node = found.at(0)
+    if node.action.is_empty() { return None }
+    let x = node.bounds.x + node.bounds.width / 2
+    let y = node.bounds.y + node.bounds.height / 2
+    let target = self.tree.target_at(x, y)
+    match move target {
+      Some(hit) => { if hit.id != node.id { return None } }
+      None => { return None }
+    }
+    self.tree.pointer_down(x, y)
+    return self.tree.pointer_up(x, y)
+  }
+
+  fn ascii(view self) -> String { return painting.ascii(painting.display(self.tree.render)) }
+  fn svg(view self) -> String { return painting.svg(painting.display(self.tree.render)) }
+}

@@ -1,0 +1,161 @@
+import yonder as ui
+import test as harness
+import motion
+import forms
+import bindings
+import textwork
+import painting
+
+fn button(label: view String, action: view String) -> ui.Widget {
+  return ui.elevated_button(ui.material(), label, action)
+}
+
+test "anchored stack children stretch between edges and hit the foreground" {
+  var children = List<ui.Widget>.new()
+  children.push(ui.sized_box(20, 8, button("Back", "back")))
+  children.push(ui.anchored(ui.Edges { left: 3, top: -1, right: 5, bottom: 1 }, button("Front", "front")))
+  var scene = harness.tester(20, 8)
+  scene.pump_widget(ui.stack(move children))
+  let found = scene.find(harness.action("front"))
+  let bounds = found.at(0).bounds
+  assert(bounds.x == 3 && bounds.width == 12 && bounds.y == 6)
+  assert(scene.tap(harness.action("front")).unwrap().action.eq("front"))
+}
+
+test "layout obeys host insets, ratios, bounds and viewport breakpoints" {
+  let caption = ui.inset_area(ui.Edges { left: 2, top: 1, right: 3, bottom: 2 }, ui.align(ui.Alignment.Start, ui.Alignment.Start, ui.bounded(ui.constraints(0, 14, 0, 9), ui.ratio(2, 1, button("Photo", "photo")))))
+  let layout = ui.tree(caption, 40, 20)
+  let nodes = layout.accessibility()
+  let node = nodes.at(0).bounds
+  assert(node.x == 2 && node.y == 1 && node.width == 14 && node.height == 7)
+  let responsive = ui.by_width(10, button("Small", "small"), button("Large", "large"))
+  var scene = harness.tester(9, 5)
+  scene.pump_widget(responsive)
+  scene.expect(harness.action("small"), 1)
+  scene.resize(responsive, 10, 5)
+  scene.expect(harness.action("small"), 0)
+  scene.expect(harness.action("large"), 1)
+}
+
+test "wrap aligns each row and the matrix uses weighted columns and tallest cells" {
+  var children = List<ui.Widget>.new()
+  children.push(ui.text("123456"))
+  children.push(ui.text("12345"))
+  let wrapped = ui.tree(ui.wrap_lines(move children, 1, 1, ui.Alignment.End), 9, 4)
+  assert(wrapped.render.children.at(0).bounds.x == 3)
+  assert(wrapped.render.children.at(1).bounds.x == 4 && wrapped.render.children.at(1).bounds.y == 2)
+  var weights = List<Int>.new()
+  weights.push(1)
+  weights.push(2)
+  var cells = List<ui.Widget>.new()
+  cells.push(ui.sized_box(2, 3, ui.text("123")))
+  cells.push(button("wide", "wide"))
+  cells.push(button("next", "next"))
+  let table = ui.tree(ui.matrix(move weights, 1, move cells), 13, 8)
+  assert(table.render.children.at(0).bounds.width == 4)
+  assert(table.render.children.at(1).bounds.width == 8 && table.render.children.at(1).bounds.x == 5)
+  assert(table.render.children.at(2).bounds.y == 4)
+}
+
+test "fitted content scales painting and interactive bounds and fades as a group" {
+  var scene = harness.tester(12, 8)
+  let child = ui.sized_box(6, 2, button("Hi", "hi"))
+  scene.pump_widget(ui.fade(25, ui.fit_box(ui.FitMode.Contain, ui.Alignment.Center, ui.Alignment.Center, move child)))
+  let matches = scene.find(harness.action("hi"))
+  let box = matches.at(0).bounds
+  assert(box.x == 0 && box.y == 2 && box.width == 12 && box.height == 4)
+  assert(scene.tap(harness.action("hi")).is_some())
+  assert(scene.svg().contains("opacity=\"0.25\"") && scene.svg().contains("font-size=\"26\""))
+  assert(!scene.ascii().contains("Hi"))
+}
+
+test "timelines seek, reverse, pause and resume, and implicit animations retarget smoothly" {
+  var player = motion.timeline(8)
+  player.play(false, false)
+  assert(player.advance(4) && player.sample(0, 100, motion.Curve.SmoothStep) == 50)
+  player.pause()
+  assert(!player.advance(2))
+  player.resume()
+  assert(player.advance(6) && player.status == motion.Playback.AtEnd)
+  player.play(true, false)
+  assert(player.advance(8) && player.status == motion.Playback.AtStart)
+  player.play(false, true)
+  assert(player.advance(18) && player.cursor == 2)
+  player.seek(7)
+  assert(player.sample(0, 100, motion.Curve.StepEnd) == 0)
+  var blend = motion.fading(100)
+  blend.target(0, 4, motion.Curve.Linear)
+  assert(blend.tick() && blend.current() == 75)
+  blend.target(100, 2, motion.Curve.Linear)
+  assert(blend.current() == 75 && blend.tick() && blend.current() == 87)
+  var panel = motion.morph(motion.Appearance { width: 2, height: 1, opacity: 100, ink: ui.Ink.Outline })
+  panel.target(motion.Appearance { width: 8, height: 3, opacity: 70, ink: ui.Ink.Primary }, 2, motion.Curve.Linear)
+  assert(panel.tick() && panel.current().width == 5 && panel.current().height == 2)
+}
+
+fn marked(left: Int) -> ui.Widget {
+  var layers = List<ui.Widget>.new()
+  layers.push(button("Continue", "continue"))
+  layers.push(ui.anchored(ui.Edges { left: left, top: 3, right: -1, bottom: -1 }, ui.shared_mark("photo", ui.sized_box(4, 2, ui.text("Pic")))))
+  return ui.stack(move layers)
+}
+
+test "shared elements match across scenes and their moving artwork stays out of input" {
+  let before = ui.tree(marked(2), 24, 8)
+  let after = ui.tree(marked(14), 24, 8)
+  assert(motion.flight(before, after, "missing", 2, motion.Curve.Linear).is_none())
+  var crossing = motion.flight(before, after, "photo", 2, motion.Curve.Linear).unwrap()
+  assert(crossing.position().x == 2)
+  assert(crossing.tick() && crossing.position().x == 8)
+  let preview = ui.tree(crossing.layer(button("Continue", "continue"), button("Preview", "art")), 24, 8)
+  assert(preview.locate("art").is_none() && preview.locate("continue").is_some())
+  assert(painting.ascii(painting.display(preview.render)).contains("Pr"))
+  assert(crossing.tick() && !crossing.flying() && crossing.position().x == 14)
+}
+
+fn first_revision(revision: Int) { assert(revision == 1) }
+
+test "typed providers shadow locally and observable updates notify only on change" {
+  let root = bindings.environment < String > ()
+  let outer = root.extend("tenant", String.from("north"))
+  var store = bindings.value(String.from("south"))
+  let listener = store.listen(first_revision)
+  assert(!store.set(String.from("south")) && store.revision() == 0)
+  assert(store.set(String.from("west")) && store.revision() == 1)
+  assert(store.remove(listener) && !store.remove(listener))
+  assert(store.set(String.from("south")) && store.revision() == 2)
+  let screen = store.provide(outer, "tenant", |nested| { return ui.text(nested.read("tenant").unwrap()) })
+  let scene = ui.tree(screen, 10, 2)
+  let nodes = scene.accessibility()
+  assert(nodes.at(0).label.eq("south"))
+  assert(outer.read("tenant").unwrap().eq("north") && root.read("tenant").is_none())
+  var events = bindings.signal()
+  let key = events.listen(first_revision)
+  events.notify()
+  assert(events.remove(key) && events.revision() == 1)
+}
+
+fn require_message(value: view String) -> String {
+  if value.trim().len() < 4 { return String.from("Message too short") }
+  return String.new()
+}
+
+test "forms validate custom rules, edit controlled multiline text, reset and honor tab order" {
+  var fields = List<forms.Input>.new()
+  fields.push(forms.input("name", "Name", "Ada", forms.Rule.Required))
+  fields.push(forms.multiline(forms.checked(forms.input("note", "Note", "", forms.Rule.Required), require_message), 2, 12))
+  var form = forms.form(move fields)
+  assert(form.set("note", "hi") && !form.validate())
+  let widget = form.build(ui.material())
+  var scene = ui.tree(widget, 20, 10)
+  assert(form.focus_first_error(scene) && scene.edit("ready", false).unwrap().action.eq("note"))
+  assert(form.edit_with("note", |editor| { editor.replace("\nthere") }))
+  assert(form.value("note").unwrap().eq("hi\nthere") && form.validate())
+  form.reset()
+  assert(form.value("note").unwrap().eq(""))
+  var order = List<String>.new()
+  order.push(String.from("note"))
+  scene.set_tab_order(move order)
+  assert(scene.focus_next(false) && scene.edit("A", false).unwrap().action.eq("name"))
+  assert(scene.focus_next(false) && scene.edit("B", false).unwrap().action.eq("note"))
+}

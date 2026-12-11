@@ -1,0 +1,162 @@
+import yonder as ui
+import yonder.bindings
+import yonder.forms
+import yonder.motion
+import yonder.skin
+import yonder.textwork
+import std.math
+
+struct Message { author: String, room: String, content: String }
+
+pub struct Relay {
+  name: bindings.Value<String>,
+  messages: List<Message>,
+  room: String,
+  offset: Int,
+  draft: forms.Form,
+  activity: motion.Fade,
+  status: String,
+  viewing: Int,
+  detail: textwork.Editor,
+}
+
+fn message_limit(value: view String) -> String {
+  if value.len() > 960 { return String.from("Keep messages within 960 bytes") }
+  return String.new()
+}
+
+pub fn relay() -> Relay {
+  var inputs = List<forms.Input>.new()
+  inputs.push(forms.multiline(forms.checked(forms.input("message", "Message", "", forms.Rule.Required), message_limit), 2, 46))
+  var messages = List<Message>.new()
+  messages.push(Message { author: String.from("Lina"), room: String.from("lobby"), content: String.from("Is the projection ready?") })
+  messages.push(Message { author: String.from("Cam"), room: String.from("lobby"), content: String.from("Yes. Leave the side entrance open.") })
+  messages.push(Message { author: String.from("Lina"), room: String.from("studio"), content: String.from("Spare cables are on the desk.") })
+  return Relay {
+    name: bindings.value(String.from("Lina")),
+    messages: move messages,
+    room: String.from("lobby"),
+    offset: 0,
+    draft: forms.form(move inputs),
+    activity: motion.fading(0),
+    status: String.new(),
+    viewing: -1,
+    detail: textwork.editor(""),
+  }
+}
+
+fn room_label(room: view String) -> String {
+  if room.eq("studio") { return String.from("Studio") }
+  return String.from("Lobby")
+}
+
+fn other_person(current: view String) -> String {
+  if current.eq("Lina") { return String.from("Cam") }
+  return String.from("Lina")
+}
+
+impl Relay {
+  fn thread(view self, theme: ui.Theme) -> ui.Widget {
+    var visible = List<Int>.new()
+    for i in 0..self.messages.len() {
+      if self.messages.at(i).room.eq(self.room) { visible.push(i) }
+    }
+    let header = ui.container(theme.primary, ui.colored_text(room_label(self.room), theme.on_primary))
+    return ui.pinned_feed(move header, visible.len(), self.offset, 5, 2, "thread", |index| {
+      let id = visible.at(index)
+      let message = self.messages.at(id)
+      let lines = message.content.split("\n")
+      var item = List<ui.Widget>.new()
+      item.push(ui.elevated_button(theme, message.author, "read:{id}"))
+      let text = if lines.len() > 1 { "{lines.at(0)} [...]" } else { lines.at(0).clone() }
+      item.push(ui.text(text))
+      return ui.column(move item, 0)
+    })
+  }
+
+  fn compose(view self, tokens: view skin.Tokens, environment: view bindings.Scope<String>) -> ui.Widget {
+    let theme = tokens.roles
+    let author = environment.read("author").unwrap_or("Guest")
+    var sections = List<ui.Widget>.new()
+    sections.push(skin.banner(tokens, "Relay", "", "", "Switch to {other_person(author)}", "switch"))
+    var tabs = List<ui.Tab>.new()
+    tabs.push(ui.Tab { label: String.from("Lobby"), action: String.from("lobby") })
+    tabs.push(ui.Tab { label: String.from("Studio"), action: String.from("studio") })
+    sections.push(ui.tabs(theme, tabs, self.room))
+    sections.push(self.thread(theme))
+    sections.push(ui.styled_text("Posting as {author}", theme.on_surface, tokens.type.caption))
+    sections.push(self.draft.build(theme))
+    var actions = List<ui.Widget>.new()
+    actions.push(ui.elevated_button(theme, "Send", "send"))
+    actions.push(self.activity.wrap(ui.colored_text(self.status, theme.primary)))
+    sections.push(ui.wrap_lines(move actions, 2, 1, ui.Alignment.Start))
+    let background = ui.inset_area(ui.Edges { left: 1, top: 0, right: 1, bottom: 0 }, ui.column(move sections, 1))
+    var panel = List<ui.Widget>.new()
+    panel.push(textwork.editor_view(self.detail, theme, "Full message", "", 5, 46, false))
+    var scroll = List<ui.Widget>.new()
+    scroll.push(ui.elevated_button(theme, "Up", "read-up"))
+    scroll.push(ui.elevated_button(theme, "Down", "read-down"))
+    scroll.push(ui.elevated_button(theme, "Left", "read-left"))
+    scroll.push(ui.elevated_button(theme, "Right", "read-right"))
+    panel.push(ui.row(move scroll, 1))
+    let title = if self.viewing >= 0 { self.messages.at(self.viewing).author.clone() } else { String.new() }
+    return ui.dialog(theme, move background, title, ui.column(move panel, 1), "read-close", self.viewing >= 0)
+  }
+}
+
+impl ui.StatefulWidget for Relay {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let tokens = skin.standard(false)
+    let environment = bindings.environment < String > ()
+    return self.name.provide(environment, "author", |nested| { return self.compose(tokens, nested) })
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    if event.action.eq("lobby") || event.action.eq("studio") {
+      self.room = event.action.clone()
+      self.offset = 0
+      return
+    }
+    if event.action.eq("switch") {
+      let author = self.name.get()
+      let _ = self.name.set(other_person(author))
+      return
+    }
+    if event.action.eq("thread") {
+      let _ = event.value.parse_int(self.offset)
+      return
+    }
+    if event.action.eq("read-close") { self.viewing = -1; return }
+    if event.action.eq("read-up") { self.detail.scroll(-1, 0); return }
+    if event.action.eq("read-down") { self.detail.scroll(1, 0); return }
+    if event.action.eq("read-left") { self.detail.scroll(0, -8); return }
+    if event.action.eq("read-right") { self.detail.scroll(0, 8); return }
+    if event.action.starts_with("read:") {
+      var index = 0
+      let number = event.action.slice(5, event.action.len())
+      if number.parse_int(index) && index >= 0 && index < self.messages.len() {
+        self.viewing = index
+        self.detail = textwork.editor(self.messages.at(index).content)
+      }
+      return
+    }
+    let handled = self.draft.handle(event)
+    if !event.action.eq("send") && !(handled && event.kind == ui.EventKind.Submit) { return }
+    if !self.draft.validate() { return }
+    let content = self.draft.value("message").unwrap()
+    self.messages.push(Message { author: self.name.get(), room: self.room.clone(), content: content.trim() })
+    self.draft.reset()
+    var count = 0
+    for i in 0..self.messages.len() {
+      if self.messages.at(i).room.eq(self.room) { count = count + 1 }
+    }
+    self.offset = math.max(0, count - 5) * 2
+    self.status = String.from("Message delivered")
+    self.activity = motion.fading(0)
+    self.activity.target(100, 3, motion.Curve.EaseOut)
+  }
+
+  fn tick(mut self) -> Bool { return self.activity.tick() }
+}
+
+pub fn scene(state: view Relay, nav: view ui.Navigator) -> ui.Tree { return ui.tree(state.build(nav), 62, 26) }

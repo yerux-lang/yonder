@@ -2,7 +2,9 @@
 
 from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -11,8 +13,9 @@ from tempfile import TemporaryDirectory
 @contextmanager
 def connect(executable, store):
     with subprocess.Popen(
-        [executable, "--desk", str(store)],
+        ["timeout", "--kill-after=2s", "20s", executable, "--desk", str(store)],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8",
+        start_new_session=True,
     ) as process:
         def send(op, **payload):
             process.stdin.write(json.dumps({"op": op, **payload}) + "\n")
@@ -25,7 +28,12 @@ def connect(executable, store):
             yield send
         finally:
             process.stdin.close()
-            assert process.wait(timeout=5) == 0
+            try:
+                assert process.wait(timeout=5) == 0
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=2)
+                raise
 
 
 def coordinates(frame, action):

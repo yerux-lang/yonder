@@ -1,0 +1,47 @@
+import beacon
+import yonder as ui
+import yonder.painting
+import std.env
+import std.io
+
+fn show(screen: view ui.Tree, svg: Bool) {
+  let frame = painting.display(screen.render)
+  let output = if svg { painting.svg(frame) } else { painting.ascii(frame) }
+  let _ = io.write_stdout(output)
+}
+
+fn main() {
+  let args = env.args()
+  var state = beacon.survey(21)
+  var nav = ui.navigator("survey")
+  var screen = beacon.scene(state, nav)
+  if args.len() == 2 && args.at(1).eq("--play") {
+    show(screen, false)
+    while true {
+      let input = io.read_line().unwrap_or(None)
+      match move input {
+        Some(line) => {
+          let command = line.trim()
+          if command.eq("quit") { return }
+          if command.eq("flag") || command.eq("new") {
+            let action = if command.eq("flag") { String.from("mode") } else { String.from("reset") }
+            let _ = ui.press(state, nav, screen, action)
+          } else {
+            let parts = command.split(" ")
+            var row = 0
+            var col = 0
+            if parts.len() == 2 && parts.at(0).parse_int(row) && parts.at(1).parse_int(col) &&
+              row >= 1 && row <= 6 && col >= 1 && col <= 6 {
+              let index = (row - 1) * 6 + col - 1
+              let _ = ui.press(state, nav, screen, "cell:{index}")
+              }
+          }
+          show(screen, false)
+        }
+        _ => { return }
+      }
+    }
+  }
+  let _ = ui.press(state, nav, screen, "cell:14")
+  show(screen, args.len() == 2 && args.at(1).eq("--svg"))
+}

@@ -2,7 +2,7 @@
 import std.math as math
 import vector
 
-pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList, RangeTrack, EntryPane }
+pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList, RangeTrack, EntryPane, Anchored, Ratio, Bounds, Insets, Fit, Adaptive, Matrix, Overlay }
 
 pub enum Ink { Clear, Surface, Primary, OnPrimary, OnSurface, Outline, Error }
 
@@ -42,6 +42,8 @@ pub struct Size { width: Int, height: Int }
 
 pub struct Rect { x: Int, y: Int, width: Int, height: Int }
 
+pub struct Edges { left: Int, top: Int, right: Int, bottom: Int }
+pub enum FitMode { Contain, Down, Cover }
 pub struct BoxConstraints { min_width: Int, max_width: Int, min_height: Int, max_height: Int }
 
 fn limit(value: Int) -> Int { return math.clamp(value, 0, 4096) }
@@ -83,6 +85,12 @@ pub struct Widget {
   picture: Option<vector.Picture>,
   face: Face,
   value: Option<String>,
+  edges: Edges,
+  bounds: BoxConstraints,
+  mode: FitMode,
+  widths: List<Int>,
+  opacity: Int,
+  shared: String,
   children: List<Widget>,
 }
 
@@ -106,6 +114,12 @@ fn widget(kind: Kind, children: List<Widget>) -> Widget {
     picture: None,
     face: body_face(),
     value: None,
+    edges: Edges { left: -1, top: -1, right: -1, bottom: -1 },
+    bounds: constraints(0, 4096, 0, 4096),
+    mode: FitMode.Contain,
+    widths: List<Int>.new(),
+    opacity: 100,
+    shared: String.new(),
     children: move children
   }
 }
@@ -244,6 +258,13 @@ pub fn flow(items: List<Widget>, column_gap: Int, line_gap: Int) -> Widget {
 }
 
 /// A vertical viewport that reports the requested offset in scroll events.
+/// Align every flow row inside the available width.
+pub fn wrap_lines(items: List<Widget>, column_gap: Int, line_gap: Int, alignment: Alignment) -> Widget {
+  var result = flow(move items, column_gap, line_gap)
+  result.horizontal = alignment
+  return move result
+}
+
 pub fn scrolling_list(items: List<Widget>, offset: Int, action: view String) -> Widget {
   var result = list_view(move items, offset)
   result.action = action.clone()
@@ -369,6 +390,78 @@ pub fn dialog(theme: Theme, background: Widget, title: view String, body: Widget
   result.label = title.clone()
   return move result
 }
+
+/// Anchor a stack child to any of its edges. Use -1 to leave an edge free.
+pub fn anchored(edges: Edges, child: Widget) -> Widget {
+  var result = single(Kind.Anchored, move child)
+  result.edges = Edges {
+    left: math.clamp(edges.left, -1, 4096), top: math.clamp(edges.top, -1, 4096),
+    right: math.clamp(edges.right, -1, 4096), bottom: math.clamp(edges.bottom, -1, 4096),
+  }
+  return move result
+}
+
+pub fn ratio(columns: Int, rows: Int, child: Widget) -> Widget {
+  var result = single(Kind.Ratio, move child)
+  result.width = math.clamp(columns, 1, 4096)
+  result.height = math.clamp(rows, 1, 4096)
+  return move result
+}
+
+pub fn bounded(bounds: BoxConstraints, child: Widget) -> Widget {
+  var result = single(Kind.Bounds, move child)
+  result.bounds = constraints(bounds.min_width, bounds.max_width, bounds.min_height, bounds.max_height)
+  return move result
+}
+
+/// Inset the usable area by the host's remaining system insets.
+pub fn inset_area(edges: Edges, child: Widget) -> Widget {
+  var result = single(Kind.Insets, move child)
+  result.edges = Edges { left: limit(edges.left), top: limit(edges.top), right: limit(edges.right), bottom: limit(edges.bottom) }
+  return move result
+}
+
+pub fn fit_box(mode: FitMode, horizontal: Alignment, vertical: Alignment, child: Widget) -> Widget {
+  var result = single(Kind.Fit, move child)
+  result.mode = mode
+  result.horizontal = horizontal
+  result.vertical = vertical
+  return move result
+}
+
+/// Use the wide branch when the incoming maximum width reaches the breakpoint.
+pub fn by_width(breakpoint: Int, narrow: Widget, wide: Widget) -> Widget {
+  var branches = List<Widget>.new()
+  branches.push(move narrow)
+  branches.push(move wide)
+  var result = widget(Kind.Adaptive, move branches)
+  result.width = limit(breakpoint)
+  return move result
+}
+
+/// Fill proportional columns with row-major cells. Rows grow to their tallest cell.
+pub fn matrix(widths: List<Int>, gap: Int, cells: List<Widget>) -> Widget {
+  var result = widget(Kind.Matrix, move cells)
+  result.widths = move widths
+  result.amount = limit(gap)
+  result.role = Role.Table
+  return move result
+}
+
+pub fn fade(percent: Int, child: Widget) -> Widget {
+  var result = single(Kind.Container, move child)
+  result.opacity = math.clamp(percent, 0, 100)
+  return move result
+}
+
+pub fn shared_mark(tag: view String, child: Widget) -> Widget {
+  var result = single(Kind.Container, move child)
+  result.shared = tag.clone()
+  return move result
+}
+
+/// Paint a decoration over an existing scene without taking input or semantics.
+pub fn decoration(child: Widget) -> Widget { return single(Kind.Overlay, move child) }
 
 pub fn padding(inset: Int, child: Widget) -> Widget {
   var result = single(Kind.Padding, move child)
@@ -568,6 +661,10 @@ pub struct RenderObject {
   range_value: Int,
   scroll_offset: Int,
   scroll_limit: Int,
+  opacity: Int,
+  shared: String,
+  scale_x: Int,
+  scale_y: Int,
   children: List<RenderObject>,
 }
 
@@ -590,6 +687,10 @@ fn render_box(w: view Widget, id: Int, size: Size, children: List<RenderObject>)
     range_value: 0,
     scroll_offset: 0,
     scroll_limit: 0,
+    opacity: w.opacity,
+    shared: w.shared.clone(),
+    scale_x: 4096,
+    scale_y: 4096,
     children: move children
   }
 }
@@ -668,7 +769,13 @@ fn layout_multiple(w: view Widget, e: view Element, c: BoxConstraints) -> Render
   var children = List<RenderObject>.new()
   var width = 0
   var height = 0
+  var anchored = false
   for i in 0..w.children.len() {
+    if w.kind == Kind.Stack && w.children.at(i).kind == Kind.Anchored {
+      anchored = true
+      children.push(render_box(w.children.at(i), e.children.at(i).id, fit(loose(c), 0, 0), List<RenderObject>.new()))
+      continue
+    }
     var cc = loose(c)
     if w.kind == Kind.ListView { cc = constraints(0, c.max_width, 0, 4096) }
     var child = layout(w.children.at(i), e.children.at(i), cc)
@@ -692,7 +799,35 @@ fn layout_multiple(w: view Widget, e: view Element, c: BoxConstraints) -> Render
     result.scroll_limit = maximum
     return move result
   }
-  return render_box(w, e.id, fit(c, width, height), move children)
+  if anchored && width == 0 && height == 0 {
+    width = c.max_width
+    height = c.max_height
+  }
+  let size = fit(c, width, height)
+  for i in 0..w.children.len() {
+    let item = w.children.at(i)
+    if item.kind == Kind.Anchored {
+      children.set(i, layout_anchor(item, e.children.at(i), size))
+    }
+  }
+  return render_box(w, e.id, size, move children)
+}
+
+fn anchor_axis(maximum: Int, start: Int, end: Int) -> (Int, Int) {
+  let extent = math.max(0, maximum - math.max(0, start) - math.max(0, end))
+  return (if start >= 0 && end >= 0 { extent } else { 0 }, extent)
+}
+
+fn layout_anchor(w: view Widget, e: view Element, size: Size) -> RenderObject {
+  let edges = w.edges
+  let (lo_w, hi_w) = anchor_axis(size.width, edges.left, edges.right)
+  let (lo_h, hi_h) = anchor_axis(size.height, edges.top, edges.bottom)
+  var result = layout_single(w, e, constraints(lo_w, hi_w, lo_h, hi_h))
+  result.bounds.x = if edges.left >= 0 { edges.left } else { math.max(0, size.width - math.max(0, edges.right) - result.bounds.width) }
+  if edges.left < 0 && edges.right < 0 { result.bounds.x = 0 }
+  result.bounds.y = if edges.top >= 0 { edges.top } else { math.max(0, size.height - math.max(0, edges.bottom) - result.bounds.height) }
+  if edges.top < 0 && edges.bottom < 0 { result.bounds.y = 0 }
+  return move result
 }
 
 fn layout_flow(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
@@ -701,9 +836,12 @@ fn layout_flow(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObje
   var y = 0
   var widest = 0
   var line_height = 0
+  var first = 0
   for i in 0..w.children.len() {
     var child = layout(w.children.at(i), e.children.at(i), loose(c))
     if i > 0 && x + w.amount + child.bounds.width > c.max_width {
+      shift_line(children, first, aligned(w.horizontal, c.max_width - x))
+      first = i
       y = y + line_height + w.offset
       x = 0
       line_height = 0
@@ -717,7 +855,14 @@ fn layout_flow(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObje
     line_height = math.max(line_height, child.bounds.height)
     children.push(move child)
   }
-  return render_box(w, e.id, fit(c, widest, y + line_height), move children)
+  shift_line(children, first, aligned(w.horizontal, c.max_width - x))
+  let width = if w.horizontal == Alignment.Start { widest } else { c.max_width }
+  return render_box(w, e.id, fit(c, width, y + line_height), move children)
+}
+
+fn shift_line(children: mut List<RenderObject>, first: Int, offset: Int) {
+  if offset == 0 { return }
+  for i in first..children.len() { children[i].bounds.x = children.at(i).bounds.x + offset }
 }
 
 fn aligned(alignment: Alignment, extra: Int) -> Int {
@@ -726,22 +871,48 @@ fn aligned(alignment: Alignment, extra: Int) -> Int {
   return 0
 }
 
+fn tight_size(size: Size) -> BoxConstraints {
+  return constraints(size.width, size.width, size.height, size.height)
+}
+
+fn ratio_size(w: view Widget, c: BoxConstraints) -> Size {
+  var width = c.max_width
+  var height = (width * w.height + w.width / 2) / w.width
+  if height > c.max_height {
+    height = c.max_height
+    width = (height * w.width + w.height / 2) / w.height
+  }
+  return fit(c, width, height)
+}
+
+fn bounded_constraints(outer: BoxConstraints, inner: BoxConstraints) -> BoxConstraints {
+  let low = fit(outer, inner.min_width, inner.min_height)
+  let high = fit(outer, inner.max_width, inner.max_height)
+  return constraints(low.width, high.width, low.height, high.height)
+}
+
 fn layout_single(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
   var cc = c
-  var inset = 0
-  if w.kind == Kind.Padding {
-    inset = w.amount
-    cc = constraints(c.min_width - 2 * inset, c.max_width - 2 * inset, c.min_height - 2 * inset, c.max_height - 2 * inset)
+  var edges = Edges { left: 0, right: 0, top: 0, bottom: 0 }
+  if w.kind == Kind.Padding { edges = Edges { left: w.amount, right: w.amount, top: w.amount, bottom: w.amount } }
+  if w.kind == Kind.Insets { edges = w.edges }
+  let horizontal = edges.left + edges.right
+  let vertical = edges.top + edges.bottom
+  if w.kind == Kind.Padding || w.kind == Kind.Insets {
+    cc = constraints(c.min_width - horizontal, c.max_width - horizontal, c.min_height - vertical, c.max_height - vertical)
   } else if w.kind == Kind.Align {
     cc = loose(c)
   } else if w.kind == Kind.Sized {
-    let target = fit(c, w.width, w.height)
-    cc = constraints(target.width, target.width, target.height, target.height)
+    cc = tight_size(fit(c, w.width, w.height))
+  } else if w.kind == Kind.Ratio {
+    cc = tight_size(ratio_size(w, c))
+  } else if w.kind == Kind.Bounds {
+    cc = bounded_constraints(c, w.bounds)
   }
   var child = layout(w.children.at(0), e.children.at(0), cc)
-  var size = fit(c, child.bounds.width + 2 * inset, child.bounds.height + 2 * inset)
-  child.bounds.x = inset
-  child.bounds.y = inset
+  var size = fit(c, child.bounds.width + horizontal, child.bounds.height + vertical)
+  child.bounds.x = edges.left
+  child.bounds.y = edges.top
   if w.kind == Kind.Align {
     size = fit(c, c.max_width, c.max_height)
     child.bounds.x = aligned(w.horizontal, size.width - child.bounds.width)
@@ -750,6 +921,76 @@ fn layout_single(w: view Widget, e: view Element, c: BoxConstraints) -> RenderOb
   var children = List<RenderObject>.new()
   children.push(move child)
   return render_box(w, e.id, size, move children)
+}
+
+fn scale_cell(value: Int, factor: Int) -> Int { return value * factor / 4096 }
+
+fn scale_render(node: mut RenderObject, x: Int, y: Int, sx: Int, sy: Int) {
+  let r = node.bounds
+  let left = scale_cell(x + r.x, sx)
+  let top = scale_cell(y + r.y, sy)
+  node.bounds = Rect {
+    x: left - scale_cell(x, sx), y: top - scale_cell(y, sy),
+    width: scale_cell(x + r.x + r.width, sx) - left,
+    height: scale_cell(y + r.y + r.height, sy) - top,
+  }
+  node.scale_x = math.max(1, scale_cell(node.scale_x, sx))
+  node.scale_y = math.max(1, scale_cell(node.scale_y, sy))
+  for i in 0..node.children.len() {
+    scale_render(node.children[i], x + r.x, y + r.y, sx, sy)
+  }
+}
+
+fn layout_fit(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
+  let size = fit(c, c.max_width, c.max_height)
+  var child = layout(w.children.at(0), e.children.at(0), constraints(0, 4096, 0, 4096))
+  let width = child.bounds.width
+  let height = child.bounds.height
+  if width > 0 && height > 0 {
+    let sx = size.width * 4096 / width
+    let sy = size.height * 4096 / height
+    var scale = math.min(sx, sy)
+    if w.mode == FitMode.Cover { scale = math.max(sx, sy) }
+    if w.mode == FitMode.Down { scale = math.min(scale, 4096) }
+    scale_render(child, 0, 0, scale, scale)
+    child.bounds.x = aligned(w.horizontal, size.width - child.bounds.width)
+    child.bounds.y = aligned(w.vertical, size.height - child.bounds.height)
+  }
+  var children = List<RenderObject>.new()
+  children.push(move child)
+  return render_box(w, e.id, size, move children)
+}
+
+fn layout_matrix(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
+  var children = List<RenderObject>.new()
+  let count = math.min(w.widths.len(), 4096)
+  if count == 0 { return render_box(w, e.id, fit(c, 0, 0), move children) }
+  let gap = math.min(w.amount, c.max_width / math.max(1, count - 1))
+  let budget = c.max_width - gap * (count - 1)
+  var total = 0
+  for i in 0..count { total = total + math.clamp(w.widths.at(i), 1, 4096) }
+  var y = 0
+  var first = 0
+  while first < w.children.len() && y < c.max_height {
+    var row_h = 0
+    var weight = 0
+    for column in 0..math.min(count, w.children.len() - first) {
+      let next = weight + math.clamp(w.widths.at(column), 1, 4096)
+      let left = budget * weight / total
+      let width = budget * next / total - left
+      let index = first + column
+      var cell = layout(w.children.at(index), e.children.at(index), constraints(width, width, 0, c.max_height - y))
+      cell.bounds.x = left + column * gap
+      cell.bounds.y = y
+      row_h = math.max(row_h, cell.bounds.height)
+      children.push(move cell)
+      weight = next
+    }
+    y = y + row_h
+    first = first + count
+    if first < w.children.len() && y < c.max_height { y = y + gap }
+  }
+  return render_box(w, e.id, fit(c, c.max_width, y), move children)
 }
 
 fn layout_grid(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
@@ -822,6 +1063,12 @@ fn layout_range(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObj
 
 fn layout(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
   if w.kind == Kind.Flow { return layout_flow(w, e, c) }
+  if w.kind == Kind.Fit { return layout_fit(w, e, c) }
+  if w.kind == Kind.Matrix { return layout_matrix(w, e, c) }
+  if w.kind == Kind.Adaptive {
+    let index = if c.max_width < w.width { 0 } else { 1 }
+    return layout(w.children.at(index), e.children.at(index), c)
+  }
   if w.kind == Kind.RangeTrack { return layout_range(w, e, c) }
   if w.kind == Kind.Artboard { return render_box(w, e.id, fit(c, w.width, w.height), List<RenderObject>.new()) }
   if w.kind == Kind.RoutePane { return layout_route(w, e, c) }
@@ -872,6 +1119,7 @@ fn active(node: view RenderObject) -> Bool {
 }
 
 fn hit(node: view RenderObject, ox: Int, oy: Int, x: Int, y: Int) -> Int {
+  if node.kind == Kind.Overlay { return 0 }
   let rect = absolute(node.bounds, ox, oy)
   if !contains(rect, x, y) { return 0 }
   var i = node.children.len()
@@ -885,6 +1133,7 @@ fn hit(node: view RenderObject, ox: Int, oy: Int, x: Int, y: Int) -> Int {
 }
 
 fn scroll_hit(node: view RenderObject, ox: Int, oy: Int, x: Int, y: Int) -> Int {
+  if node.kind == Kind.Overlay { return 0 }
   let rect = absolute(node.bounds, ox, oy)
   if !contains(rect, x, y) { return 0 }
   var i = node.children.len()
@@ -964,6 +1213,7 @@ fn range_at(target: view RangeHit, x: Int) -> Option<Event> {
 }
 
 fn collect(nodes: mut List<SemanticNode>, node: view RenderObject, clip: Rect, ox: Int, oy: Int, focus: Int) {
+  if node.kind == Kind.Overlay { return }
   let rect = absolute(node.bounds, ox, oy)
   let visible = intersect(rect, clip)
   if visible.width == 0 || visible.height == 0 { return }
@@ -975,6 +1225,18 @@ fn collect(nodes: mut List<SemanticNode>, node: view RenderObject, clip: Rect, o
   for i in first_active_child(node)..node.children.len() {
     collect(nodes, node.children.at(i), visible, rect.x, rect.y, focus)
   }
+}
+
+fn find_shared(node: view RenderObject, clip: Rect, x: Int, y: Int, tag: view String) -> Option<Rect> {
+  let bounds = absolute(node.bounds, x, y)
+  let visible = intersect(bounds, clip)
+  if visible.width == 0 || visible.height == 0 || node.kind == Kind.Overlay { return None }
+  if node.shared.eq(tag) { return Some(visible) }
+  for i in first_active_child(node)..node.children.len() {
+    let found = find_shared(node.children.at(i), visible, bounds.x, bounds.y, tag)
+    if found.is_some() { return found }
+  }
+  return None
 }
 
 fn focusable(node: view SemanticNode) -> Bool {
@@ -992,6 +1254,7 @@ pub struct Tree {
   scroll_target: Int,
   range_target: Int,
   pointer_y: Int,
+  tab_order: List<String>,
 }
 
 pub fn tree(root: view Widget, width: Int, height: Int) -> Tree {
@@ -999,7 +1262,7 @@ pub fn tree(root: view Widget, width: Int, height: Int) -> Tree {
   var serial = 1
   let elements = mount(root, serial)
   let render = layout(root, elements, viewport)
-  return Tree { elements: move elements, render: move render, viewport: viewport, serial: serial, pressed: 0, focus: 0, pointer_active: false, scroll_target: 0, range_target: 0, pointer_y: 0 }
+  return Tree { elements: move elements, render: move render, viewport: viewport, serial: serial, pressed: 0, focus: 0, pointer_active: false, scroll_target: 0, range_target: 0, pointer_y: 0, tab_order: List<String>.new() }
 }
 
 impl Tree {
@@ -1018,16 +1281,48 @@ impl Tree {
     return move nodes
   }
 
-  /// Advance keyboard focus in tree order, wrapping at the first or last control.
+  fn resize(mut self, root: view Widget, width: Int, height: Int) {
+    self.viewport = constraints(width, width, height, height)
+    self.pointer_cancel()
+    self.rebuild(root)
+  }
+
+  /// List actions to visit first. Remaining controls retain their scene order.
+  fn set_tab_order(mut self, actions: List<String>) { self.tab_order = move actions }
+
+  fn focus_action(mut self, action: view String) -> Bool {
+    let nodes = self.accessibility()
+    for i in 0..nodes.len() {
+      let node = nodes.at(i)
+      if focusable(node) && node.action.eq(action) { self.focus = node.id; return true }
+    }
+    return false
+  }
+
+  fn shared_bounds(view self, tag: view String) -> Option<Rect> {
+    if tag.is_empty() { return None }
+    return find_shared(self.render, self.render.bounds, 0, 0, tag)
+  }
+
+  /// Advance keyboard focus through explicit actions and then in scene order.
   fn focus_next(mut self, reverse: Bool) -> Bool {
     let nodes = self.accessibility()
     var ids = List<Int>.new()
-    var current = -1
-    for i in 0..nodes.len() {
-      if focusable(nodes.at(i)) {
-        if nodes.at(i).focused { current = ids.len() }
-        ids.push(nodes.at(i).id)
+    for i in 0..self.tab_order.len() {
+      for j in 0..nodes.len() {
+        let node = nodes.at(j)
+        if focusable(node) && node.action.eq(self.tab_order.at(i)) && !ids.contains(node.id) {
+          ids.push(node.id)
+        }
       }
+    }
+    for i in 0..nodes.len() {
+      let node = nodes.at(i)
+      if focusable(node) && (self.tab_order.is_empty() || !ids.contains(node.id)) { ids.push(node.id) }
+    }
+    var current = -1
+    for i in 0..ids.len() {
+      if ids.at(i) == self.focus { current = i; break }
     }
     if ids.is_empty() { self.focus = 0; return false }
     if reverse {

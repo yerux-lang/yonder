@@ -1,0 +1,28 @@
+import relay
+import yonder as ui
+import yonder.test as harness
+
+test "a local conversation sends, switches author, and keeps rooms separate" {
+  var model = relay.relay()
+  var nav = ui.navigator("relay")
+  var scene = harness.tester(62, 26)
+  scene.pump_widget(model.build(nav))
+  let switched = scene.tap(harness.action("switch")).unwrap()
+  ui.dispatch(model, nav, scene.tree, switched)
+  assert(model.name.get().eq("Cam"))
+  let studio = scene.tap(harness.action("studio")).unwrap()
+  ui.dispatch(model, nav, scene.tree, studio)
+  assert(!scene.ascii().contains("Is the projection ready?"))
+  let _ = scene.tap(harness.action("message"))
+  assert(ui.edit(model, nav, scene.tree, "", true))
+  assert(scene.ascii().contains("Required"))
+  assert(ui.edit(model, nav, scene.tree, "Meet me in the studio.\nAt four.", true))
+  assert(scene.pump(model, nav, 3))
+  assert(scene.ascii().contains("Meet me in the studio.") && scene.ascii().contains("Message delivered"))
+  let message = scene.tap(harness.action("read:3")).unwrap()
+  ui.dispatch(model, nav, scene.tree, message)
+  assert(scene.ascii().contains("At four."))
+  assert(ui.press(model, nav, scene.tree, "read-close"))
+  assert(ui.press(model, nav, scene.tree, "lobby"))
+  assert(!scene.ascii().contains("Meet me in the studio."))
+}

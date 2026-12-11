@@ -1,0 +1,91 @@
+import yonder as ui
+
+struct Entry<T> { name: String, value: T }
+
+/// An owned, typed environment. Nearest bindings shadow outer bindings.
+pub struct Scope<T> { entries: List<Entry<T>> }
+
+pub fn environment<T>() -> Scope<T> { return Scope<T> { entries: List<Entry<T>>.new() } }
+
+impl < T: Clone > Scope<T> {
+  fn read(view self, name: view String) -> Option<T> {
+    var i = self.entries.len()
+    while i > 0 {
+      i = i - 1
+      let entry = self.entries.at(i)
+      if entry.name.eq(name) { return Some(entry.value.clone()) }
+    }
+    return None
+  }
+
+  fn extend(view self, name: view String, value: T) -> Scope<T> {
+    var nested = environment < T > ()
+    for i in 0..self.entries.len() {
+      let entry = self.entries.at(i)
+      nested.entries.push(Entry<T> { name: entry.name.clone(), value: entry.value.clone() })
+    }
+    nested.entries.push(Entry<T> { name: name.clone(), value: move value })
+    return move nested
+  }
+
+  fn provide(view self, name: view String, value: T, build: view fn(view Scope<T>) -> ui.Widget) -> ui.Widget {
+    let nested = self.extend(name, move value)
+    return build(nested)
+  }
+}
+
+struct Listener { key: Int, callback: fn(Int) }
+
+pub struct Signal { revision: Int, last_key: Int, listeners: List<Listener> }
+
+pub fn signal() -> Signal { return Signal { revision: 0, last_key: 0, listeners: List<Listener>.new() } }
+
+impl Signal {
+  fn listen(mut self, callback: fn(Int)) -> Int {
+    self.last_key = self.last_key + 1
+    self.listeners.push(Listener { key: self.last_key, callback: move callback })
+    return self.last_key
+  }
+
+  fn remove(mut self, key: Int) -> Bool {
+    for i in 0..self.listeners.len() {
+      if self.listeners.at(i).key == key { let _ = self.listeners.remove(i); return true }
+    }
+    return false
+  }
+
+  fn notify(mut self) {
+    self.revision = self.revision + 1
+    for i in 0..self.listeners.len() {
+      let listener = self.listeners.at(i)
+      listener.callback(self.revision)
+    }
+  }
+
+  fn revision(view self) -> Int { return self.revision }
+}
+
+pub struct Value<T> { data: T, changed: Signal }
+
+pub fn value<T>(initial: T) -> Value<T> {
+  return Value<T> { data: move initial, changed: signal() }
+}
+
+impl < T: Equal + Clone > Value<T> {
+  fn get(view self) -> T { return self.data.clone() }
+
+  fn set(mut self, next: T) -> Bool {
+    if self.data == next { return false }
+    self.data = move next
+    self.changed.notify()
+    return true
+  }
+
+  fn listen(mut self, callback: fn(Int)) -> Int { return self.changed.listen(move callback) }
+  fn remove(mut self, key: Int) -> Bool { return self.changed.remove(key) }
+  fn revision(view self) -> Int { return self.changed.revision() }
+
+  fn provide(view self, parent: view Scope<T>, name: view String, build: view fn(view Scope<T>) -> ui.Widget) -> ui.Widget {
+    return parent.provide(name, self.get(), build)
+  }
+}

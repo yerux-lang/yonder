@@ -1,0 +1,155 @@
+import yonder as ui
+import yonder.skin
+import std.math
+
+const SIDE: Int = 6
+const HAZARDS: Int = 6
+
+pub enum Phase { Ready, Surveying, Lost, Clear }
+
+pub struct Site { hazard: Bool, open: Bool, flag: Bool }
+
+pub struct Survey {
+  sites: List<Site>,
+  phase: Phase,
+  flag_mode: Bool,
+  seed: Int,
+  cleared: Int,
+}
+
+pub fn survey(seed: Int) -> Survey {
+  var sites = List<Site>.new()
+  for i in 0..SIDE * SIDE { sites.push(Site { hazard: false, open: false, flag: false }) }
+  return Survey { sites: move sites, phase: Phase.Ready, flag_mode: false, seed: seed, cleared: 0 }
+}
+
+fn proximity(first: Int, second: Int) -> Bool {
+  return first != second && math.abs(first % SIDE - second % SIDE) <= 1 &&
+    math.abs(first / SIDE - second / SIDE) <= 1
+}
+
+impl Survey {
+  fn generate(mut self, landing: Int) {
+    var pool = List<Int>.new()
+    for i in 0..self.sites.len() {
+      if i != landing && !proximity(i, landing) { pool.push(i) }
+    }
+    var draw = math.abs(self.seed % 2147483648)
+    for i in 0..HAZARDS {
+      draw = (draw * 1103515245 + 12345) % 2147483648
+      let slot = pool.remove(draw % pool.len())
+      self.sites[slot].hazard = true
+    }
+    self.phase = Phase.Surveying
+  }
+
+  fn neighboring(view self, index: Int) -> Int {
+    var count = 0
+    for i in 0..self.sites.len() {
+      if self.sites.at(i).hazard && proximity(index, i) { count = count + 1 }
+    }
+    return count
+  }
+
+  fn flag(mut self, index: Int) {
+    if index < 0 || index >= self.sites.len() || self.phase == Phase.Clear || self.phase == Phase.Lost { return }
+    if !self.sites.at(index).open { self.sites[index].flag = !self.sites.at(index).flag }
+  }
+
+  fn reveal(mut self, index: Int) {
+    if index < 0 || index >= self.sites.len() || self.phase == Phase.Clear || self.phase == Phase.Lost { return }
+    if self.sites.at(index).open || self.sites.at(index).flag { return }
+    if self.phase == Phase.Ready { self.generate(index) }
+    if self.sites.at(index).hazard {
+      self.sites[index].open = true
+      self.phase = Phase.Lost
+      return
+    }
+    var pending = List<Int>.new()
+    self.sites[index].open = true
+    self.cleared = self.cleared + 1
+    pending.push(index)
+    while !pending.is_empty() {
+      let current = pending.pop()
+      if self.neighboring(current) > 0 { continue }
+      for i in 0..self.sites.len() {
+        let site = self.sites.at(i)
+        if !proximity(current, i) || site.open || site.flag || site.hazard { continue }
+        self.sites[i].open = true
+        self.cleared = self.cleared + 1
+        pending.push(i)
+      }
+    }
+    if self.cleared == self.sites.len() - HAZARDS { self.phase = Phase.Clear }
+  }
+
+  fn controls(view self, theme: ui.Theme, horizontal: Bool) -> ui.Widget {
+    let mode = if self.flag_mode { "Mode: Flag" } else { "Mode: Survey" }
+    var actions = List<ui.Widget>.new()
+    actions.push(ui.elevated_button(theme, mode, "mode"))
+    actions.push(ui.elevated_button(theme, "New grid", "reset"))
+    if horizontal { return ui.row(move actions, 1) }
+    return ui.column(move actions, 0)
+  }
+
+  fn board(view self, theme: ui.Theme) -> ui.Widget {
+    var weights = List<Int>.new()
+    for i in 0..SIDE { weights.push(1) }
+    var cells = List<ui.Widget>.new()
+    for i in 0..self.sites.len() {
+      let site = self.sites.at(i)
+      let hazard = site.hazard && self.phase == Phase.Lost
+      var mark = String.from("?")
+      var status = String.from("Unsurveyed")
+      if hazard { mark = String.from("!"); status = String.from("Interference") } else if site.flag { mark = String.from("F"); status = String.from("Flagged") } else if site.open {
+        let nearby = self.neighboring(i)
+        mark = if nearby > 0 { "{nearby}" } else { String.from(".") }
+        status = "{nearby} nearby hazards"
+      }
+      let name = "Row {i / SIDE + 1}, column {i % SIDE + 1}. {status}"
+      var action = String.from("cell:{i}")
+      if self.phase == Phase.Clear || self.phase == Phase.Lost || site.open { action = String.new() }
+      cells.push(ui.choice(theme, mark, name, action, "{i}", ui.Role.OptionItem, site.open))
+    }
+    return ui.matrix(move weights, 1, move cells)
+  }
+}
+
+impl ui.StatefulWidget for Survey {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let tokens = skin.standard(false)
+    let theme = tokens.roles
+    let total = SIDE * SIDE - HAZARDS
+    let status = match self.phase {
+      Phase.Ready => { String.from("Choose your first landing.") }
+      Phase.Surveying => { String.from("{self.cleared} / {total} safe signals") }
+      Phase.Lost => { String.from("Interference detected. Start a new grid.") }
+      Phase.Clear => { String.from("Survey complete. All safe signals found.") }
+    }
+    var rows = List<ui.Widget>.new()
+    rows.push(skin.banner(tokens, "Beacon Survey", "", "", "", ""))
+    rows.push(ui.text(status))
+    rows.push(ui.by_width(42, self.controls(theme, false), self.controls(theme, true)))
+    rows.push(self.board(theme))
+    return ui.inset_area(ui.Edges { left: 1, top: 0, right: 1, bottom: 1 }, ui.column(move rows, 1))
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    if event.action.eq("mode") { self.flag_mode = !self.flag_mode; return }
+    if event.action.eq("reset") {
+      for i in 0..self.sites.len() { self.sites.set(i, Site { hazard: false, open: false, flag: false }) }
+      self.phase = Phase.Ready
+      self.flag_mode = false
+      self.seed = self.seed.saturating_add(1)
+      self.cleared = 0
+      return
+    }
+    if event.action.starts_with("cell:") {
+      var index = 0
+      if !event.value.parse_int(index) { return }
+      if self.flag_mode { self.flag(index) } else { self.reveal(index) }
+    }
+  }
+}
+
+pub fn scene(state: view Survey, nav: view ui.Navigator) -> ui.Tree { return ui.tree(state.build(nav), 47, 24) }

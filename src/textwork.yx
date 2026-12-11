@@ -245,3 +245,18 @@ pub fn editor_view(state: view Editor, theme: ui.Theme, label: view String, acti
   let content = ui.sized_box(width, height, ui.column(move lines, 0))
   return ui.entry_pane(label, action, ui.container(theme.surface, move content))
 }
+
+/// Own a controlled text value with a caret and selection.
+pub fn editing(initial: view String) -> Editor { return editor(initial) }
+
+impl Editor {
+  fn text(view self) -> String { return self.content.clone() }
+
+  /// Replace the model text and leave the caret at the end of the new value.
+  fn set_text(mut self, content: view String) {
+    if self.content.eq(content) { return }
+    self.content = content.clone()
+    self.select(content.len(), content.len())
+    self.scroll(0, 0)
+  }
+}

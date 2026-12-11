@@ -1,12 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
+
+- Add anchored stack children, aligned wrapping, weighted widget tables, aspect and bounds constraints, fitted scaling, safe insets and width breakpoints.
+- Add seekable and reversible timelines, two curves, target-driven container and opacity animation, and shared transitions by tag.
+- Add typed environment scopes, provider builders, and change and value notifications.
+- Extend forms with custom validators, controlled multiline text editing, reset, error focus and configurable tab order.
+- Add `yonder.test` for deterministic pumps, semantic finders, taps, expectations and captures.
+- Add Relay local chat and Beacon Survey with native interaction tests and ASCII/SVG captures.
 
 - Add controlled dropdowns, sliders, checkboxes, radio groups, a Gregorian date picker and autocomplete.
 - Add UTF-8 scalar-based selection, caret movement and a scrollable multiline editor model, plus styled SVG text runs.
 - Add light/dark color, typography and spacing tokens with app bars, drawers, snackbars, cards and floating actions.
 - Add focal two-contact zoom and inertial pan for hosts that report contact IDs and time. The GTK example still uses mouse and wheel input.
 - Add a local JSON Feed reader and a bar/line dashboard with native interaction tests and reproducible captures.
+
+## Previous changes
 
 - Add SVG canvas paths, linear and radial gradients, strokes, callback painting and path clipping.
 - Recognize single-pointer holds, double taps and group-matched drops. Support wheel input for bounded and pinned lazy lists.

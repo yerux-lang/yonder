@@ -1,0 +1,34 @@
+import book as ledger
+import std.env
+import std.fs
+import std.io
+
+pub fn load(path: view String) -> Result<ledger.Book, String> {
+  let raw = fs.read_to_string_limit(path, 4194304).map_err(|error| error.show())?
+  return ledger.decode(raw)
+}
+
+fn replace(handle: fs.File, temp: view String, path: view String, data: view String) -> Result<Int, io.IoError> {
+  var file = move handle
+  let _ = file.write_str(data)?
+  let _ = file.sync()?
+  let _ = fs.close(move file)?
+  return fs.rename(temp, path)
+}
+
+pub fn save(path: view String, book: view ledger.Book) -> Result<Int, String> {
+  let temp = "{path}.yfinance-{env.pid()}.tmp"
+  var options = fs.options()
+  options.read = false
+  options.write = true
+  options.create_new = true
+  options.mode = 384 // 0600, owner read/write
+  let file = fs.open_with(temp, options).map_err(|error| error.show())?
+  match replace(move file, temp, path, ledger.encode(book)) {
+    Ok(count) => { return Ok(count) }
+    Err(error) => {
+      let _ = fs.remove_file(temp)
+      return Err(error.show())
+    }
+  }
+}

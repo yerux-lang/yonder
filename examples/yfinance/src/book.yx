@@ -1,0 +1,170 @@
+import std.json
+import std.math
+import yonder.controls
+
+pub struct Payment { day: String, category: String, note: String, cents: Int, income: Bool }
+pub struct Book { rows: List<Payment>, budget: Int, dark: Bool }
+pub struct Totals { earned: Int, spent: Int, balance: Int, expenses: [Int; 4] }
+
+pub fn new_book() -> Book { return Book { rows: List<Payment>.new(), budget: 150000, dark: false } }
+
+pub fn category(i: Int) -> String {
+  if i == 0 { return String.from("Housing") }
+  if i == 1 { return String.from("Food") }
+  if i == 2 { return String.from("Travel") }
+  return String.from("Other")
+}
+
+fn bucket(name: view String) -> Int {
+  for i in 0..4 { if name.eq(category(i)) { return i } }
+  return -1
+}
+
+fn valid_cents(cents: Int) -> Bool { return cents > 0 && cents <= 1000000000 }
+
+pub fn amount(value: view String) -> Option<Int> {
+  let text = value.trim()
+  if text.is_empty() || text.len() > 12 { return None }
+  var whole = 0
+  var fraction = 0
+  var digits = 0
+  var decimals = 0
+  var point = false
+  for i in 0..text.len() {
+    let byte = text.byte(i)
+    if byte == 46 && !point && digits > 0 { point = true; continue }
+    if byte < 48 || byte > 57 { return None }
+    let digit = byte - 48
+    if point {
+      if decimals == 2 { return None }
+      fraction = fraction * 10 + digit
+      decimals = decimals + 1
+    } else {
+      whole = whole * 10 + digit
+      digits = digits + 1
+    }
+  }
+  if point && decimals == 0 { return None }
+  if decimals == 1 { fraction = fraction * 10 }
+  let cents = whole * 100 + fraction
+  if !valid_cents(cents) { return None }
+  return Some(cents)
+}
+
+pub fn money(cents: Int) -> String {
+  let magnitude = cents.abs()
+  let rest = magnitude % 100
+  let sign = if cents < 0 { "-" } else { "" }
+  if rest < 10 { return "{sign}${magnitude / 100}.0{rest}" }
+  return "{sign}${magnitude / 100}.{rest}"
+}
+
+pub fn validate_date(value: view String) -> String {
+  if controls.parse_date(value.trim()).is_none() { return String.from("Use a valid YYYY-MM-DD date") }
+  return String.new()
+}
+
+pub fn validate_category(value: view String) -> String {
+  if bucket(value.trim()) < 0 { return String.from("Use Housing, Food, Travel or Other") }
+  return String.new()
+}
+
+pub fn validate_amount(value: view String) -> String {
+  if amount(value).is_none() { return String.from("Enter a positive amount with up to 2 decimals") }
+  return String.new()
+}
+
+pub fn validate_note(value: view String) -> String {
+  let note = value.trim()
+  if note.is_empty() || note.len() > 80 || note.contains("\n") || note.contains("\r") {
+    return String.from("Enter one line of up to 80 bytes")
+  }
+  return String.new()
+}
+
+pub fn add(book: mut Book, day: view String, group: view String, note: view String, cents: Int, income: Bool) -> Result<Bool, String> {
+  if book.rows.len() >= 10000 { return Err("The ledger is full") }
+  if !validate_date(day).is_empty() { return Err("Invalid date") }
+  if !validate_category(group).is_empty() { return Err("Invalid category") }
+  if !validate_note(note).is_empty() { return Err("Invalid note") }
+  if !valid_cents(cents) { return Err("Invalid amount") }
+  book.rows.push(Payment { day: day.trim(), category: group.trim(), note: note.trim(), cents: cents, income: income })
+  return Ok(true)
+}
+
+pub fn totals(book: view Book) -> Totals {
+  var earned = 0
+  var spent = 0
+  var expenses = [0, 0, 0, 0]
+  for i in 0..book.rows.len() {
+    let row = book.rows.at(i)
+    if row.income { earned = earned + row.cents }
+    else {
+      spent = spent + row.cents
+      let at = bucket(row.category)
+      if at >= 0 { expenses[at] = expenses[at] + row.cents }
+    }
+  }
+  return Totals { earned: earned, spent: spent, balance: earned - spent, expenses: expenses }
+}
+
+pub fn budget_used(book: view Book, spent: Int) -> Int {
+  if spent >= book.budget { return 100 }
+  return math.clamp(spent * 100 / book.budget, 0, 100)
+}
+
+pub fn encode(book: view Book) -> String {
+  var rows = List<json.Value>.new()
+  for i in 0..book.rows.len() {
+    let row = book.rows.at(i)
+    var item = json.record()
+    item.put_str("day", row.day)
+    item.put_str("category", row.category)
+    item.put_str("note", row.note)
+    item.put("cents", json.Value.Int(row.cents))
+    item.put("income", json.Value.Bool(row.income))
+    rows.push(item.value())
+  }
+  var data = json.record()
+  data.put("version", json.Value.Int(1))
+  data.put("budget", json.Value.Int(book.budget))
+  data.put("dark", json.Value.Bool(book.dark))
+  data.put("payments", json.Value.Arr(move rows))
+  return json.to_string(data.value())
+}
+
+pub fn decode(raw: view String) -> Result<Book, String> {
+  let data = json.parse(raw).map_err(|_| String.from("Invalid finance JSON"))?
+  if json.get_int(data, "version").unwrap_or(0) != 1 { return Err("Unsupported finance file version") }
+  let budget = json.get_int(data, "budget").ok_or("Missing budget")?
+  if !valid_cents(budget) { return Err("Invalid budget") }
+  var book = new_book()
+  book.budget = budget
+  book.dark = json.get_bool(data, "dark").ok_or("Missing theme")?
+  let payments = json.get(data, "payments")
+  match payments {
+    Some(json.Value.Arr(rows)) => {
+      for i in 0..rows.len() {
+        let row = rows.at(i)
+        let day = json.get_str(row, "day").ok_or("Missing payment date")?
+        let group = json.get_str(row, "category").ok_or("Missing payment category")?
+        let note = json.get_str(row, "note").ok_or("Missing payment note")?
+        let cents = json.get_int(row, "cents").ok_or("Missing payment amount")?
+        let income = json.get_bool(row, "income").ok_or("Missing payment direction")?
+        let _ = add(book, day, group, note, cents, income)?
+      }
+    }
+    _ => { return Err("Missing payment list") }
+  }
+  return Ok(move book)
+}
+
+pub fn sample() -> Book {
+  var book = new_book()
+  let _ = add(book, "2026-04-01", "Other", "April salary", 320000, true).unwrap()
+  let _ = add(book, "2026-04-02", "Housing", "Rent", 104000, false).unwrap()
+  let _ = add(book, "2026-04-04", "Food", "Groceries", 7357, false).unwrap()
+  let _ = add(book, "2026-04-07", "Travel", "Rail pass", 9200, false).unwrap()
+  let _ = add(book, "2026-04-12", "Other", "Museum", 2400, false).unwrap()
+  return move book
+}

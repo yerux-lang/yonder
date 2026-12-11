@@ -1,0 +1,164 @@
+import book as model
+import yonder as ui
+import yonder.forms
+import yonder.interactions as input
+import yonder.skin
+import yonder.vector
+import std.math
+
+pub struct Dashboard {
+  data: model.Book,
+  pages: input.Pages,
+  form: forms.Form,
+  income: Bool,
+  status: String,
+  first: Int,
+}
+
+fn fields() -> forms.Form {
+  var parts = List<forms.Input>.new()
+  parts.push(forms.checked(forms.input("day", "Date", "2026-04-15", forms.Rule.Required), model.validate_date))
+  parts.push(forms.checked(forms.input("category", "Category", "Food", forms.Rule.Required), model.validate_category))
+  parts.push(forms.checked(forms.input("value", "Amount", "", forms.Rule.Required), model.validate_amount))
+  parts.push(forms.checked(forms.input("note", "Description", "", forms.Rule.Required), model.validate_note))
+  return forms.form(move parts)
+}
+
+pub fn dashboard(data: model.Book) -> Dashboard {
+  return Dashboard { data: move data, pages: input.pages(3), form: fields(), income: false, status: String.new(), first: 0 }
+}
+
+fn bars(size: ui.Size, values: view [Int; 4], count: Int, dark: Bool) -> vector.Picture {
+  var chart = vector.picture()
+  let width = size.width * 8
+  let base = size.height * 16 - 8
+  let step = width / count
+  let top = math.max(math.max(values[0], values[1]), math.max(values[2], values[3]))
+  if base <= 0 || step < 5 { return move chart }
+  let edge = if dark { 0x879cb8 } else { 0x77859a }
+  let fill = if dark { 0x64d8a5 } else { 0x087855 }
+  for i in 0..4 {
+    let y = base - i * base / 4
+    var guide = vector.trace()
+    guide.begin(1, y)
+    guide.edge(width - 1, y)
+    chart.draw(move guide, vector.Pigment.Absent, vector.Pigment.Solid(edge), 1)
+  }
+  if top == 0 { return move chart }
+  for i in 0..count {
+    if values[i] == 0 { continue }
+    let left = i * step + step / 4
+    let right = left + step / 2
+    let y = base - math.max(1, values[i] * (base - 2) / top)
+    var box = vector.trace()
+    box.begin(left, base)
+    box.edge(left, y)
+    box.edge(right, y)
+    box.edge(right, base)
+    box.seal()
+    chart.draw(move box, vector.Pigment.Solid(fill), vector.Pigment.Absent, 0)
+  }
+  return move chart
+}
+
+fn overview(data: view model.Book, tokens: view skin.Tokens) -> ui.Widget {
+  let total = model.totals(data)
+  var content = List<ui.Widget>.new()
+  content.push(ui.text("Income {model.money(total.earned)}    Expenses {model.money(total.spent)}    Balance {model.money(total.balance)}"))
+  let usage = model.budget_used(data, total.spent)
+  let variance = data.budget - total.spent
+  content.push(ui.text("Budget {model.money(data.budget)}    Remaining {model.money(variance)}"))
+  content.push(ui.progress(tokens.roles, 40, usage))
+  let expense = total.expenses
+  let dark = data.dark
+  var spending = List<ui.Widget>.new()
+  spending.push(ui.styled_text("Spending by category", ui.Ink.OnSurface, tokens.type.heading))
+  let chart = ui.painted_board(36, 6, |size| bars(size, expense, 4, dark))
+  spending.push(ui.semantic(ui.Role.Image, "Bar chart of expenses by category", move chart))
+  for i in 0..4 { spending.push(ui.text("{model.category(i)}: {model.money(total.expenses[i])}")) }
+
+  var flow = List<ui.Widget>.new()
+  flow.push(ui.styled_text("Cash flow", ui.Ink.OnSurface, tokens.type.heading))
+  let values = [total.earned, total.spent, 0, 0]
+  let artwork = ui.painted_board(36, 6, |size| bars(size, values, 2, dark))
+  flow.push(ui.semantic(ui.Role.Image, "Bar chart of income and expenses", move artwork))
+  flow.push(ui.text("Income: {model.money(total.earned)}"))
+  flow.push(ui.text("Expenses: {model.money(total.spent)}"))
+  var charts = List<ui.Widget>.new()
+  charts.push(ui.expanded(1, ui.column(move spending, 0)))
+  charts.push(ui.expanded(1, ui.column(move flow, 0)))
+  content.push(ui.row(move charts, 2))
+  return ui.column(move content, 0)
+}
+
+fn history(data: view model.Book, theme: ui.Theme, first: Int) -> ui.Widget {
+  var rows = List<ui.Widget>.new()
+  rows.push(ui.text("Newest first  |  {data.rows.len()} entries"))
+  var buttons = List<ui.Widget>.new()
+  if first > 0 { buttons.push(ui.elevated_button(theme, "Newer", "newer")) }
+  if first + 8 < data.rows.len() { buttons.push(ui.elevated_button(theme, "Older", "older")) }
+  rows.push(ui.row(move buttons, 1))
+  rows.push(ui.virtual_list(data.rows.len(), first, 8, 2, |i| {
+    let row = data.rows.at(data.rows.len() - i - 1)
+    let sign = if row.income { "+" } else { "-" }
+    return ui.text("{row.day}  {sign}{model.money(row.cents)}  {row.category}  {row.note}")
+  }))
+  return ui.column(move rows, 1)
+}
+
+fn transaction(state: view Dashboard, theme: ui.Theme) -> ui.Widget {
+  var widgets = List<ui.Widget>.new()
+  widgets.push(ui.setting_toggle(theme, "Mark as income", "income", state.income))
+  widgets.push(state.form.build(theme))
+  widgets.push(ui.elevated_button(theme, "Save transaction", "save"))
+  if !state.status.is_empty() { widgets.push(ui.semantic(ui.Role.Status, state.status, ui.text(state.status))) }
+  return ui.column(move widgets, 1)
+}
+
+fn store_payment(state: mut Dashboard) -> Result<Bool, String> {
+  if !state.form.validate() { return Err("Check the highlighted fields") }
+  let day = state.form.value("day").unwrap()
+  let group = state.form.value("category").unwrap()
+  let note = state.form.value("note").unwrap()
+  let cents = model.amount(state.form.value("value").unwrap()).unwrap()
+  let _ = model.add(state.data, day, group, note, cents, state.income)?
+  state.form.reset()
+  state.first = 0
+  return Ok(true)
+}
+
+impl ui.StatefulWidget for Dashboard {
+  fn build(view self, _nav: view ui.Navigator) -> ui.Widget {
+    let tokens = skin.standard(self.data.dark)
+    let theme = tokens.roles
+    let banner = skin.banner(tokens, "Personal Finance", "", "", "Switch theme", "theme")
+    let deck = input.carousel(theme, self.pages, "finance", |i| {
+      if i == 0 { return overview(self.data, tokens) }
+      if i == 1 { return history(self.data, theme, self.first) }
+      return transaction(self, theme)
+    })
+    return ui.scaffold(theme, move banner, ui.padding(1, move deck))
+  }
+
+  fn set_state(mut self, event: view ui.Event, _nav: mut ui.Navigator) {
+    if self.pages.event(event, "finance") { self.status = String.new(); return }
+    if self.form.handle(event) { self.status = String.new(); return }
+    if event.action.eq("theme") { self.data.dark = !self.data.dark; return }
+    if event.action.eq("income") { self.income = !self.income; return }
+    if event.action.eq("older") {
+      if self.first + 8 < self.data.rows.len() { self.first = self.first + 8 }
+      return
+    }
+    if event.action.eq("newer") { self.first = math.max(0, self.first - 8); return }
+    if event.action.eq("save") {
+      self.status = match store_payment(self) {
+        Ok(_) => { String.from("Transaction saved") }
+        Err(reason) => { reason.clone() }
+      }
+    }
+  }
+}
+
+pub fn scene(state: view Dashboard, nav: view ui.Navigator) -> ui.Tree {
+  return ui.tree(state.build(nav), 82, 26)
+}

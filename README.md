@@ -3,7 +3,7 @@
 Widgets and layout in [Yerux](https://github.com/yerux-lang/yerux) without a window:
 you build a tree of widgets from your state, feed it taps and text, and get a frame as text or SVG.
 
-Current package version is **0.5.0**.
+Current package version is **0.6.0**.
 
 ## Install
 
@@ -77,6 +77,7 @@ motion.Curve.EaseInOut)`), return `self.motion.tick()` from `tick`, read `value(
 | [examples/galeria](examples/galeria/) | counter, to-dos, form, navigation, animation, palettes, SVG |
 | [examples/ycalc](examples/ycalc/) | calculator using a four-column grid |
 | [examples/ynotes](examples/ynotes/) | JSON-backed note editor with a virtual list |
+| [examples/yfinance](examples/yfinance/) | personal finances with category and cash-flow charts, validated entries, two themes and a persistent ledger |
 | [examples/ysettings](examples/ysettings/) | settings tabs, validation, modal navigation, table and light/dark captures |
 | [examples/yqueue](examples/yqueue/) | wrapping controls, keyboard toggle, a dragged viewport and a staged upload |
 | [examples/taskdesk](examples/taskdesk/) | GTK task manager with vector artwork, timed input, sliding screens, a pinned list and JSON persistence |
@@ -360,8 +361,8 @@ and `docs` directories. Coverage below is by capability.
 | Gestures | Coordinate hit tests, single-pointer tap/hold/double tap, cancellation, drop targets matched by group, vertical drag and wheel scrolling, modal input blocking, two-contact focal zoom/pan with GDK touch sequences, touch-drag list scrolling with post-release inertia, reorder handles, swipe dismissal and a controlled carousel. | Recognizer arbitration and teams, pointer routing and device signals, hover and pointer signal arbitration, device-specific slop and velocity estimation, overscroll and trackpad phase integration, device testing for native touch, rotation and larger contact groups, and drag previews and enter/leave notifications. |
 | Material | Color/type/spacing tokens, light/dark SVG palettes, app bars, scaffold, buttons, fields, progress, dialogs, tabs, tables, toggles, dropdowns, sliders, checkboxes/radios, date picking, autocomplete, modal drawers, cards, snackbars, floating actions, sortable and paginated tables with selection, expandable trees, steps, paired tabs and content, bottom panels, tooltips and context menus. | Inherited component themes and interactive state styles, adaptive controls, date ranges and automatic component localization, floating hover overlays, other sheet/navigation variants, visual effects and font families. |
 | Platform and adjacent libraries | Host-neutral scene and event API, Linux GTK example with native accessibility controls, terminal ASCII, embeddable SVG, headless PNG, localized number/date patterns and Arabic RTL. | Reusable desktop/mobile/web hosts and services, device channels, browser accessibility and Orca speech verification, ICU/CLDR formats, schedulers and engine integration, system semantics and physics, Cupertino components, preview tooling and native view embedding. |
-| Repository examples | Minimal scene, layered interaction and rendering, gallery, calculator, notes, settings, archive queue, a GTK task manager with JSON persistence, a local JSON Feed reader, a bar/line dashboard, a local chat, a playable minesweeping puzzle, a Markdown editor/preview, a file manager and a PNG slideshow. | Native channels and Swift integration, embedded views and textures, splash screens and multiwindow, plus the rest of the API example catalog. |
-| Tests and docs | API reference and runnable examples in the README, native unit and interaction tests, a scene tester with pumps, finders, taps and assertions, example smoke builds, desktop process protocol and restart coverage, deterministic text/SVG snapshots, GTK accessibility smoke, headless pixel goldens and a 10,000-row viewport benchmark in CI. | Full per-component API examples, device and browser integration, text raster goldens, broader performance and accessibility coverage, profiling and more migration walkthroughs. |
+| Repository examples | Minimal scene, layered interaction and rendering, gallery, calculator, notes, settings, archive queue, a GTK task manager with JSON persistence, a local JSON Feed reader, a bar/line dashboard, a local chat, a playable minesweeping puzzle, a Markdown editor/preview, a file manager, a PNG slideshow and a personal-finance ledger. | Native channels and Swift integration, embedded views and textures, splash screens and multiwindow, plus the rest of the API example catalog. |
+| Tests and docs | Getting-started guide, notes tutorial, widget API, cookbook, Flutter migration map and runnable examples, native unit and interaction tests, a scene tester with pumps, finders, taps and assertions, example smoke builds, desktop process protocol and restart coverage, deterministic text/SVG snapshots, GTK accessibility smoke, headless pixel goldens and a 10,000-row viewport benchmark in CI. | Full per-component API examples, device and browser integration, text raster goldens, broader performance and accessibility coverage, profiling and more migration walkthroughs. |
 
 ## Limits
 

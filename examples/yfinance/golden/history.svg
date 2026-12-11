@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="656" height="416" viewBox="0 0 656 416">
+  <rect x="0" y="0" width="656" height="416" fill="#101719"/>
+  <rect x="0" y="0" width="656" height="48" fill="#7fd0e0"/>
+  <text x="8" y="30" fill="#06222a" font-family="monospace" font-size="16" font-weight="bold" xml:space="preserve" textLength="128" lengthAdjust="spacingAndGlyphs">Personal Finance</text>
+  <rect x="536" y="16" width="112" height="16" fill="#7fd0e0"/>
+  <text x="544" y="28" fill="#06222a" font-family="monospace" font-size="13" xml:space="preserve" textLength="96" lengthAdjust="spacingAndGlyphs">Switch theme</text>
+  <rect x="8" y="64" width="80" height="16" fill="#7fd0e0"/>
+  <text x="16" y="76" fill="#06222a" font-family="monospace" font-size="13" xml:space="preserve" textLength="64" lengthAdjust="spacingAndGlyphs">Previous</text>
+  <text x="96" y="76" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="88" lengthAdjust="spacingAndGlyphs">Page 2 of 3</text>
+  <rect x="192" y="64" width="48" height="16" fill="#7fd0e0"/>
+  <text x="200" y="76" fill="#06222a" font-family="monospace" font-size="13" xml:space="preserve" textLength="32" lengthAdjust="spacingAndGlyphs">Next</text>
+  <text x="8" y="108" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="208" lengthAdjust="spacingAndGlyphs">Newest first  |  6 entries</text>
+  <text x="8" y="156" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="320" lengthAdjust="spacingAndGlyphs">2026-04-15  -$26.40  Food  Weekly market</text>
+  <text x="8" y="188" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="272" lengthAdjust="spacingAndGlyphs">2026-04-12  -$24.00  Other  Museum</text>
+  <text x="8" y="220" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="304" lengthAdjust="spacingAndGlyphs">2026-04-07  -$92.00  Travel  Rail pass</text>
+  <text x="8" y="252" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="288" lengthAdjust="spacingAndGlyphs">2026-04-04  -$73.57  Food  Groceries</text>
+  <text x="8" y="284" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="288" lengthAdjust="spacingAndGlyphs">2026-04-02  -$1040.00  Housing  Rent</text>
+  <text x="8" y="316" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="336" lengthAdjust="spacingAndGlyphs">2026-04-01  +$3200.00  Other  April salary</text>
+</svg>

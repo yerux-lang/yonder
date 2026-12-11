@@ -49,6 +49,22 @@ for manifest in examples/*/yerux.toml; do
         diff -u "$temp/inkpad.md" "$temp/saved.md"
         grep -Fq 'font-weight="bold"' "$temp/inkpad.svg"
         ;;
+      examples/yfinance)
+        "$temp/example" --page transaction --svg > "$temp/entry.svg"
+        diff -u golden/transaction.svg "$temp/entry.svg"
+        "$temp/example" --interactive --write "$temp/finance.json" < fixtures/entry.txt > "$temp/finance.ascii"
+        grep -Fq 'Weekly market' "$temp/finance.ascii"
+        "$temp/example" --open "$temp/finance.json" --page history --svg > "$temp/history.svg"
+        diff -u golden/history.svg "$temp/history.svg"
+        test "$(stat -c '%a' "$temp/finance.json")" = '600'
+        cp "$temp/finance.json" "$temp/finance.before"
+        if printf 'press nope\n' | "$temp/example" --empty --interactive --write "$temp/finance.json" > "$temp/invalid.ascii" 2> "$temp/invalid.err"; then
+          printf 'invalid action unexpectedly succeeded\n' >&2
+          exit 1
+        fi
+        grep -Fq 'Unknown visible action' "$temp/invalid.err"
+        cmp "$temp/finance.before" "$temp/finance.json"
+        ;;
       examples/lightbox)
         "$temp/example" --play 3 > "$temp/slideshow.ascii"
         grep -Fq '2 / 2   night.png' "$temp/slideshow.ascii"

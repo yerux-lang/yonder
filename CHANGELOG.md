@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - Route distinct GTK touch contacts through the native Task Desk protocol and apply inertial panning to its list.
 - Add explicit reorder handles and targets, directional swipe dismissal, and a lazy carousel with keyboard controls.
 
+- Add Yfinance with validated transactions, exact cent calculations, two charts, budget tracking, private JSON storage, and five reproducible captures.
 - Add a getting-started guide, notes tutorial, widget API reference, cookbook and Flutter migration map.
 
 ## 0.5.0

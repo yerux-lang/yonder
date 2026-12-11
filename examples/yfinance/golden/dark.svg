@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="656" height="416" viewBox="0 0 656 416">
+  <rect x="0" y="0" width="656" height="416" fill="#101719"/>
+  <rect x="0" y="0" width="656" height="48" fill="#7fd0e0"/>
+  <text x="8" y="30" fill="#06222a" font-family="monospace" font-size="16" font-weight="bold" xml:space="preserve" textLength="128" lengthAdjust="spacingAndGlyphs">Personal Finance</text>
+  <rect x="536" y="16" width="112" height="16" fill="#7fd0e0"/>
+  <text x="544" y="28" fill="#06222a" font-family="monospace" font-size="13" xml:space="preserve" textLength="96" lengthAdjust="spacingAndGlyphs">Switch theme</text>
+  <text x="8" y="76" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="88" lengthAdjust="spacingAndGlyphs">Page 1 of 3</text>
+  <rect x="104" y="64" width="48" height="16" fill="#7fd0e0"/>
+  <text x="112" y="76" fill="#06222a" font-family="monospace" font-size="13" xml:space="preserve" textLength="32" lengthAdjust="spacingAndGlyphs">Next</text>
+  <text x="8" y="108" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="448" lengthAdjust="spacingAndGlyphs">Income $3200.00    Expenses $1229.57    Balance $1970.43</text>
+  <text x="8" y="124" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="288" lengthAdjust="spacingAndGlyphs">Budget $1500.00    Remaining $270.43</text>
+  <rect x="8" y="128" width="256" height="16" fill="#7fd0e0"/>
+  <rect x="264" y="128" width="64" height="16" fill="#8aa5ae"/>
+  <text x="8" y="158" fill="#e4eef1" font-family="monospace" font-size="16" font-weight="bold" xml:space="preserve" textLength="160" lengthAdjust="spacingAndGlyphs">Spending by category</text>
+  <svg x="8" y="160" width="288" height="96" viewBox="0 0 288 96" overflow="hidden">
+    <path fill="none" stroke="rgb(135,156,184)" stroke-width="1" d="M1 88 L287 88 "/>
+    <path fill="none" stroke="rgb(135,156,184)" stroke-width="1" d="M1 66 L287 66 "/>
+    <path fill="none" stroke="rgb(135,156,184)" stroke-width="1" d="M1 44 L287 44 "/>
+    <path fill="none" stroke="rgb(135,156,184)" stroke-width="1" d="M1 22 L287 22 "/>
+    <path fill="rgb(100,216,165)" stroke="none" stroke-width="0" d="M18 88 L18 2 L54 2 L54 88 Z "/>
+    <path fill="rgb(100,216,165)" stroke="none" stroke-width="0" d="M90 88 L90 82 L126 82 L126 88 Z "/>
+    <path fill="rgb(100,216,165)" stroke="none" stroke-width="0" d="M162 88 L162 81 L198 81 L198 88 Z "/>
+    <path fill="rgb(100,216,165)" stroke="none" stroke-width="0" d="M234 88 L234 87 L270 87 L270 88 Z "/>
+  </svg>
+  <text x="8" y="268" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="136" lengthAdjust="spacingAndGlyphs">Housing: $1040.00</text>
+  <text x="8" y="284" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="96" lengthAdjust="spacingAndGlyphs">Food: $73.57</text>
+  <text x="8" y="300" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="112" lengthAdjust="spacingAndGlyphs">Travel: $92.00</text>
+  <text x="8" y="316" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="104" lengthAdjust="spacingAndGlyphs">Other: $24.00</text>
+  <text x="336" y="158" fill="#e4eef1" font-family="monospace" font-size="16" font-weight="bold" xml:space="preserve" textLength="72" lengthAdjust="spacingAndGlyphs">Cash flow</text>
+  <svg x="336" y="160" width="288" height="96" viewBox="0 0 288 96" overflow="hidden">
+    <path fill="none" stroke="rgb(135,156,184)" stroke-width="1" d="M1 88 L287 88 "/>
+    <path fill="none" stroke="rgb(135,156,184)" stroke-width="1" d="M1 66 L287 66 "/>
+    <path fill="none" stroke="rgb(135,156,184)" stroke-width="1" d="M1 44 L287 44 "/>
+    <path fill="none" stroke="rgb(135,156,184)" stroke-width="1" d="M1 22 L287 22 "/>
+    <path fill="rgb(100,216,165)" stroke="none" stroke-width="0" d="M36 88 L36 2 L108 2 L108 88 Z "/>
+    <path fill="rgb(100,216,165)" stroke="none" stroke-width="0" d="M180 88 L180 55 L252 55 L252 88 Z "/>
+  </svg>
+  <text x="336" y="268" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="128" lengthAdjust="spacingAndGlyphs">Income: $3200.00</text>
+  <text x="336" y="284" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="144" lengthAdjust="spacingAndGlyphs">Expenses: $1229.57</text>
+</svg>

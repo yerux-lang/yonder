@@ -1,0 +1,10 @@
+press finance:next
+press finance:next
+press value
+type 26.40
+press note
+type Weekly market
+press save
+press theme
+press finance:previous
+quit

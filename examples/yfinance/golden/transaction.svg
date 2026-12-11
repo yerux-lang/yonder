@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="656" height="416" viewBox="0 0 656 416">
+  <rect x="0" y="0" width="656" height="416" fill="#f8f9fc"/>
+  <rect x="0" y="0" width="656" height="48" fill="#245463"/>
+  <text x="8" y="30" fill="#ffffff" font-family="monospace" font-size="16" font-weight="bold" xml:space="preserve" textLength="128" lengthAdjust="spacingAndGlyphs">Personal Finance</text>
+  <rect x="536" y="16" width="112" height="16" fill="#245463"/>
+  <text x="544" y="28" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="96" lengthAdjust="spacingAndGlyphs">Switch theme</text>
+  <rect x="8" y="64" width="80" height="16" fill="#245463"/>
+  <text x="16" y="76" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="64" lengthAdjust="spacingAndGlyphs">Previous</text>
+  <text x="96" y="76" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="88" lengthAdjust="spacingAndGlyphs">Page 3 of 3</text>
+  <rect x="8" y="96" width="160" height="16" fill="#4a6874"/>
+  <text x="16" y="108" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="144" lengthAdjust="spacingAndGlyphs">[ ] Mark as income</text>
+  <text x="8" y="140" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="32" lengthAdjust="spacingAndGlyphs">Date</text>
+  <rect x="8" y="144" width="96" height="16" fill="#4a6874"/>
+  <text x="16" y="156" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="80" lengthAdjust="spacingAndGlyphs">2026-04-15</text>
+  <text x="8" y="188" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="64" lengthAdjust="spacingAndGlyphs">Category</text>
+  <rect x="8" y="192" width="48" height="16" fill="#4a6874"/>
+  <text x="16" y="204" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="32" lengthAdjust="spacingAndGlyphs">Food</text>
+  <text x="8" y="236" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="48" lengthAdjust="spacingAndGlyphs">Amount</text>
+  <rect x="8" y="240" width="16" height="16" fill="#4a6874"/>
+  <text x="8" y="284" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="88" lengthAdjust="spacingAndGlyphs">Description</text>
+  <rect x="8" y="288" width="16" height="16" fill="#4a6874"/>
+  <rect x="8" y="320" width="144" height="16" fill="#245463"/>
+  <text x="16" y="332" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="128" lengthAdjust="spacingAndGlyphs">Save transaction</text>
+</svg>

@@ -8,79 +8,144 @@ for the tree, input, form, renderer and state APIs.
 ## `yonder`
 
 - `semantic(role: Role, label: view String, child: Widget) -> Widget`
+  Wrap a child with an accessible role and label.
 - `right_to_left(child: Widget) -> Widget`
+  Mirror child placement for a right-to-left region.
 - `keyed(key: view String, child: Widget) -> Widget`
+  Preserve sibling identity across rebuilds. Use unique keys in each sibling list.
 - `text(caption: view String) -> Widget`
+  Draw text with the on-surface ink.
 - `colored_text(caption: view String, ink: Ink) -> Widget`
+  Draw text with an explicit palette role.
 - `styled_text(caption: view String, ink: Ink, face: Face) -> Widget`
+  Set the pixel size, weight, style and underline of SVG text.
 - `choice(theme: Theme, caption: view String, label: view String, action: view String, value: view String, role: Role, selected: Bool) -> Widget`
+  Build a selectable button with an explicit semantic role and event value.
 - `range_track(theme: Theme, label: view String, action: view String, width: Int, steps: Int, value: Int) -> Widget`
+  Select an integer step from 0 through steps. A zero-step range disables input.
 - `entry_pane(label: view String, action: view String, child: Widget) -> Widget`
+  Give a custom text editor field focus and change/submit events.
 - `modal_panel(background: Widget, panel: Widget, opened: Bool) -> Widget`
+  Overlay the panel and block background input while open.
 - `elevated_button(theme: Theme, caption: view String, action: view String) -> Widget`
+  Emit Tap for the supplied action. An empty action disables activation.
 - `setting_toggle(theme: Theme, label: view String, action: view String, on: Bool) -> Widget`
+  Show the supplied boolean and emit an activation action so the model can toggle it.
 - `text_field(theme: Theme, key: view String, caption: view String, action: view String) -> Widget`
+  Display the supplied value. Handle Change and Submit to update the controlled value.
 - `row(children: List<Widget>, gap: Int) -> Widget`
+  Lay children out left to right with a gap between them.
 - `column(children: List<Widget>, gap: Int) -> Widget`
+  Lay children out from top to bottom.
 - `flex(horizontal: Bool, children: List<Widget>, gap: Int) -> Widget`
+  Choose the main axis at runtime and distribute surplus space to expanded children.
 - `painted_board(width: Int, height: Int, paint: view fn(Size) -> vector.Picture) -> Widget`
+  Clip the callback’s vector picture to the allotted board. Supply a semantic label separately.
 - `image_board(image: view raster.Image, width: Int, height: Int, label: view String) -> Widget`
+  Contain-fit a PNG image with a visible text fallback and an accessible label.
 - `stack(children: List<Widget>) -> Widget`
+  Place children in the same space. Later children paint on top.
 - `flow(items: List<Widget>, column_gap: Int, line_gap: Int) -> Widget`
+  Wrap children into new rows when they reach the width limit.
 - `wrap_lines(items: List<Widget>, column_gap: Int, line_gap: Int, alignment: Alignment) -> Widget`
+  Wrap children and align each resulting line.
 - `scrolling_list(items: List<Widget>, offset: Int, action: view String) -> Widget`
+  Emit Scroll with a bounded requested offset for the model to apply.
 - `list_view(children: List<Widget>, offset: Int) -> Widget`
+  Clip a prebuilt list at the supplied vertical cell offset.
 - `labeled(label: view String, child: Widget) -> Widget`
+  Replace a child’s accessible label without changing its caption.
 - `grid(columns: Int, row_height: Int, gap: Int, children: List<Widget>) -> Widget`
+  Place cells row-major with equal widths, fixed heights and gaps on both axes.
 - `virtual_list(count: Int, first: Int, visible_rows: Int, row_height: Int, build: view fn(Int) -> Widget) -> Widget`
+  Construct a visible fixed-height window beginning at a logical row index.
 - `pinned_feed(header: Widget, count: Int, offset: Int, visible_rows: Int, row_height: Int, action: view String, build: view fn(Int) -> Widget) -> Widget`
+  Keep a header above lazily built fixed-height rows. Offset is in cells.
 - `tabs(theme: Theme, items: view List<Tab>, selected: view String) -> Widget`
+  Render a tab group whose selected value is the selected tab’s action.
 - `table(headers: view List<String>, rows: view List<List<String>>) -> Widget`
+  Render static string headers and rows.
 - `dialog(theme: Theme, background: Widget, title: view String, body: Widget, dismiss: view String, opened: Bool) -> Widget`
+  Show a labeled modal with a dismiss action and restrict focus and input to its content.
 - `anchored(edges: Edges, child: Widget) -> Widget`
+  Position a stack child from the supplied edges. Use -1 for an unset edge.
 - `ratio(columns: Int, rows: Int, child: Widget) -> Widget`
+  Give the child an aspect ratio expressed as columns to rows.
 - `bounded(bounds: BoxConstraints, child: Widget) -> Widget`
+  Apply explicit minimum and maximum dimensions within the parent constraints.
 - `inset_area(edges: Edges, child: Widget) -> Widget`
+  Subtract host-supplied insets from the usable child area.
 - `fit_box(mode: FitMode, horizontal: Alignment, vertical: Alignment, child: Widget) -> Widget`
+  Scale and align a child with Contain, Down or Cover sizing.
 - `by_width(breakpoint: Int, narrow: Widget, wide: Widget) -> Widget`
+  Choose the wide branch when the maximum width reaches the breakpoint.
 - `matrix(widths: List<Int>, gap: Int, cells: List<Widget>) -> Widget`
+  Place widgets in weighted columns with content-sized rows.
 - `fade(percent: Int, child: Widget) -> Widget`
+  Clamp opacity to 0–100 percent and apply it across the subtree.
 - `shared_mark(tag: view String, child: Widget) -> Widget`
+  Name shared geometry for an explicit transition.
 - `decoration(child: Widget) -> Widget`
+  Paint an overlay that stays out of input hit testing.
 - `padding(inset: Int, child: Widget) -> Widget`
+  Apply the same inset on all four sides.
 - `align(horizontal: Alignment, vertical: Alignment, child: Widget) -> Widget`
+  Position a child independently on the horizontal and vertical axes.
 - `sized_box(width: Int, height: Int, child: Widget) -> Widget`
+  Request explicit dimensions within the incoming constraints.
 - `expanded(weight: Int, child: Widget) -> Widget`
+  Assign a relative share of the free space in a parent row or column.
 - `container(fill: Ink, child: Widget) -> Widget`
+  Paint a palette fill behind the child.
 - `progress(theme: Theme, width: Int, percent: Int) -> Widget`
+  Paint a determinate percentage with the supplied width.
 - `app_bar(theme: Theme, title: view String) -> Widget`
+  Render a titled bar with the theme’s primary ink roles.
 - `scaffold(theme: Theme, bar: Widget, body: Widget) -> Widget`
+  Lay out a bar above a body on a themed surface.
 - `route_view(nav: view Navigator, screen: Widget) -> Widget`
+  Wrap the current screen in the navigator’s transition region.
 
 ## `controls`
 
 - `picker_menu(theme: ui.Theme, label: view String, action: view String, entries: view List<Item>, value: view String, open: Bool) -> ui.Widget`
+  Toggle with `{action}:open`. Entries emit the base action and selected value.
 - `check_mark(theme: ui.Theme, label: view String, action: view String, checked: Bool) -> ui.Widget`
+  Expose a controlled checkbox and emit the proposed boolean as text.
 - `pick_one(theme: ui.Theme, action: view String, entries: view List<Item>, current: view String) -> ui.Widget`
+  Expose a controlled radio group. The action’s value identifies the selected item.
 - `suggestions(theme: ui.Theme, label: view String, action: view String, query: view String, entries: view List<Item>, maximum: Int, expanded: Bool) -> ui.Widget`
+  Filter local entries by a case-insensitive substring and emit `{action}:pick` on selection.
 - `month_panel(theme: ui.Theme, year: Int, month: Int, selected: view String, action: view String) -> ui.Widget`
+  Show the requested Gregorian month and emit a date selection.
 
 ## `components`
 
 - `tree_view(theme: ui.Theme, name: view String, items: view List<Branch>, state: view Outline, action: view String) -> ui.Widget`
+  Use outline state to display visible branches and selection.
 - `tab_deck(theme: ui.Theme, tabs: view List<ui.Tab>, selected: view String, page: ui.Widget) -> ui.Widget`
+  Place a controlled tab bar above the supplied page.
 - `steps(theme: ui.Theme, labels: view List<String>, current: Int, body: ui.Widget, action: view String, valid: Bool) -> ui.Widget`
+  Render step status with Back, Next and Finish actions. The valid flag enables advancing.
 - `bottom_panel(theme: ui.Theme, background: ui.Widget, heading: view String, content: ui.Widget, close: view String, open: Bool) -> ui.Widget`
+  Align a modal panel to the bottom with a close action.
 - `hint(theme: ui.Theme, content: ui.Widget, label: view String, show: Bool) -> ui.Widget`
+  Show an optional noninteractive inline tooltip below its content.
 - `context_panel(theme: ui.Theme, background: ui.Widget, options: view List<MenuItem>, x: Int, y: Int, close: view String, open: Bool) -> ui.Widget`
+  Position a modal menu at the supplied cell coordinates.
 
 ## `skin`
 
 - `banner(tokens: view Tokens, title: view String, lead_label: view String, lead_action: view String, end_label: view String, end_action: view String) -> ui.Widget`
+  Show a themed title with optional leading and trailing actions.
 - `side_sheet(tokens: view Tokens, background: ui.Widget, width: Int, content: ui.Widget, open: Bool) -> ui.Widget`
+  Overlay a controlled, fixed-width side panel.
 - `tile(tokens: view Tokens, title: view String, content: ui.Widget) -> ui.Widget`
+  Wrap titled content in a themed card.
 - `notice(tokens: view Tokens, background: ui.Widget, state: view Message, label: view String, action: view String) -> ui.Widget`
+  Layer a tick-controlled message and an optional action over the background.
 - `quick_action(tokens: view Tokens, background: ui.Widget, label: view String, action: view String) -> ui.Widget`
+  Anchor a floating action button above the scene.
 
 ## `interactions`
 
@@ -88,3 +153,19 @@ for the tree, input, form, renderer and state APIs.
 - `reorder_row(theme, key, content, handle_label, handle, destination)` makes a keyed row with separate source and drop controls.
 - `dismissible(theme, content, label, action)` adds an explicit remove control alongside host-directed swipe dismissal.
 - `carousel(theme, state, action, build)` builds only the selected page and shows available page buttons.
+
+## `textwork`
+
+- `styled_line(runs)` combines styled text runs in one line.
+- `editor_view(state, theme, label, action, rows, columns, focused)` shows a clipped multiline editor with host-controlled editing and focus.
+
+## Widget-producing methods
+
+| Method | Use |
+| --- | --- |
+| `components.Ledger.build(theme, columns, action)` | Render the visible sorted and paginated table with selection controls. |
+| `forms.Form.build(theme)`, `Form.scene(theme, focused)` | Render controlled fields and validation errors, optionally marking the focused editor. |
+| `bindings.Scope.provide`, `bindings.Value.provide` | Build a child with a lexical provider scope. |
+| `locale.Catalog.render` | Build using a locale catalog and mirror layout when required. |
+| `motion.Morph.wrap`, `motion.Fade.wrap` | Apply the currently sampled shape or opacity to a child. |
+| `motion.Flight.layer(screen, artwork)` | Paint shared transition artwork above the active screen. |

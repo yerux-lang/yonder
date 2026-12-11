@@ -1,0 +1,48 @@
+import book as ledger
+import dashboard
+import yonder as ui
+import yonder.painting
+
+fn edit(state: mut dashboard.Dashboard, nav: mut ui.Navigator, tree: mut ui.Tree, name: view String, value: view String) {
+  assert(ui.press(state, nav, tree, name))
+  assert(ui.edit(state, nav, tree, value, false))
+}
+
+test "decimal amounts use integer cents and invalid finance files fail closed" {
+  assert(ledger.amount(" 12.03 ").unwrap() == 1203)
+  assert(ledger.amount("0.4").unwrap() == 40)
+  assert(ledger.amount("0.00").is_none())
+  assert(ledger.amount("2.").is_none())
+  assert(ledger.amount("1.001").is_none())
+  assert(ledger.amount("10000000.01").is_none())
+  assert(ledger.amount("١٢").is_none())
+  assert(ledger.decode("{{\"version\":2}}").is_err())
+  assert(ledger.decode("{{\"version\":1,\"budget\":0,\"dark\":true,\"payments\":[]}}").is_err())
+}
+
+test "validated form saves transactions and theme with exact totals after reload" {
+  var state = dashboard.dashboard(ledger.sample())
+  var nav = ui.navigator("finance")
+  var tree = dashboard.scene(state, nav)
+  let overview = painting.svg(painting.display(tree.render))
+  assert(overview.contains("Spending by category") && overview.contains("rgb(8,120,85)") && overview.contains("Cash flow"))
+  assert(ui.press(state, nav, tree, "finance:next"))
+  assert(ui.press(state, nav, tree, "finance:next"))
+  assert(ui.press(state, nav, tree, "save"))
+  assert(state.data.rows.len() == 5)
+  edit(state, nav, tree, "day", "2026-02-29")
+  edit(state, nav, tree, "value", "18.75")
+  edit(state, nav, tree, "note", "Lunch & café")
+  assert(ui.press(state, nav, tree, "save"))
+  assert(state.data.rows.len() == 5)
+  edit(state, nav, tree, "day", "2026-02-28")
+  assert(ui.press(state, nav, tree, "save"))
+  assert(state.data.rows.len() == 6)
+  assert(ui.press(state, nav, tree, "theme"))
+  let reloaded = ledger.decode(ledger.encode(state.data)).unwrap()
+  let totals = ledger.totals(reloaded)
+  assert(reloaded.dark && reloaded.rows.at(5).note.eq("Lunch & café"))
+  assert(totals.balance == 195168 && totals.expenses[1] == 9232)
+  assert(ui.press(state, nav, tree, "finance:previous"))
+  assert(painting.svg(painting.display(tree.render)).contains("Lunch &amp; café"))
+}

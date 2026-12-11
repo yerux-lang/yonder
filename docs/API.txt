@@ -1,0 +1,447 @@
+a11y: fn contrast(first: view String, second: view String) -> Option<Float>
+a11y: fn unnamed_controls(scene: view ui.Tree) -> List<Int>
+adaptive: enum Style { Material, Cupertino }
+adaptive: fn action_sheet(style: Style, theme: ui.Theme, background: ui.Widget, title: view String, actions: view List<components.MenuItem>, cancel: view String, opened: Bool) -> ui.Widget
+adaptive: fn chip(theme: ui.Theme, label: view String, action: view String, selected: Bool) -> ui.Widget
+adaptive: fn expansion_panel(theme: ui.Theme, label: view String, action: view String, open: Bool, content: ui.Widget) -> ui.Widget
+adaptive: fn loader(theme: ui.Theme, label: view String, width: Int, percent: Int, tick: Int) -> ui.Widget
+adaptive: fn navigation_bar(style: Style, theme: ui.Theme, title: view String, back: view String, trailing: view String, trailing_action: view String) -> ui.Widget
+adaptive: fn picker(style: Style, theme: ui.Theme, label: view String, action: view String, items: view List<controls.Item>, value: view String, opened: Bool) -> ui.Widget
+adaptive: fn search_bar(theme: ui.Theme, label: view String, action: view String, query: view String) -> ui.Widget
+adaptive: fn skeleton(theme: ui.Theme, label: view String, width: Int, lines: Int) -> ui.Widget
+adaptive: fn switch_control(style: Style, theme: ui.Theme, label: view String, action: view String, on: Bool) -> ui.Widget
+adaptive: fn tooltip(theme: ui.Theme, child: ui.Widget, label: view String, state: view Tooltip, now: Int) -> ui.Widget
+adaptive: fn tooltip_state(delay: Int) -> Tooltip
+adaptive: impl Tooltip.fn hover(mut self, inside: Bool, now: Int)
+adaptive: impl Tooltip.fn show(view self, now: Int) -> Bool
+adaptive: struct Tooltip { since: Int, hovering: Bool, focused: Bool, delay: Int }
+bindings: fn environment<T>() -> Scope<T>
+bindings: fn signal() -> Signal
+bindings: fn value<T>(initial: T) -> Value<T>
+bindings: impl < T: Clone > Scope<T>.fn extend(view self, name: view String, value: T) -> Scope<T>
+bindings: impl < T: Clone > Scope<T>.fn provide(view self, name: view String, value: T, build: view fn(view Scope<T>) -> ui.Widget) -> ui.Widget
+bindings: impl < T: Clone > Scope<T>.fn read(view self, name: view String) -> Option<T>
+bindings: impl < T: Equal + Clone > Value<T>.fn get(view self) -> T
+bindings: impl < T: Equal + Clone > Value<T>.fn listen(mut self, callback: fn(Int)) -> Int
+bindings: impl < T: Equal + Clone > Value<T>.fn provide(view self, parent: view Scope<T>, name: view String, build: view fn(view Scope<T>) -> ui.Widget) -> ui.Widget
+bindings: impl < T: Equal + Clone > Value<T>.fn remove(mut self, key: Int) -> Bool
+bindings: impl < T: Equal + Clone > Value<T>.fn revision(view self) -> Int
+bindings: impl < T: Equal + Clone > Value<T>.fn set(mut self, next: T) -> Bool
+bindings: impl Signal.fn listen(mut self, callback: fn(Int)) -> Int
+bindings: impl Signal.fn notify(mut self)
+bindings: impl Signal.fn remove(mut self, key: Int) -> Bool
+bindings: impl Signal.fn revision(view self) -> Int
+bindings: struct Scope<T> { entries: List<Entry<T>> }
+bindings: struct Signal { revision: Int, last_key: Int, listeners: List<Listener> }
+bindings: struct Value<T> { data: T, changed: Signal }
+components: fn bottom_panel(theme: ui.Theme, background: ui.Widget, heading: view String, content: ui.Widget, close: view String, open: Bool) -> ui.Widget
+components: fn branch(key: view String, label: view String, depth: Int, expandable: Bool) -> Branch
+components: fn context_panel(theme: ui.Theme, background: ui.Widget, options: view List<MenuItem>, x: Int, y: Int, close: view String, open: Bool) -> ui.Widget
+components: fn hint(theme: ui.Theme, content: ui.Widget, label: view String, show: Bool) -> ui.Widget
+components: fn horizontal_stepper(theme: ui.Theme, labels: view List<String>, current: Int, body: ui.Widget, action: view String, valid: Bool) -> ui.Widget
+components: fn ledger(rows: List<Record>, per_page: Int) -> Ledger
+components: fn outline() -> Outline
+components: fn record(key: view String, cells: List<String>) -> Record
+components: fn steps(theme: ui.Theme, labels: view List<String>, current: Int, body: ui.Widget, action: view String, valid: Bool) -> ui.Widget
+components: fn tab_deck(theme: ui.Theme, tabs: view List<ui.Tab>, selected: view String, page: ui.Widget) -> ui.Widget
+components: fn tree_view(theme: ui.Theme, name: view String, items: view List<Branch>, state: view Outline, action: view String) -> ui.Widget
+components: impl Ledger.fn build(view self, theme: ui.Theme, columns: view List<String>, action: view String) -> ui.Widget
+components: impl Ledger.fn edit(mut self, event: view ui.Event, action: view String) -> Bool
+components: impl Ledger.fn editable(view self, theme: ui.Theme, columns: view List<String>, action: view String) -> ui.Widget
+components: impl Ledger.fn handle(mut self, event: view ui.Event, action: view String) -> Bool
+components: impl Ledger.fn pages(view self) -> Int
+components: impl Ledger.fn sort_by(mut self, column: Int, descending: Bool)
+components: impl Ledger.fn table(view self, theme: ui.Theme, columns: view List<String>, action: view String, editable: Bool) -> ui.Widget
+components: impl Outline.fn handle(mut self, event: view ui.Event, action: view String) -> Bool
+components: struct Branch { key: String, label: String, depth: Int, expandable: Bool }
+components: struct Ledger { rows: List<Record>, order: List<Int>, selected: Map<String, Bool>, column: Int, descending: Bool, page: Int, page_size: Int, }
+components: struct MenuItem { label: String, action: String }
+components: struct Outline { expanded: Map<String, Bool>, selected: String }
+components: struct Record { key: String, cells: List<String> }
+controls: fn autocomplete() -> Autocomplete
+controls: fn check_mark(theme: ui.Theme, label: view String, action: view String, checked: Bool) -> ui.Widget
+controls: fn date(year: Int, month: Int, day: Int) -> Option<Date>
+controls: fn date_key(value: Date) -> String
+controls: fn date_range() -> DateRange
+controls: fn date_range_picker(theme: ui.Theme, year: Int, month: Int, range: view DateRange, action: view String) -> ui.Widget
+controls: fn full_month(theme: ui.Theme, year: Int, month: Int, selected: view String, action: view String) -> ui.Widget
+controls: fn item(label: view String, value: view String) -> Item
+controls: fn month_days(year: Int, month: Int) -> Int
+controls: fn month_panel(theme: ui.Theme, year: Int, month: Int, selected: view String, action: view String) -> ui.Widget
+controls: fn parse_date(value: view String) -> Option<Date>
+controls: fn pick_one(theme: ui.Theme, action: view String, entries: view List<Item>, current: view String) -> ui.Widget
+controls: fn picker_menu(theme: ui.Theme, label: view String, action: view String, entries: view List<Item>, value: view String, open: Bool) -> ui.Widget
+controls: fn range(steps: Int, low: Int, high: Int) -> Range
+controls: fn suggestions(theme: ui.Theme, label: view String, action: view String, query: view String, entries: view List<Item>, maximum: Int, expanded: Bool) -> ui.Widget
+controls: impl Autocomplete.fn build(view self, theme: ui.Theme, label: view String, action: view String, entries: view List<Item>, maximum: Int) -> ui.Widget
+controls: impl Autocomplete.fn change(mut self, query: view String)
+controls: impl Autocomplete.fn choose(mut self, entries: view List<Item>, maximum: Int, value: view String) -> Bool
+controls: impl Autocomplete.fn close(mut self)
+controls: impl Autocomplete.fn handle(mut self, event: view ui.Event, action: view String, entries: view List<Item>, maximum: Int) -> Bool
+controls: impl Autocomplete.fn navigate(mut self, entries: view List<Item>, maximum: Int, delta: Int)
+controls: impl DateRange.fn choose(mut self, value: view String) -> Bool
+controls: impl DateRange.fn reset(mut self)
+controls: impl Range.fn build(view self, theme: ui.Theme, label: view String, action: view String, width: Int) -> ui.Widget
+controls: impl Range.fn handle(mut self, event: view ui.Event, action: view String) -> Bool
+controls: struct Autocomplete { query: String, opened: Bool, active: Int, selection: String }
+controls: struct Date { year: Int, month: Int, day: Int }
+controls: struct DateRange { start: String, end: String }
+controls: struct Item { label: String, value: String, enabled: Bool }
+controls: struct Range { steps: Int, low: Int, high: Int }
+devtools: fn frames() -> Frames
+devtools: fn inspect(tree: view ui.Tree, query: view String) -> String
+devtools: impl Frames.fn fps(view self) -> Int
+devtools: impl Frames.fn overlay(view self, content: ui.Widget) -> ui.Widget
+devtools: impl Frames.fn record(mut self, presented_at: Int, work_ns: Int)
+devtools: struct Frames { times: List<Int>, previous: Int, frame_ns: Int, }
+forms: enum Rule { Optional, Required, IntegerRange(Int, Int) }
+forms: fn checked(field: Input, validator: fn(view String) -> String) -> Input
+forms: fn field_error(name: view String, message: view String) -> FieldError
+forms: fn form(fields: List<Input>) -> Form
+forms: fn input(name: view String, label: view String, initial: view String, rule: Rule) -> Input
+forms: fn multiline(field: Input, rows: Int, columns: Int) -> Input
+forms: fn validated_group(form: Form, validate: fn(view Form) -> List<FieldError>) -> Form
+forms: impl Form.fn build(view self, theme: ui.Theme) -> ui.Widget
+forms: impl Form.fn dirty(view self) -> Bool
+forms: impl Form.fn edit_with(mut self, name: view String, operation: view fn(mut textwork.Editor)) -> Bool
+forms: impl Form.fn errors(view self) -> List<FieldError>
+forms: impl Form.fn focus_first_error(view self, tree: mut ui.Tree) -> Bool
+forms: impl Form.fn handle(mut self, event: view ui.Event) -> Bool
+forms: impl Form.fn index(view self, name: view String) -> Int
+forms: impl Form.fn refresh_field(mut self, index: Int)
+forms: impl Form.fn reset(mut self)
+forms: impl Form.fn scene(view self, theme: ui.Theme, focused: view String) -> ui.Widget
+forms: impl Form.fn set(mut self, name: view String, value: view String) -> Bool
+forms: impl Form.fn validate(mut self) -> Bool
+forms: impl Form.fn value(view self, name: view String) -> Option<String>
+forms: struct FieldError { name: String, message: String }
+forms: struct Form { fields: List<Input>, group_rule: Option<fn(view Form) -> List<FieldError>>, submitted: Bool, }
+forms: struct Input { name: String, label: String, value: String, rule: Rule, error: String, initial: String, validator: Option<fn(view String) -> String>, editor: Option<textwork.Editor>, rows: Int, columns: Int, }
+gestures: derive Clone for Binding
+gestures: fn binding(action: view String, hold: Bool, double: Bool, drag_group: view String, drop_group: view String) -> Binding
+gestures: fn pointer(hold_ms: Int, double_ms: Int) -> Pointer
+gestures: impl Pointer.fn advance(mut self, screen: view ui.Tree, now: Int) -> List<ui.Event>
+gestures: impl Pointer.fn bind(mut self, rule: Binding)
+gestures: impl Pointer.fn bind_prefix(mut self, rule: Binding)
+gestures: impl Pointer.fn cancel(mut self, screen: mut ui.Tree)
+gestures: impl Pointer.fn down(mut self, screen: mut ui.Tree, x: Int, y: Int, now: Int) -> List<ui.Event>
+gestures: impl Pointer.fn finish_click(mut self, screen: view ui.Tree, contact: view Contact, x: Int, y: Int, now: Int, events: mut List<ui.Event>)
+gestures: impl Pointer.fn flush_click(mut self, screen: view ui.Tree, events: mut List<ui.Event>)
+gestures: impl Pointer.fn move_to(mut self, screen: mut ui.Tree, x: Int, y: Int) -> Option<ui.Event>
+gestures: impl Pointer.fn rule(view self, action: view String) -> Option<Binding>
+gestures: impl Pointer.fn up(mut self, screen: mut ui.Tree, x: Int, y: Int, now: Int) -> List<ui.Event>
+gestures: struct Binding { action: String, hold: Bool, double: Bool, drag_group: String, drop_group: String, }
+gestures: struct Pointer { bindings: List<Binding>, prefixes: List<Binding>, contact: Option<Contact>, pending: Option<Click>, hold_ms: Int, double_ms: Int, }
+interactions: enum Direction { Left, Right }
+interactions: fn bind_reorder(pointer: mut gestures.Pointer, handles: view String, destinations: view String, group: view String)
+interactions: fn carousel(theme: ui.Theme, state: Pages, action: view String, build: view fn(Int) -> ui.Widget) -> ui.Widget
+interactions: fn dismiss<T>(rows: mut List<T>, index: Int) -> Option<T>
+interactions: fn dismissible(theme: ui.Theme, content: ui.Widget, label: view String, action: view String) -> ui.Widget
+interactions: fn drag_handle(theme: ui.Theme, label: view String, action: view String) -> ui.Widget
+interactions: fn pages(count: Int) -> Pages
+interactions: fn reorder<T>(rows: mut List<T>, from: Int, to: Int) -> Bool
+interactions: fn reorder_row(theme: ui.Theme, key: view String, content: ui.Widget, handle_label: view String, handle: view String, destination: view String) -> ui.Widget
+interactions: fn swipe(minimum: Int) -> Swipe
+interactions: fn swipe_dismiss<T>(rows: mut List<T>, index: Int, gesture: mut Swipe, x: Int, y: Int, direction: Direction) -> Option<T>
+interactions: impl Pages.fn event(mut self, event: view ui.Event, action: view String) -> Bool
+interactions: impl Pages.fn resize(mut self, count: Int)
+interactions: impl Pages.fn select(mut self, index: Int) -> Bool
+interactions: impl Pages.fn swipe(mut self, direction: Direction) -> Bool
+interactions: impl Swipe.fn cancel(mut self)
+interactions: impl Swipe.fn down(mut self, x: Int, y: Int)
+interactions: impl Swipe.fn up(mut self, x: Int, y: Int) -> Option<Direction>
+interactions: struct Pages { index: Int, count: Int }
+interactions: struct Swipe { start: Option<Start>, minimum: Int }
+locale: enum Language { English, Spanish, Arabic }
+locale: fn catalog(tag: view String) -> Catalog
+locale: impl Catalog.fn date(view self, date: controls.Date) -> String
+locale: impl Catalog.fn message(view self, key: view String, fallback: view String) -> String
+locale: impl Catalog.fn number(view self, amount: Int, decimals: Int) -> String
+locale: impl Catalog.fn put(mut self, key: view String, translation: view String)
+locale: impl Catalog.fn render(view self, build: view fn(view Catalog) -> ui.Widget) -> ui.Widget
+locale: impl Catalog.fn rtl(view self) -> Bool
+locale: struct Catalog { language: Language, phrases: Map<String, String> }
+motion: enum Curve { Linear, EaseIn, EaseOut, EaseInOut, SmoothStep, StepEnd }
+motion: enum Playback { Resting, Forward, Reverse, Paused, AtStart, AtEnd }
+motion: fn fading(percent: Int) -> Fade
+motion: fn flight(source: view ui.Tree, destination: view ui.Tree, tag: view String, ticks: Int, curve: Curve) -> Option<Flight>
+motion: fn morph(initial: Appearance) -> Morph
+motion: fn scheduler() -> Scheduler
+motion: fn timeline(ticks: Int) -> Timeline
+motion: impl Fade.fn current(view self) -> Int
+motion: impl Fade.fn target(mut self, percent: Int, ticks: Int, curve: Curve)
+motion: impl Fade.fn tick(mut self) -> Bool
+motion: impl Fade.fn wrap(view self, child: ui.Widget) -> ui.Widget
+motion: impl Flight.fn flying(view self) -> Bool
+motion: impl Flight.fn layer(view self, screen: ui.Widget, artwork: ui.Widget) -> ui.Widget
+motion: impl Flight.fn position(view self) -> ui.Rect
+motion: impl Flight.fn tick(mut self) -> Bool
+motion: impl Morph.fn current(view self) -> Appearance
+motion: impl Morph.fn target(mut self, next: Appearance, ticks: Int, curve: Curve)
+motion: impl Morph.fn tick(mut self) -> Bool
+motion: impl Morph.fn wrap(view self, child: ui.Widget) -> ui.Widget
+motion: impl Scheduler.fn find(view self, name: view String) -> Int
+motion: impl Scheduler.fn repeat(mut self, name: view String)
+motion: impl Scheduler.fn running(view self) -> Bool
+motion: impl Scheduler.fn start(mut self, name: view String, from: Int, to: Int, ticks: Int, curve: Curve)
+motion: impl Scheduler.fn start_cues(mut self, name: view String, initial: Int, cues: List<Cue>)
+motion: impl Scheduler.fn stop(mut self, name: view String)
+motion: impl Scheduler.fn tick(mut self) -> Bool
+motion: impl Scheduler.fn value(view self, name: view String, otherwise: Int) -> Int
+motion: impl Timeline.fn advance(mut self, ticks: Int) -> Bool
+motion: impl Timeline.fn pause(mut self)
+motion: impl Timeline.fn play(mut self, reverse: Bool, repeat: Bool)
+motion: impl Timeline.fn resume(mut self)
+motion: impl Timeline.fn running(view self) -> Bool
+motion: impl Timeline.fn sample(view self, first: Int, last: Int, curve: Curve) -> Int
+motion: impl Timeline.fn seek(mut self, tick: Int)
+motion: struct Appearance { width: Int, height: Int, opacity: Int, ink: ui.Ink }
+motion: struct Cue { destination: Int, ticks: Int, curve: Curve }
+motion: struct Fade { start: Int, end: Int, clock: Timeline, curve: Curve, }
+motion: struct Flight { source: ui.Rect, destination: ui.Rect, clock: Timeline, curve: Curve }
+motion: struct Morph { start: Appearance, end: Appearance, clock: Timeline, curve: Curve, }
+motion: struct Scheduler { animations: List<Animation> }
+motion: struct Timeline { duration: Int, cursor: Int, direction: Int, status: Playback, loop: Bool, }
+painting: enum ColorScheme { Light, Dark }
+painting: enum Drawing { Fill, Glyphs, Vector, OpenOpacity, CloseOpacity, Raster, RasterLabel }
+painting: fn ascii(frame: view DisplayList) -> String
+painting: fn dark() -> Palette
+painting: fn display(root: view ui.RenderObject) -> DisplayList
+painting: fn display_region(root: view ui.RenderObject, dirty: ui.Rect) -> Option<Patch>
+painting: fn light() -> Palette
+painting: fn svg(frame: view DisplayList) -> String
+painting: fn svg_focused(scene: view ui.Tree, palette: view Palette) -> String
+painting: fn svg_region(patch: view Patch, palette: view Palette) -> String
+painting: fn svg_scheme(frame: view DisplayList, scheme: ColorScheme) -> String
+painting: fn svg_with(frame: view DisplayList, palette: view Palette) -> String
+painting: struct Command { drawing: Drawing, bounds: ui.Rect, ink: ui.Ink, caption: String, face: ui.Face, family: ui.FontFamily, image: Option<raster.Placement>, picture: Option<vector.Picture>, local_x: Int, local_y: Int, scale_x: Int, scale_y: Int, opacity: Int, rtl: Bool, }
+painting: struct DisplayList { width: Int, height: Int, commands: List<Command> }
+painting: struct Palette { surface: String, primary: String, on_primary: String, on_surface: String, outline: String, error: String }
+painting: struct Patch { bounds: ui.Rect, frame: DisplayList }
+raster: enum Fit { Contain, Cover, Fill, Down }
+raster: enum Format { Png, Jpeg, Svg }
+raster: fn cache(capacity: Int) -> Cache
+raster: fn jpeg(path: view String) -> Result<Media, String>
+raster: fn load(path: view String) -> Result<Media, String>
+raster: fn mime(format: Format) -> String
+raster: fn png(path: view String) -> Result<Image, String>
+raster: fn svg(path: view String) -> Result<Media, String>
+raster: impl Cache.fn get(mut self, path: view String) -> Result<Media, String>
+raster: impl Cache.fn invalidate(mut self, path: view String) -> Bool
+raster: impl Clone for Media
+raster: struct Cache { entries: List<Entry>, capacity: Int }
+raster: struct Image { width: Int, height: Int, encoded: String }
+raster: struct Media { width: Int, height: Int, format: Format, encoded: String }
+raster: struct Placement { width: Int, height: Int, format: Format, fit: Fit }
+skin: fn banner(tokens: view Tokens, title: view String, lead_label: view String, lead_action: view String, end_label: view String, end_action: view String) -> ui.Widget
+skin: fn message() -> Message
+skin: fn notice(tokens: view Tokens, background: ui.Widget, state: view Message, label: view String, action: view String) -> ui.Widget
+skin: fn quick_action(tokens: view Tokens, background: ui.Widget, label: view String, action: view String) -> ui.Widget
+skin: fn side_sheet(tokens: view Tokens, background: ui.Widget, width: Int, content: ui.Widget, open: Bool) -> ui.Widget
+skin: fn standard(dark: Bool) -> Tokens
+skin: fn tile(tokens: view Tokens, title: view String, content: ui.Widget) -> ui.Widget
+skin: impl Message.fn dismiss(mut self)
+skin: impl Message.fn show(mut self, label: view String, ticks: Int)
+skin: impl Message.fn step(mut self) -> Bool
+skin: struct Message { label: String, left: Int }
+skin: struct Space { compact: Int, normal: Int, roomy: Int }
+skin: struct Tokens { roles: ui.Theme, colors: painting.Palette, type: TypeScale, space: Space }
+skin: struct TypeScale { caption: ui.Face, body: ui.Face, heading: ui.Face }
+test: enum MatchBy { Label, Action, Value, Role }
+test: fn action(value: view String) -> Finder
+test: fn golden_png(actual: view String, expected: view String) -> Result<Bool, String>
+test: fn golden_test(scene: view SceneTester, expected: view String) -> Result<Bool, String>
+test: fn label(value: view String) -> Finder
+test: fn role(value: ui.Role) -> Finder
+test: fn tester(width: Int, height: Int) -> SceneTester
+test: fn value(value: view String) -> Finder
+test: impl SceneTester.fn ascii(view self) -> String
+test: impl SceneTester.fn expect(view self, finder: view Finder, count: Int)
+test: impl SceneTester.fn find(view self, finder: view Finder) -> List<ui.SemanticNode>
+test: impl SceneTester.fn pump<S: ui.StatefulWidget>(mut self, state: mut S, nav: mut ui.Navigator, ticks: Int) -> Bool
+test: impl SceneTester.fn pump_widget(mut self, root: view ui.Widget)
+test: impl SceneTester.fn resize(mut self, root: view ui.Widget, width: Int, height: Int)
+test: impl SceneTester.fn svg(view self) -> String
+test: impl SceneTester.fn tap(mut self, finder: view Finder) -> Option<ui.Event>
+test: struct Finder { by: MatchBy, value: String, role: ui.Role }
+test: struct SceneTester { tree: ui.Tree }
+textwork: enum Direction { Left, Right, Up, Down, Start, End }
+textwork: fn editing(initial: view String) -> Editor
+textwork: fn editor(content: view String) -> Editor
+textwork: fn editor_view(state: view Editor, theme: ui.Theme, label: view String, action: view String, rows: Int, columns: Int, focused: Bool) -> ui.Widget
+textwork: fn run(content: view String, ink: ui.Ink, face: ui.Face) -> Run
+textwork: fn soft_lines(content: view String, columns: Int) -> List<String>
+textwork: fn styled_line(runs: view List<Run>) -> ui.Widget
+textwork: fn wrapped_text(content: view String, columns: Int, ink: ui.Ink, face: ui.Face, family: ui.FontFamily) -> ui.Widget
+textwork: impl Editor.fn backspace(mut self)
+textwork: impl Editor.fn cursor(view self) -> Cursor
+textwork: impl Editor.fn delete_forward(mut self)
+textwork: impl Editor.fn navigate(mut self, direction: Direction, extend: Bool)
+textwork: impl Editor.fn place(mut self, row: Int, column: Int, extend: Bool)
+textwork: impl Editor.fn replace(mut self, replacement: view String)
+textwork: impl Editor.fn reveal(mut self, rows: Int, columns: Int)
+textwork: impl Editor.fn scroll(mut self, rows: Int, columns: Int)
+textwork: impl Editor.fn select(mut self, anchor: Int, caret: Int)
+textwork: impl Editor.fn selected(view self) -> String
+textwork: impl Editor.fn set_text(mut self, content: view String)
+textwork: impl Editor.fn text(view self) -> String
+textwork: struct Cursor { row: Int, column: Int }
+textwork: struct Editor { content: String, caret: Int, anchor: Int, top: Int, left: Int, preferred_column: Int, }
+textwork: struct Run { content: String, ink: ui.Ink, face: ui.Face }
+touch: fn scroll_motion(units_per_step: Float) -> ScrollMotion
+touch: fn surface() -> Surface
+touch: impl ScrollMotion.fn pan(mut self, delta: Delta) -> Int
+touch: impl ScrollMotion.fn reset(mut self)
+touch: impl Surface.fn advance(mut self, ms: Int) -> Option<Delta>
+touch: impl Surface.fn cancel(mut self)
+touch: impl Surface.fn down(mut self, id: Int, x: Float, y: Float, ms: Int) -> Bool
+touch: impl Surface.fn find(view self, id: Int) -> Int
+touch: impl Surface.fn move_to(mut self, id: Int, x: Float, y: Float, ms: Int) -> Option<Delta>
+touch: impl Surface.fn up(mut self, id: Int, ms: Int) -> Bool
+touch: struct Delta { x: Float, y: Float, zoom: Float, center_x: Float, center_y: Float }
+touch: struct ScrollMotion { units_per_step: Float, carry: Float }
+touch: struct Surface { contacts: List<Contact>, last_ms: Int, vx: Float, vy: Float, }
+vector: derive Clone for Picture
+vector: derive Clone for Pigment
+vector: derive Clone for Point
+vector: derive Clone for Segment
+vector: derive Clone for Shape
+vector: derive Clone for Stop
+vector: derive Clone for Trace
+vector: enum Pigment { Absent, Solid(Int), Ramp(Point, Point, List<Stop>), Halo(Point, Int, List<Stop>) }
+vector: enum Segment { Begin(Point), Edge(Point), Bend(Point, Point, Point), Seal }
+vector: fn picture() -> Picture
+vector: fn trace() -> Trace
+vector: impl Picture.fn clip_to(mut self, mask: Trace)
+vector: impl Picture.fn draw(mut self, outline: Trace, fill: Pigment, stroke: Pigment, weight: Int)
+vector: impl Trace.fn begin(mut self, x: Int, y: Int)
+vector: impl Trace.fn bend(mut self, first: Point, second: Point, end: Point)
+vector: impl Trace.fn edge(mut self, x: Int, y: Int)
+vector: impl Trace.fn seal(mut self)
+vector: struct Picture { shapes: List<Shape>, mask: Option<Trace> }
+vector: struct Point { x: Int, y: Int }
+vector: struct Shape { trace: Trace, fill: Pigment, stroke: Pigment, weight: Int }
+vector: struct Stop { percent: Int, rgb: Int }
+vector: struct Trace { segments: List<Segment> }
+yonder: derive Show for Kind
+yonder: enum Alignment { Start, Center, End }
+yonder: enum EventKind { Tap, Change, Submit, Scroll, Hold, DoubleTap, Drop }
+yonder: enum FitMode { Contain, Down, Cover }
+yonder: enum FontFamily { Mono, Sans, Serif, Emoji }
+yonder: enum Ink { Clear, Surface, Primary, OnPrimary, OnSurface, Outline, Error }
+yonder: enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList, RangeTrack, EntryPane, Anchored, Ratio, Bounds, Insets, Fit, Adaptive, Matrix, Overlay, Directional, Raster }
+yonder: enum Role { None, Text, Button, TextField, TabList, Tab, Dialog, List, Table, ColumnHeader, Toggle, Check, Radio, OptionItem, Range, Group, Tree, TreeItem, Steps, Status, Image }
+yonder: fn absolute(rect: Rect, x: Int, y: Int) -> Rect
+yonder: fn activate<S: StatefulWidget>(state: mut S, nav: mut Navigator, ui: mut Tree) -> Bool
+yonder: fn align(horizontal: Alignment, vertical: Alignment, child: Widget) -> Widget
+yonder: fn anchored(edges: Edges, child: Widget) -> Widget
+yonder: fn app_bar(theme: Theme, title: view String) -> Widget
+yonder: fn body_face() -> Face
+yonder: fn bounded(bounds: BoxConstraints, child: Widget) -> Widget
+yonder: fn by_width(breakpoint: Int, narrow: Widget, wide: Widget) -> Widget
+yonder: fn choice(theme: Theme, caption: view String, label: view String, action: view String, value: view String, role: Role, selected: Bool) -> Widget
+yonder: fn colored_text(caption: view String, ink: Ink) -> Widget
+yonder: fn column(children: List<Widget>, gap: Int) -> Widget
+yonder: fn constraints(min_width: Int, max_width: Int, min_height: Int, max_height: Int) -> BoxConstraints
+yonder: fn container(fill: Ink, child: Widget) -> Widget
+yonder: fn contains(rect: Rect, x: Int, y: Int) -> Bool
+yonder: fn decoration(child: Widget) -> Widget
+yonder: fn dialog(theme: Theme, background: Widget, title: view String, body: Widget, dismiss: view String, opened: Bool) -> Widget
+yonder: fn dispatch<S: StatefulWidget>(state: mut S, nav: mut Navigator, ui: mut Tree, event: view Event)
+yonder: fn edit<S: StatefulWidget>(state: mut S, nav: mut Navigator, ui: mut Tree, value: view String, submit: Bool) -> Bool
+yonder: fn elevated_button(theme: Theme, caption: view String, action: view String) -> Widget
+yonder: fn entry_pane(label: view String, action: view String, child: Widget) -> Widget
+yonder: fn expanded(weight: Int, child: Widget) -> Widget
+yonder: fn fade(percent: Int, child: Widget) -> Widget
+yonder: fn fit_box(mode: FitMode, horizontal: Alignment, vertical: Alignment, child: Widget) -> Widget
+yonder: fn flex(horizontal: Bool, children: List<Widget>, gap: Int) -> Widget
+yonder: fn flow(items: List<Widget>, column_gap: Int, line_gap: Int) -> Widget
+yonder: fn font_text(caption: view String, ink: Ink, face: Face, family: FontFamily) -> Widget
+yonder: fn frame<S: StatefulWidget>(state: mut S, nav: view Navigator, ui: mut Tree) -> Bool
+yonder: fn grid(columns: Int, row_height: Int, gap: Int, children: List<Widget>) -> Widget
+yonder: fn image_board(image: view raster.Image, width: Int, height: Int, label: view String) -> Widget
+yonder: fn image_placeholder(width: Int, height: Int, label: view String) -> Widget
+yonder: fn inset_area(edges: Edges, child: Widget) -> Widget
+yonder: fn intersect(a: Rect, b: Rect) -> Rect
+yonder: fn keyed(key: view String, child: Widget) -> Widget
+yonder: fn labeled(label: view String, child: Widget) -> Widget
+yonder: fn list_view(children: List<Widget>, offset: Int) -> Widget
+yonder: fn material() -> Theme
+yonder: fn matrix(widths: List<Int>, gap: Int, cells: List<Widget>) -> Widget
+yonder: fn media_board(media: view raster.Media, width: Int, height: Int, label: view String, fit: raster.Fit) -> Widget
+yonder: fn modal_panel(background: Widget, panel: Widget, opened: Bool) -> Widget
+yonder: fn navigator(home: view String) -> Navigator
+yonder: fn padding(inset: Int, child: Widget) -> Widget
+yonder: fn painted_board(width: Int, height: Int, paint: view fn(Size) -> vector.Picture) -> Widget
+yonder: fn pinned_feed(header: Widget, count: Int, offset: Int, visible_rows: Int, row_height: Int, action: view String, build: view fn(Int) -> Widget) -> Widget
+yonder: fn press<S: StatefulWidget>(state: mut S, nav: mut Navigator, ui: mut Tree, action: view String) -> Bool
+yonder: fn progress(theme: Theme, width: Int, percent: Int) -> Widget
+yonder: fn range_track(theme: Theme, label: view String, action: view String, width: Int, steps: Int, value: Int) -> Widget
+yonder: fn ratio(columns: Int, rows: Int, child: Widget) -> Widget
+yonder: fn right_to_left(child: Widget) -> Widget
+yonder: fn role_name(role: Role) -> String
+yonder: fn route_view(nav: view Navigator, screen: Widget) -> Widget
+yonder: fn row(children: List<Widget>, gap: Int) -> Widget
+yonder: fn scaffold(theme: Theme, bar: Widget, body: Widget) -> Widget
+yonder: fn screen_frame<S: StatefulWidget>(state: mut S, nav: mut Navigator, screen: mut Tree) -> Bool
+yonder: fn scrolling_list(items: List<Widget>, offset: Int, action: view String) -> Widget
+yonder: fn semantic(role: Role, label: view String, child: Widget) -> Widget
+yonder: fn setting_toggle(theme: Theme, label: view String, action: view String, on: Bool) -> Widget
+yonder: fn shared_mark(tag: view String, child: Widget) -> Widget
+yonder: fn sized_box(width: Int, height: Int, child: Widget) -> Widget
+yonder: fn stack(children: List<Widget>) -> Widget
+yonder: fn styled_text(caption: view String, ink: Ink, face: Face) -> Widget
+yonder: fn table(headers: view List<String>, rows: view List<List<String>>) -> Widget
+yonder: fn tabs(theme: Theme, items: view List<Tab>, selected: view String) -> Widget
+yonder: fn tap<S: StatefulWidget>(state: mut S, nav: mut Navigator, ui: mut Tree, x: Int, y: Int) -> Bool
+yonder: fn text(caption: view String) -> Widget
+yonder: fn text_field(theme: Theme, key: view String, caption: view String, action: view String) -> Widget
+yonder: fn tree(root: view Widget, width: Int, height: Int) -> Tree
+yonder: fn virtual_list(count: Int, first: Int, visible_rows: Int, row_height: Int, build: view fn(Int) -> Widget) -> Widget
+yonder: fn wrap_lines(items: List<Widget>, column_gap: Int, line_gap: Int, alignment: Alignment) -> Widget
+yonder: impl Navigator.fn current(view self) -> String
+yonder: impl Navigator.fn depth(view self) -> Int
+yonder: impl Navigator.fn pop(mut self) -> Bool
+yonder: impl Navigator.fn push(mut self, route: view String) -> Bool
+yonder: impl Navigator.fn register(mut self, route: view String)
+yonder: impl Navigator.fn slide_routes(mut self, ticks: Int)
+yonder: impl Navigator.fn step_route(mut self) -> Bool
+yonder: impl Tree.fn accessibility(view self) -> List<SemanticNode>
+yonder: impl Tree.fn adjust_range(view self, steps: Int) -> Option<Event>
+yonder: impl Tree.fn edit(view self, value: view String, submit: Bool) -> Option<Event>
+yonder: impl Tree.fn focus_action(mut self, action: view String) -> Bool
+yonder: impl Tree.fn focus_id(mut self, id: Int) -> Bool
+yonder: impl Tree.fn focus_next(mut self, reverse: Bool) -> Bool
+yonder: impl Tree.fn focus_rect(view self) -> Option<Rect>
+yonder: impl Tree.fn keyboard_activate(view self) -> Option<Event>
+yonder: impl Tree.fn locate(view self, action: view String) -> Option < (Int, Int) >
+yonder: impl Tree.fn pointer_cancel(mut self)
+yonder: impl Tree.fn pointer_down(mut self, x: Int, y: Int)
+yonder: impl Tree.fn pointer_drag(mut self, x: Int, y: Int) -> Option<Event>
+yonder: impl Tree.fn pointer_slide(mut self, y: Int) -> Option<Event>
+yonder: impl Tree.fn pointer_up(mut self, x: Int, y: Int) -> Option<Event>
+yonder: impl Tree.fn rebuild(mut self, root: view Widget)
+yonder: impl Tree.fn resize(mut self, root: view Widget, width: Int, height: Int)
+yonder: impl Tree.fn semantics(view self) -> List<Accessible>
+yonder: impl Tree.fn set_tab_order(mut self, actions: List<String>)
+yonder: impl Tree.fn shared_bounds(view self, tag: view String) -> Option<Rect>
+yonder: impl Tree.fn target(view self, id: Int) -> Option<SemanticNode>
+yonder: impl Tree.fn target_at(view self, x: Int, y: Int) -> Option<SemanticNode>
+yonder: impl Tree.fn wheel(view self, x: Int, y: Int, rows: Int) -> Option<Event>
+yonder: struct Accessible { parent: Int, node: SemanticNode }
+yonder: struct BoxConstraints { min_width: Int, max_width: Int, min_height: Int, max_height: Int }
+yonder: struct Edges { left: Int, top: Int, right: Int, bottom: Int }
+yonder: struct Element { id: Int, key: String, kind: Kind, children: List<Element> }
+yonder: struct Event { kind: EventKind, action: String, value: String }
+yonder: struct Face { pixels: Int, bold: Bool, italic: Bool, underline: Bool }
+yonder: struct Navigator { routes: List<String>, stack: List<String>, slide_ticks: Int, slide_left: Int, slide_direction: Int, revision: Int, }
+yonder: struct Rect { x: Int, y: Int, width: Int, height: Int }
+yonder: struct RenderObject { id: Int, kind: Kind, bounds: Rect, fill: Ink, ink: Ink, caption: String, action: String, role: Role, label: String, selected: Bool, picture: Option<vector.Picture>, face: Face, family: FontFamily, image: Option<raster.Placement>, value: Option<String>, range_steps: Int, range_value: Int, scroll_offset: Int, scroll_limit: Int, opacity: Int, shared: String, scale_x: Int, scale_y: Int, rtl: Bool, children: List<RenderObject>, }
+yonder: struct SemanticNode { id: Int, role: Role, label: String, action: String, bounds: Rect, selected: Bool, focused: Bool, value: String, }
+yonder: struct Size { width: Int, height: Int }
+yonder: struct Tab { label: String, action: String }
+yonder: struct Theme { surface: Ink, primary: Ink, on_primary: Ink, on_surface: Ink, outline: Ink }
+yonder: struct Tree { elements: Element, render: RenderObject, viewport: BoxConstraints, serial: Int, pressed: Int, focus: Int, pointer_active: Bool, scroll_target: Int, range_target: Int, pointer_y: Int, tab_order: List<String>, }
+yonder: struct Widget { kind: Kind, key: String, caption: String, action: String, role: Role, label: String, selected: Bool, fill: Ink, ink: Ink, width: Int, height: Int, amount: Int, offset: Int, horizontal: Alignment, vertical: Alignment, picture: Option<vector.Picture>, face: Face, family: FontFamily, image: Option<raster.Placement>, value: Option<String>, edges: Edges, bounds: BoxConstraints, mode: FitMode, widths: List<Int>, opacity: Int, shared: String, children: List<Widget>, }
+yonder: trait StatefulWidget { fn build(view self, nav: view Navigator) -> Widget fn set_state(mut self, event: view Event, nav: mut Navigator) fn tick(mut self) -> Bool [default] }
+yonder: trait StatelessWidget { fn build(view self) -> Widget }

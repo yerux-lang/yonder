@@ -10,6 +10,7 @@ fi
 
 temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
+diff -u docs/API.txt <(bash tools/api.sh)
 yerux lock --locked
 yerux test --native tests
 python3 tools/dev_smoke.py

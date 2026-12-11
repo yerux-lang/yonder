@@ -2,7 +2,7 @@
 
 Starting with Yonder 1.0.0, [semantic versioning](https://semver.org/) applies to the Yerux declarations in
 [API.txt](API.txt), including public fields, enum variants, trait requirements and methods with generic
-bounds. The 1.0 release candidate freezes this surface for review. Fixes to correctness, accessibility or
+bounds. Fixes to correctness, accessibility or
 security may change output for cases the earlier version handled incorrectly.
 
 Patch releases preserve supported calls. Minor releases may add APIs, but cannot require existing clients

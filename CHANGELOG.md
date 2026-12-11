@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0-rc1
+## 1.0.0
 
 - Freeze the public Yerux API in CI. Document compatibility, the upgrade from 0.8 and current Flutter coverage.
 - Add a complete Equipment Loan Desk example with deterministic captures and replayed JSON persistence.

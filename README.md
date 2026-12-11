@@ -5,7 +5,7 @@
 Widgets and layout in [Yerux](https://github.com/yerux-lang/yerux) without a window:
 you build a tree of widgets from your state, feed it taps and text, and get a frame as text or SVG.
 
-Current package version is **1.0.0-rc1**. See the [API stability policy](docs/STABILITY.md) and the
+Current package version is **1.0.0**. See the [API stability policy](docs/STABILITY.md) and the
 [upgrade guide from 0.8](docs/MIGRATION.md).
 
 ## Install
@@ -18,7 +18,7 @@ Then depend on this repository from your `yerux.toml`:
 
 ```toml
 [dependencies]
-yonder = { git = "https://github.com/yerux-lang/yonder.git", tag = "v1.0.0-rc1" }
+yonder = { git = "https://github.com/yerux-lang/yonder.git", tag = "v1.0.0" }
 ```
 
 ## Guides

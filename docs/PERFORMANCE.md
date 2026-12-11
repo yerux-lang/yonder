@@ -34,7 +34,7 @@ The host supplies the rectangle. Layout and reconciliation still run for the
 whole visible tree. Repaint the whole viewport when scrolling, resizing or
 switching palette unless the host can compute correct damage for the change.
 
-## 1.0.0-rc1 measurements
+## 1.0.0 measurements
 
 On Linux x86-64 (AMD Ryzen 5 4600H), using Yerux 2.1.2 with the native backend, the table reports medians
 of three invocations of each executable. Timings exclude compilation and are informational in CI.

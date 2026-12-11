@@ -2,7 +2,7 @@
 
 Display PNG files and replay a slideshow. The SVG embeds the current image
 and preserves its aspect ratio. The terminal shows the image name and
-dimensions. Build and run from this directory with Yerux 2.0.0.
+dimensions. Build and run from this directory with Yerux 2.1.0.
 
 ```sh
 yerux build --native src/main.yx -o /tmp/lightbox

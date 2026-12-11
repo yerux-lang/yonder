@@ -1,6 +1,6 @@
 # Painting dirty regions
 
-Build and run the benchmark with Yerux 2.0.0 from the package root.
+Build and run the benchmark with Yerux 2.1.0 from the package root.
 
 ```sh
 yerux build --native bench/list.yx -o /tmp/yonder-list
@@ -14,8 +14,8 @@ Wall times vary. Output byte totals are checked in CI.
 
 | Work | Layout | Paint and SVG serialization | Output |
 | --- | ---: | ---: | ---: |
-| Full 80 × 49-cell viewport | 50 ms | 37 ms | 6,243,939 bytes |
-| Replacement tile of 80 × 3 cells | 50 ms | 7 ms | 875,448 bytes |
+| Full 80 × 49-cell viewport | 45 ms | 37 ms | 6,243,939 bytes |
+| Replacement tile of 80 × 3 cells | 43 ms | 6 ms | 875,448 bytes |
 
 After rebuilding the frame, pass a dirty rectangle to
 `painting.display_region(tree.render, rectangle)`. The rectangle is clipped

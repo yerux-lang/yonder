@@ -1,7 +1,7 @@
 # Inkpad
 
 Edit a UTF-8 Markdown document in the terminal and render a preview in ASCII
-or SVG. Run these commands from this directory with Yerux 2.0.0.
+or SVG. Run these commands from this directory with Yerux 2.1.0.
 
 ```sh
 yerux build --native src/main.yx -o /tmp/inkpad

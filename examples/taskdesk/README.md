@@ -4,7 +4,7 @@ Task Desk is a Linux GTK desktop task manager. Yonder builds and renders the
 screens, handles input and route animations, and maintains the task list. The GTK
 window displays the SVG frame and provides a native entry for typing task titles.
 
-Build and launch from this directory with Yerux 2.0.0 and Python 3. Use a Python
+Build and launch from this directory with Yerux 2.1.0 and Python 3. Use a Python
 installation with GTK 3 introspection and the GdkPixbuf SVG loader. On Debian
 and Ubuntu these are provided by `python3-gi`, `gir1.2-gtk-3.0`, and
 `librsvg2-common`.

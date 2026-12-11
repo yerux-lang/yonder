@@ -2,7 +2,7 @@
 
 Browse a directory, inspect file type and size, and create subfolders. The
 scene uses a sortable table with selection and pagination. Run from this
-directory with Yerux 2.0.0.
+directory with Yerux 2.1.0.
 
 ```sh
 yerux build --native src/main.yx -o /tmp/filecab

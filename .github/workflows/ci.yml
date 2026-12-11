@@ -6,12 +6,12 @@ jobs:
   test:
     runs-on: ubuntu-latest
     env:
-      YERUX_VERSION: '2.0.0'
+      YERUX_VERSION: '2.1.0'
     steps:
       - uses: actions/checkout@v4
       - name: Install Yerux
         run: |
-          curl -fsSL https://raw.githubusercontent.com/yerux-lang/yerux/v2.0.0/install.sh | sh
+          curl -fsSL https://raw.githubusercontent.com/yerux-lang/yerux/v2.1.0/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Install GTK and headless rendering dependencies
         run: |

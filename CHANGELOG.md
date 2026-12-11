@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.7.0
+
+- Verify the package and examples with Yerux 2.1.0.
+
 - Add the Ycanvas drawing editor with GTK pointer input, undo/redo and SVG export.
 
 - Add the Ytunes local music player with a virtual library, queue, playback controls and a headless audio test.

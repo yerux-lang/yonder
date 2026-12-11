@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a save-and-restart development watcher, searchable scene inspection and an FPS overlay.
+
 ## 0.7.0
 
 - Verify the package and examples with Yerux 2.1.0.

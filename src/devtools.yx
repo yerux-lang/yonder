@@ -1,0 +1,60 @@
+// Read-only rendering diagnostics and host-collected frame timing.
+import yonder as ui
+import std.json
+import std.math
+
+fn inspect_node(node: view ui.RenderObject, query: view String, level: Int, output: mut String) {
+  let caption = json.quote(node.caption)
+  let action = json.quote(node.action)
+  let label = json.quote(node.label)
+  let row = "#{node.id} {node.kind.show()} ({node.bounds.x},{node.bounds.y} {node.bounds.width}x{node.bounds.height}) action={action} label={label} text={caption}"
+  if query.is_empty() || row.to_lower().contains(query) {
+    for i in 0..level { output.push_str("  ") }
+    output.push_str("{row}\n")
+  }
+  for i in 0..node.children.len() { inspect_node(node.children.at(i), query, level + 1, output) }
+}
+
+/// Dump the laid-out widget tree or filter it by action, kind, label or caption.
+pub fn inspect(tree: view ui.Tree, query: view String) -> String {
+  var output = String.new()
+  inspect_node(tree.render, query.to_lower(), 0, output)
+  return move output
+}
+
+pub struct Frames {
+  times: List<Int>,
+  previous: Int,
+  frame_ns: Int,
+}
+
+/// Supply monotonic presentation timestamps from your host, in nanoseconds.
+pub fn frames() -> Frames {
+  return Frames { times: List<Int>.new(), previous: -1, frame_ns: 0 }
+}
+
+impl Frames {
+  fn record(mut self, presented_at: Int, work_ns: Int) {
+    self.frame_ns = math.max(0, work_ns)
+    if presented_at <= self.previous { return }
+    self.previous = presented_at
+    self.times.push(presented_at)
+    while self.times.len() > 120 || presented_at - self.times.at(0) > 1000000000 {
+      let _ = self.times.remove(0)
+    }
+  }
+
+  fn fps(view self) -> Int {
+    if self.times.len() < 2 { return 0 }
+    let elapsed = self.previous - self.times.at(0)
+    return (self.times.len() - 1) * 1000000000 / elapsed
+  }
+
+  fn overlay(view self, content: ui.Widget) -> ui.Widget {
+    let status = "FPS {self.fps()} | frame {self.frame_ns / 1000000} ms"
+    var layers = List<ui.Widget>.new()
+    layers.push(move content)
+    layers.push(ui.align(ui.Alignment.End, ui.Alignment.Start, ui.semantic(ui.Role.Status, status, ui.container(ui.Ink.Primary, ui.colored_text(status, ui.Ink.OnPrimary)))))
+    return ui.stack(move layers)
+  }
+}

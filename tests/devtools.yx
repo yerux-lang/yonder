@@ -1,0 +1,29 @@
+import yonder as ui
+import devtools
+import painting
+
+test "inspect searches accessible details and escapes control characters" {
+  var widgets = List<ui.Widget>.new()
+  widgets.push(ui.text("Heading"))
+  widgets.push(ui.elevated_button(ui.material(), "Write\nnow", "save"))
+  let tree = ui.tree(ui.column(move widgets, 0), 30, 8)
+  let all = devtools.inspect(tree, "")
+  assert(all.contains("Column") && all.contains("Button"))
+  let found = devtools.inspect(tree, "SAVE")
+  assert(found.contains("action=\"save\"") && found.contains("Write\\nnow"))
+  assert(!found.contains("Heading"))
+}
+
+test "FPS overlay reports a bounded sample window without a hit target" {
+  var stats = devtools.frames()
+  stats.record(0, 2500000)
+  stats.record(20000000, 2500000)
+  stats.record(40000000, 2500000)
+  assert(stats.fps() == 50)
+  let tree = ui.tree(stats.overlay(ui.elevated_button(ui.material(), "Tap", "tap")), 32, 5)
+  let ascii = painting.ascii(painting.display(tree.render))
+  assert(ascii.contains("FPS 50 | frame 2 ms"))
+  assert(tree.locate("tap").is_some())
+  stats.record(2000000000, 0)
+  assert(stats.fps() == 0)
+}

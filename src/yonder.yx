@@ -4,6 +4,7 @@ import vector
 import raster
 
 pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList, RangeTrack, EntryPane, Anchored, Ratio, Bounds, Insets, Fit, Adaptive, Matrix, Overlay, Directional, Raster }
+derive Show for Kind
 
 pub enum Ink { Clear, Surface, Primary, OnPrimary, OnSurface, Outline, Error }
 

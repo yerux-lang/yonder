@@ -59,7 +59,7 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
         let x = start + column * node.scale_x / 4096
         let next = start + (column + 1) * node.scale_x / 4096
         if x >= right { break }
-        if x >= visible.x && next > x {
+        if x >= visible.x {
           let ch = node.caption.char_at(offset)
           if ch < ' ' || ch == '\u{fffe}' || ch == '\u{ffff}' { caption.push_char('?') } else { caption.push_char(ch) }
           first = math.min(first, x)
@@ -68,7 +68,7 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
         column = column + 1
         offset = offset + node.caption.char_size(offset)
       }
-      if !caption.is_empty() {
+      if !caption.is_empty() && last > first {
         out.push(Command {
           drawing: Drawing.Glyphs,
           bounds: ui.Rect { x: first, y: bounds.y, width: last - first, height: visible.height },
@@ -301,7 +301,7 @@ pub fn ascii(frame: view DisplayList) -> String {
       for x in 0..caption.len() {
         var ch = caption.get(x)
         if ch > '~' { ch = '?' }
-        let cell = x * math.max(4096, command.scale_x) / 4096
+        let cell = x * command.scale_x / 4096
         if cell < r.width { cells.set(r.y * frame.width + r.x + cell, ch) }
       }
     }

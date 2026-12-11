@@ -69,6 +69,14 @@ test "fitted content scales painting and interactive bounds and fades as a group
   assert(!scene.ascii().contains("Hi"))
 }
 
+test "fitted vector text keeps every glyph when shrinking" {
+  var scene = harness.tester(4, 2)
+  scene.pump_widget(ui.fit_box(ui.FitMode.Down, ui.Alignment.Start, ui.Alignment.Start, ui.sized_box(8, 2, ui.text("ABCDEFGH"))))
+  assert(scene.svg().contains(">ABCDEFGH</text>"))
+  assert(scene.svg().contains("textLength=\"32\""))
+  assert(scene.ascii().contains("BDFH"))
+}
+
 test "timelines seek, reverse, pause and resume, and implicit animations retarget smoothly" {
   var player = motion.timeline(8)
   player.play(false, false)

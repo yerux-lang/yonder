@@ -2,6 +2,7 @@
 """Verify the headless SVG rasterizer and the Lightbox PNG embedding."""
 
 from base64 import b64decode
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
@@ -34,6 +35,13 @@ def main():
         viewer = GdkPixbuf.Pixbuf.new_from_file(str(output))
         assert viewer.get_width() == 448 and viewer.get_height() == 368
         assert rgba(viewer, 160, 120) == bytes.fromhex("ffc184")
+
+        convert(Path(sys.argv[1]), output)
+        media = GdkPixbuf.Pixbuf.new_from_file(str(output))
+        assert (media.get_width(), media.get_height()) == (80, 32)
+        jpeg_pixel = rgba(media, 20, 16)
+        assert all(abs(actual - expected) <= 4 for actual, expected in zip(jpeg_pixel, (8, 120, 85)))
+        assert rgba(media, 68, 16) == bytes.fromhex("087855")
 
 
 if __name__ == "__main__":

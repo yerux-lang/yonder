@@ -2,6 +2,7 @@ import yonder as ui
 import std.text as text
 import std.math as math
 import vector
+import raster
 
 pub enum Drawing { Fill, Glyphs, Vector, OpenOpacity, CloseOpacity, Raster, RasterLabel }
 
@@ -12,6 +13,7 @@ pub struct Command {
   caption: String,
   face: ui.Face,
   family: ui.FontFamily,
+  image: Option<raster.Placement>,
   picture: Option<vector.Picture>,
   local_x: Int,
   local_y: Int,
@@ -30,7 +32,7 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
   if node.opacity == 0 { return }
   if node.opacity < 100 { opacity_marker(out, Drawing.OpenOpacity, node.opacity) }
   if node.fill != ui.Ink.Clear {
-    out.push(Command { drawing: Drawing.Fill, bounds: visible, ink: node.fill, caption: String.new(), face: node.face, family: node.family, picture: None, local_x: 0, local_y: 0, scale_x: 4096, scale_y: 4096, opacity: 100, rtl: false })
+    out.push(Command { drawing: Drawing.Fill, bounds: visible, ink: node.fill, caption: String.new(), face: node.face, family: node.family, image: None, picture: None, local_x: 0, local_y: 0, scale_x: 4096, scale_y: 4096, opacity: 100, rtl: false })
   }
   if node.picture.is_some() {
     out.push(Command {
@@ -38,7 +40,7 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
       bounds: visible,
       ink: ui.Ink.Clear,
       caption: String.new(),
-      face: node.face, family: node.family,
+      face: node.face, family: node.family, image: None,
       picture: node.picture.clone(),
       local_x: visible.x - bounds.x,
       local_y: visible.y - bounds.y,
@@ -53,7 +55,7 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
       Some(data) => {
         out.push(Command {
           drawing: Drawing.Raster, bounds: visible, ink: ui.Ink.Clear, caption: data.clone(),
-          face: node.face, family: node.family, picture: None, local_x: visible.x - bounds.x, local_y: visible.y - bounds.y,
+          face: node.face, family: node.family, image: node.image, picture: None, local_x: visible.x - bounds.x, local_y: visible.y - bounds.y,
           scale_x: bounds.width, scale_y: bounds.height, opacity: 100, rtl: false,
         })
       }
@@ -94,7 +96,7 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
           bounds: ui.Rect { x: first, y: bounds.y, width: last - first, height: visible.height },
           ink: node.ink,
           caption: move caption,
-          face: node.face, family: node.family,
+          face: node.face, family: node.family, image: None,
           picture: None,
           local_x: 0,
           local_y: 0,
@@ -116,7 +118,7 @@ fn opacity_marker(out: mut List<Command>, drawing: Drawing, percent: Int) {
     bounds: ui.Rect { x: 0, y: 0, width: 0, height: 0 },
     ink: ui.Ink.Clear,
     caption: String.new(),
-    face: ui.body_face(), family: ui.FontFamily.Mono,
+    face: ui.body_face(), family: ui.FontFamily.Mono, image: None,
     picture: None,
     local_x: 0,
     local_y: 0,
@@ -244,6 +246,36 @@ fn write_picture(out: mut String, command: view Command, picture: view vector.Pi
   out.push_str("  </svg>\n")
 }
 
+fn write_image(out: mut String, command: view Command) {
+  let r = command.bounds
+  let x = r.x * 8
+  let y = r.y * 16
+  let w = r.width * 8
+  let h = r.height * 16
+  var px = x - command.local_x * 8
+  var py = y - command.local_y * 16
+  var width = command.scale_x * 8
+  var height = command.scale_y * 16
+  var mime = String.from("image/png")
+  var aspect = String.new()
+  match command.image {
+    Some(image) => {
+      mime = raster.mime(image.format)
+      if image.fit == raster.Fit.Cover { aspect = String.from(" preserveAspectRatio=\"xMidYMid slice\"") }
+      if image.fit == raster.Fit.Fill { aspect = String.from(" preserveAspectRatio=\"none\"") }
+      if image.fit == raster.Fit.Down && image.width < width && image.height < height {
+        px = px + (width - image.width) / 2
+        py = py + (height - image.height) / 2
+        width = image.width
+        height = image.height
+      }
+    }
+    None => {}
+  }
+  out.push_str("  <svg x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" viewBox=\"{x} {y} {w} {h}\" overflow=\"hidden\">\n")
+  out.push_str("    <image xmlns:xlink=\"http://www.w3.org/1999/xlink\" x=\"{px}\" y=\"{py}\" width=\"{width}\" height=\"{height}\"{aspect} xlink:href=\"data:{mime};base64,{command.caption}\"/>\n  </svg>\n")
+}
+
 pub fn svg(frame: view DisplayList) -> String { return svg_with(frame, light()) }
 
 pub fn svg_with(frame: view DisplayList, palette: view Palette) -> String {
@@ -264,10 +296,7 @@ pub fn svg_with(frame: view DisplayList, palette: view Palette) -> String {
     } else if command.drawing == Drawing.CloseOpacity {
       out.push_str("  </g>\n")
     } else if command.drawing == Drawing.Raster {
-      let px = x - command.local_x * 8
-      let py = y - command.local_y * 16
-      out.push_str("  <svg x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" viewBox=\"{x} {y} {w} {h}\" overflow=\"hidden\">\n")
-      out.push_str("    <image xmlns:xlink=\"http://www.w3.org/1999/xlink\" x=\"{px}\" y=\"{py}\" width=\"{command.scale_x * 8}\" height=\"{command.scale_y * 16}\" xlink:href=\"data:image/png;base64,{command.caption}\"/>\n  </svg>\n")
+      write_image(out, command)
     } else if command.drawing == Drawing.RasterLabel {
       continue
     } else if command.drawing == Drawing.Vector {

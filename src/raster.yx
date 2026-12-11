@@ -1,27 +1,208 @@
+// Load bounded local image assets. The SVG renderer decodes the embedded payload.
 import std.base64
 import std.fs
+import std.math
+import std.text
 
 pub struct Image { width: Int, height: Int, encoded: String }
+pub enum Format { Png, Jpeg, Svg }
+pub enum Fit { Contain, Cover, Fill, Down }
+pub struct Media { width: Int, height: Int, format: Format, encoded: String }
+impl Clone for Media {
+  fn clone(view self) -> Media {
+    return Media { width: self.width, height: self.height, format: self.format, encoded: self.encoded.clone() }
+  }
+}
 
-fn dimension(bytes: view List<UInt8>, at: Int) -> Int {
+pub struct Placement { width: Int, height: Int, format: Format, fit: Fit }
+
+fn dimensions_ok(width: Int, height: Int) -> Bool {
+  return width > 0 && width <= 4096 && height > 0 && height <= 4096
+}
+
+fn mime_name(format: Format) -> String {
+  match format {
+    Png => { return String.from("png") }
+    Jpeg => { return String.from("jpeg") }
+    Svg => { return String.from("svg+xml") }
+  }
+}
+
+pub fn mime(format: Format) -> String { return "image/{mime_name(format)}" }
+
+fn number(bytes: view List<UInt8>, at: Int, len: Int) -> Int {
   var value = 0
-  for i in 0..4 { value = value * 256 + bytes.at(at + i).to_int() }
+  for i in 0..len { value = value * 256 + bytes.at(at + i).to_int() }
   return value
 }
 
+fn binary(path: view String) -> Result<List<UInt8>, String> {
+  let maximum = 4194304
+  var file = fs.open(path).map_err(|error| error.show())?
+  var bytes = List<UInt8>.new()
+  while bytes.len() <= maximum {
+    let more = file.read_bytes(math.min(65536, maximum + 1 - bytes.len())).map_err(|error| error.show())?
+    if more.is_empty() { return Ok(move bytes) }
+    for i in 0..more.len() { bytes.push(more.at(i)) }
+  }
+  return Err("Image file exceeds 4 MiB")
+}
+
+// Yerux 2.0 encodes only strings in std.base64. Keep binary data out of String.
+fn base64_bytes(bytes: view List<UInt8>) -> String {
+  let alphabet = String.from("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+  var output = String.new()
+  output.reserve((bytes.len() + 2) / 3 * 4)
+  var i = 0
+  while i < bytes.len() {
+    let a = bytes.at(i).to_int()
+    let b = if i + 1 < bytes.len() { bytes.at(i + 1).to_int() } else { 0 }
+    let c = if i + 2 < bytes.len() { bytes.at(i + 2).to_int() } else { 0 }
+    output.push_byte(alphabet.byte(a / 4))
+    output.push_byte(alphabet.byte((a % 4) * 16 + b / 16))
+    output.push_byte(if i + 1 < bytes.len() { alphabet.byte((b % 16) * 4 + c / 64) } else { 61 })
+    output.push_byte(if i + 2 < bytes.len() { alphabet.byte(c % 64) } else { 61 })
+    i = i + 3
+  }
+  return move output
+}
+
 pub fn png(path: view String) -> Result<Image, String> {
-  let size = fs.file_size(path).map_err(|err| err.show())?
-  if size < 33 || size > 4194304 { return Err("PNG must have a header and fit in 4 MiB") }
-  let bytes = fs.read_bytes(path).map_err(|err| err.show())?
-  if bytes.len() < 33 || bytes.len() > 4194304 { return Err("Invalid PNG size") }
+  let bytes = binary(path)?
+  if bytes.len() < 33 { return Err("Invalid PNG size") }
   let signature = [137, 80, 78, 71, 13, 10, 26, 10]
   for i in 0..8 { if bytes.at(i).to_int() != signature[i] { return Err("Invalid PNG signature") } }
-  let header = [73, 72, 68, 82]
-  for i in 0..4 { if bytes.at(12 + i).to_int() != header[i] { return Err("Missing PNG image header") } }
-  let width = dimension(bytes, 16)
-  let height = dimension(bytes, 20)
-  if width < 1 || width > 4096 || height < 1 || height > 4096 { return Err("PNG dimensions exceed 4096 pixels") }
-  var raw = String.new()
-  for i in 0..bytes.len() { raw.push_byte(bytes.at(i).to_int()) }
-  return Ok(Image { width: width, height: height, encoded: base64.encode(raw) })
+  if number(bytes, 8, 4) != 13 || number(bytes, 12, 4) != 0x49484452 { return Err("Missing PNG image header") }
+  let width = number(bytes, 16, 4)
+  let height = number(bytes, 20, 4)
+  if !dimensions_ok(width, height) { return Err("PNG dimensions must be 1–4096 pixels") }
+  return Ok(Image { width: width, height: height, encoded: base64_bytes(bytes) })
+}
+
+pub fn jpeg(path: view String) -> Result<Media, String> {
+  let bytes = binary(path)?
+  if bytes.len() < 4 || number(bytes, 0, 2) != 0xffd8 { return Err("Invalid JPEG signature") }
+  var at = 2
+  while at + 3 < bytes.len() {
+    if bytes.at(at).to_int() != 255 { break }
+    while at < bytes.len() && bytes.at(at).to_int() == 255 { at = at + 1 }
+    if at + 2 >= bytes.len() { break }
+    let marker = bytes.at(at).to_int()
+    if marker == 0xda || marker == 0xd9 || marker == 0 { break }
+    let length = number(bytes, at + 1, 2)
+    if length < 2 || at + 1 + length > bytes.len() { break }
+    if marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 && marker != 0xc8 && marker != 0xcc {
+      if length < 8 { break }
+      let height = number(bytes, at + 4, 2)
+      let width = number(bytes, at + 6, 2)
+      if !dimensions_ok(width, height) { return Err("JPEG dimensions must be 1–4096 pixels") }
+      return Ok(Media { width: width, height: height, format: Format.Jpeg, encoded: base64_bytes(bytes) })
+    }
+    at = at + 1 + length
+  }
+  return Err("JPEG is missing a valid frame header")
+}
+
+fn space(byte: Int) -> Bool { return byte == 32 || byte == 9 || byte == 10 || byte == 13 }
+
+fn pixel(value: view String) -> Int {
+  var raw = value.clone()
+  if raw.ends_with("px") { raw = raw.slice(0, raw.len() - 2) }
+  let parsed = text.parse_float(raw).unwrap_or(0.0)
+  if !parsed.is_finite() || parsed <= 0.0 || parsed > 4096.0 { return 0 }
+  return parsed.ceil_int()
+}
+
+pub fn svg(path: view String) -> Result<Media, String> {
+  let data = fs.read_to_string_limit(path, 4194304).map_err(|error| error.show())?
+  var root = data.trim_start()
+  if !root.is_empty() && root.char_at(0) == '\u{feff}' { root = root.slice(3, root.len()).trim_start() }
+  for section in 0..32 {
+    if !root.starts_with("<?") && !root.starts_with("<!--") { break }
+    let skipper = if root.starts_with("<?") { String.from("?>") } else { String.from("-->") }
+    let end = root.find(skipper)
+    if end < 0 { return Err("Unterminated SVG prologue") }
+    root = root.slice(end + skipper.len(), root.len()).trim_start()
+  }
+  if !root.starts_with("<svg") || root.len() < 5 || (!space(root.byte(4)) && root.byte(4) != 62) {
+    return Err("Expected an SVG root")
+  }
+  var at = 4
+  var width = 0
+  var height = 0
+  var box_width = 0
+  var box_height = 0
+  while at < root.len() {
+    if space(root.byte(at)) { at = at + 1; continue }
+    if root.byte(at) == 62 || root.byte(at) == 47 { break }
+    let begin = at
+    while at < root.len() && !space(root.byte(at)) && root.byte(at) != 61 && root.byte(at) != 62 { at = at + 1 }
+    let name = root.slice(begin, at)
+    while at < root.len() && space(root.byte(at)) { at = at + 1 }
+    if at >= root.len() || root.byte(at) != 61 { return Err("Invalid SVG root attribute") }
+    at = at + 1
+    while at < root.len() && space(root.byte(at)) { at = at + 1 }
+    if at >= root.len() { return Err("Invalid SVG root value") }
+    let quote = root.byte(at)
+    if quote != 34 && quote != 39 { return Err("Invalid SVG root quote") }
+    at = at + 1
+    let start = at
+    while at < root.len() && root.byte(at) != quote { at = at + 1 }
+    if at == root.len() { return Err("Unterminated SVG attribute") }
+    let value = root.slice(start, at)
+    at = at + 1
+    if name.eq("width") { width = pixel(value) }
+    else if name.eq("height") { height = pixel(value) }
+    else if name.eq("viewBox") {
+      let components = text.split_ws(value.replace(",", " "))
+      if components.len() == 4 {
+        box_width = pixel(components.at(2))
+        box_height = pixel(components.at(3))
+      }
+    }
+  }
+  if at == root.len() { return Err("Unterminated SVG root") }
+  if width == 0 { width = box_width }
+  if height == 0 { height = box_height }
+  if !dimensions_ok(width, height) { return Err("SVG requires width and height or a bounded viewBox") }
+  return Ok(Media { width: width, height: height, format: Format.Svg, encoded: base64.encode(data) })
+}
+
+pub fn load(path: view String) -> Result<Media, String> {
+  let name = path.to_lower()
+  if name.ends_with(".jpg") || name.ends_with(".jpeg") { return jpeg(path) }
+  if name.ends_with(".svg") { return svg(path) }
+  if name.ends_with(".png") {
+    let image = png(path)?
+    return Ok(Media { width: image.width, height: image.height, format: Format.Png, encoded: image.encoded.clone() })
+  }
+  return Err("Expected a .png, .jpg, .jpeg or .svg asset")
+}
+
+struct Entry { path: String, media: Media }
+
+pub struct Cache { entries: List<Entry>, capacity: Int }
+
+pub fn cache(capacity: Int) -> Cache {
+  return Cache { entries: List<Entry>.new(), capacity: math.clamp(capacity, 1, 8) }
+}
+
+impl Cache {
+  /// Cache successful reads by path, evict the oldest insertion when full.
+  fn get(mut self, path: view String) -> Result<Media, String> {
+    for i in 0..self.entries.len() {
+      if self.entries.at(i).path.eq(path) { return Ok(self.entries.at(i).media.clone()) }
+    }
+    let media = load(path)?
+    if self.entries.len() == self.capacity { let _ = self.entries.remove(0) }
+    self.entries.push(Entry { path: path.clone(), media: media.clone() })
+    return Ok(move media)
+  }
+
+  fn invalidate(mut self, path: view String) -> Bool {
+    for i in 0..self.entries.len() {
+      if self.entries.at(i).path.eq(path) { let _ = self.entries.remove(i); return true }
+    }
+    return false
+  }
 }

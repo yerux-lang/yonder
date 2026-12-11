@@ -85,5 +85,7 @@ for manifest in examples/*/yerux.toml; do
 done
 
 if [[ "${YONDER_GTK_SMOKE:-0}" == 1 ]]; then
-  /usr/bin/python3 tools/pixel_smoke.py
+  yerux build --native tools/media_frame.yx -o "$temp/media-frame"
+  "$temp/media-frame" > "$temp/media.svg"
+  /usr/bin/python3 tools/pixel_smoke.py "$temp/media.svg"
 fi

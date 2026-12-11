@@ -87,7 +87,7 @@ motion.Curve.EaseInOut)`), return `self.motion.tick()` from `tick`, read `value(
 | [examples/beacon](examples/beacon/) | playable minesweeping puzzle with a responsive grid and a protected first move |
 | [examples/inkpad](examples/inkpad/) | Markdown source editing, file save and styled preview |
 | [examples/filecab](examples/filecab/) | directory navigation, file metadata, folder creation and a sortable, paginated table |
-| [examples/lightbox](examples/lightbox/) | embedded PNGs, image navigation and tick-driven slideshow playback |
+| [examples/lightbox](examples/lightbox/) | embedded PNG/JPEG/SVG assets, image navigation and tick-driven slideshow playback |
 
 Run `bash check.sh` with Yerux 2.0.0 to verify lockfiles, run tests and reproduce the SVG and
 ASCII captures. The Task Desk protocol test uses Python 3 and the GNU `timeout` command. CI uploads the captures as `yonder-captures`.
@@ -110,7 +110,7 @@ date range selection.
 | `scrolling_list(items, offset, action)` | vertical viewport with a bounded offset controlled by the application |
 | `pinned_feed(header, count, offset, visible_rows, row_height, action, build)` | lazy fixed-height rows below a pinned header |
 | `painted_board(width, height, paint)` | callback-built vector artwork for an SVG frame |
-| `image_board(image, width, height, label)` | contain-fit PNG in SVG and a text and semantic label |
+| `image_board`, `media_board`, `image_placeholder` | embedded image with fit, a text fallback and a semantic label |
 | `setting_toggle(theme, label, action, on)` | controlled two-state setting, disabled when the action is empty |
 | `grid(columns, row_height, gap, children)`, `table(headers, rows)` | equal-width columns and fixed-height rows |
 | `virtual_list(count, first, visible_rows, row_height, builder)` | builds just the clamped row window; the app supplies scroll position |

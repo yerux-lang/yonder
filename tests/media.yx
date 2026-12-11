@@ -1,0 +1,40 @@
+import painting
+import raster
+import std.base64
+import std.fs
+import yonder as ui
+
+test "bounded image loaders preserve original payloads and image formats" {
+  let photo = raster.load("tests/fixtures/sample.jpg").unwrap()
+  let drawing = raster.load("tests/fixtures/sample.svg").unwrap()
+  let bitmap = raster.load("tests/fixtures/raster.png").unwrap()
+  assert(photo.width == 24 && photo.height == 12 && photo.format == raster.Format.Jpeg)
+  assert(drawing.width == 24 && drawing.height == 12 && drawing.format == raster.Format.Svg)
+  assert(bitmap.width == 16 && bitmap.height == 16)
+  assert(base64.decode_bytes(photo.encoded).unwrap().len() == fs.file_size("tests/fixtures/sample.jpg").unwrap())
+  assert(raster.svg("tests/fixtures/raster.png").is_err())
+  assert(raster.jpeg("tests/fixtures/sample.svg").is_err())
+  assert(raster.load("tests/fixtures/missing.png").is_err())
+}
+
+test "image fit emits SVG clipping and keeps accessible placeholders" {
+  let media = raster.load("tests/fixtures/sample.svg").unwrap()
+  let cover = ui.tree(ui.media_board(media, 20, 6, "Artwork", raster.Fit.Cover), 20, 6)
+  let output = painting.svg(painting.display(cover.render))
+  assert(output.contains("xMidYMid slice") && output.contains("data:image/svg+xml;base64,"))
+  let fit = ui.tree(ui.media_board(media, 20, 6, "Artwork", raster.Fit.Down), 20, 6)
+  assert(painting.svg(painting.display(fit.render)).contains("width=\"24\" height=\"12\""))
+  let empty = ui.tree(ui.image_placeholder(20, 6, "Missing artwork"), 20, 6)
+  let nodes = empty.accessibility()
+  assert(nodes.at(0).role == ui.Role.Image && nodes.at(0).label.eq("Missing artwork"))
+}
+
+test "media cache evicts the first insertion and refreshes after invalidate" {
+  var images = raster.cache(1)
+  assert(images.get("tests/fixtures/sample.svg").is_ok())
+  assert(images.get("tests/fixtures/sample.svg").is_ok() && images.entries.len() == 1)
+  assert(images.get("tests/fixtures/sample.jpg").is_ok())
+  assert(!images.invalidate("tests/fixtures/sample.svg"))
+  assert(images.invalidate("tests/fixtures/sample.jpg") && images.entries.is_empty())
+  assert(images.get("tests/fixtures/absent.jpg").is_err() && images.entries.is_empty())
+}

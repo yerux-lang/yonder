@@ -2,15 +2,16 @@ import yonder as ui
 import yonder.raster
 import yonder.skin
 
-pub struct Slide { title: String, image: raster.Image }
+pub struct Slide { title: String, image: raster.Media }
 pub struct Viewer { slides: List<Slide>, active: Int, playing: Bool, elapsed: Int }
 
 pub fn viewer(paths: view List<String>) -> Result<Viewer, String> {
-  if paths.is_empty() || paths.len() > 8 { return Err("Supply between 1 and 8 PNG files") }
+  if paths.is_empty() || paths.len() > 8 { return Err("Supply between 1 and 8 PNG, JPEG, or SVG files") }
   var slides = List<Slide>.new()
+  var cache = raster.cache(8)
   for i in 0..paths.len() {
     let path = paths.at(i)
-    let image = raster.png(path).map_err(|err| "{path}: {err}")?
+    let image = cache.get(path).map_err(|err| "{path}: {err}")?
     let parts = path.split("/")
     slides.push(Slide { title: parts.at(parts.len() - 1).clone(), image: move image })
   }
@@ -35,7 +36,7 @@ impl ui.StatefulWidget for Viewer {
     var parts = List<ui.Widget>.new()
     parts.push(skin.banner(tokens, "Lightbox", "", "", "", ""))
     parts.push(ui.text("{self.active + 1} / {self.slides.len()}   {item.title}   {item.image.width} x {item.image.height}"))
-    parts.push(ui.image_board(item.image, 40, 12, item.title))
+    parts.push(ui.media_board(item.image, 40, 12, item.title, raster.Fit.Contain))
     parts.push(ui.row(move controls, 1))
     return ui.column(move parts, 1)
   }

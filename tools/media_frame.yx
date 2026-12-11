@@ -1,0 +1,16 @@
+// Render the library's JPEG/SVG image path for the Python pixel smoke.
+import painting
+import raster
+import std.io
+import yonder as ui
+
+fn main() {
+  var images = raster.cache(2)
+  let photo = images.get("tests/fixtures/sample.jpg").unwrap()
+  let drawing = images.get("tests/fixtures/sample.svg").unwrap()
+  var children = List<ui.Widget>.new()
+  children.push(ui.media_board(photo, 5, 2, "JPEG", raster.Fit.Cover))
+  children.push(ui.media_board(drawing, 5, 2, "SVG", raster.Fit.Fill))
+  let frame = ui.tree(ui.row(move children, 0), 10, 2)
+  let _ = io.write_stdout(painting.svg(painting.display(frame.render)))
+}

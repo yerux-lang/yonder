@@ -193,3 +193,18 @@ for the tree, input, form, renderer and state APIs.
 | `adaptive.expansion_panel` | Toggle access to expanded content using a labeled control. |
 | `adaptive.loader`, `adaptive.skeleton` | Provide a labeled determinate or tick-driven loader and fixed-space placeholders. |
 | `controls.date_range_picker` | Display the selected inclusive range. The base action selects a day, and `{action}:month` selects the visible month. |
+
+## Images
+
+- `raster.load(path)` dispatches by .png, .jpg, .jpeg or .svg. Choose local,
+  trusted assets. The loader bounds encoded files to 4 MiB and intrinsic
+  dimensions to 4096 pixels, and delegates decoding to the SVG renderer.
+  SVG files need a root `svg` element and pixel dimensions or a viewBox.
+- `raster.cache(capacity)` caches up to eight successful loads by path.
+  Invalidate a path explicitly after replacing it. Oldest insertions are
+  evicted first.
+- `ui.media_board(media, width, height, label, fit)` embeds an image with
+  Contain, Cover, Fill or Down sizing. Down avoids enlarging smaller assets.
+  ASCII uses the label and SVG paints the image.
+- `ui.image_placeholder(width, height, label)` keeps the image slot in
+  the layout and exposes its fallback to accessibility tools.

@@ -15,3 +15,6 @@ Supply up to eight images. Each PNG may be up to 4 MiB and 4096 pixels on
 either side. The application advances every three playback ticks. A host can
 drive playback with its own clock and dispatch the previous, play/pause
 and next actions.
+
+PNG, JPEG and trusted local SVG paths can be mixed. The bundled PNG slides
+remain the reproducible default.

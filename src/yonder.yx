@@ -125,6 +125,7 @@ pub struct Widget {
   picture: Option<vector.Picture>,
   face: Face,
   family: FontFamily,
+  image: Option<raster.Placement>,
   value: Option<String>,
   edges: Edges,
   bounds: BoxConstraints,
@@ -155,6 +156,7 @@ fn widget(kind: Kind, children: List<Widget>) -> Widget {
     picture: None,
     face: body_face(),
     family: FontFamily.Mono,
+    image: None,
     value: None,
     edges: Edges { left: -1, top: -1, right: -1, bottom: -1 },
     bounds: constraints(0, 4096, 0, 4096),
@@ -306,6 +308,25 @@ pub fn image_board(image: view raster.Image, width: Int, height: Int, label: vie
   board.width = limit(width)
   board.height = limit(height)
   return move board
+}
+
+/// Paint an asset in the allotted viewport using its format and fit.
+pub fn media_board(media: view raster.Media, width: Int, height: Int, label: view String, fit: raster.Fit) -> Widget {
+  var board = widget(Kind.Raster, List<Widget>.new())
+  board.role = Role.Image
+  board.label = label.clone()
+  board.caption = label.clone()
+  board.value = Some(media.encoded.clone())
+  board.width = limit(width)
+  board.height = limit(height)
+  board.image = Some(raster.Placement { width: media.width, height: media.height, format: media.format, fit: fit })
+  return move board
+}
+
+/// Preserve the same viewport and add a labeled fallback when an asset is unavailable.
+pub fn image_placeholder(width: Int, height: Int, label: view String) -> Widget {
+  let caption = align(Alignment.Center, Alignment.Center, text(label))
+  return semantic(Role.Image, label, sized_box(width, height, container(Ink.Outline, move caption)))
 }
 
 pub fn stack(children: List<Widget>) -> Widget { return widget(Kind.Stack, move children) }
@@ -718,6 +739,7 @@ pub struct RenderObject {
   picture: Option<vector.Picture>,
   face: Face,
   family: FontFamily,
+  image: Option<raster.Placement>,
   value: Option<String>,
   range_steps: Int,
   range_value: Int,
@@ -746,6 +768,7 @@ fn render_box(w: view Widget, id: Int, size: Size, children: List<RenderObject>)
     picture: w.picture.clone(),
     face: w.face,
     family: w.family,
+    image: w.image,
     value: w.value.clone(),
     range_steps: 0,
     range_value: 0,

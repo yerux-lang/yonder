@@ -1,0 +1,47 @@
+import yawl
+import notebook
+import std.sync
+
+pub struct Site { path: String, write_permit: sync.Semaphore }
+
+fn storage_error(problem: view String) -> yawl.Rejection {
+  print("storage: {problem}")
+  return yawl.reject_json(500, "Could not read or save the notebook")
+}
+
+fn read(site: view Site, _request: mut yawl.Request) -> Result<yawl.Response, yawl.Rejection> {
+  let book = notebook.load(site.path).map_err(|error| storage_error(error))?
+  return Ok(yawl.json_response(notebook.value(book, false)))
+}
+
+fn commit(path: view String, incoming: notebook.Notebook) -> Result<yawl.Response, yawl.Rejection> {
+  let current = notebook.load(path).map_err(|error| storage_error(error))?
+  var updated = move incoming
+  if updated.revision != current.revision {
+    return Err(yawl.reject_json(409, "The notebook changed remotely"))
+  }
+  if current.revision >= notebook.MAX_NUMBER { return Err(yawl.reject_json(409, "Notebook revision limit reached")) }
+  updated.revision = current.revision + 1
+  let _ = notebook.save(path, updated).map_err(|error| storage_error(error))?
+  return Ok(yawl.json_response(notebook.value(updated, false)))
+}
+
+fn write(site: view Site, request: mut yawl.Request) -> Result<yawl.Response, yawl.Rejection> {
+  let media = request.content_type()
+  let parts = media.split(";")
+  if parts.is_empty() || !parts.at(0).trim().eq("application/json") {
+    return Err(yawl.reject_json(415, "Send application/json"))
+  }
+  let incoming = notebook.decode(request.body, false).map_err(|error| yawl.reject_json(400, error))?
+  site.write_permit.acquire()
+  let reply = commit(site.path, move incoming)
+  site.write_permit.release()
+  return move reply
+}
+
+pub fn app(path: view String) -> yawl.App<Site> {
+  var routes = yawl.router<Site>()
+  routes.get("/notebook", read)
+  routes.put("/notebook", write)
+  return yawl.app(Site { path: path.clone(), write_permit: sync.semaphore(1) }, move routes)
+}

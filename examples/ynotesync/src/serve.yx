@@ -1,0 +1,29 @@
+import site
+import yawl
+import std.env
+import std.http.server as http_server
+import std.net
+import std.io
+
+fn run() -> Result<Bool, String> {
+  let args = env.args()
+  var port = 0
+  if args.len() != 3 || !args.at(1).parse_int(port) || port < 0 || port > 65535 {
+    return Err("Usage: ynotesync-server PORT NOTEBOOK.json")
+  }
+  let address = net.address("127.0.0.1", port).map_err(|error| error.show())?
+  let listener = net.listen(address).map_err(|error| error.show())?
+  let local = net.listener_local_addr(listener).map_err(|error| error.show())?
+  let _ = io.write_stdout("listening {local.port}\n").map_err(|error| error.show())?
+  var limits = http_server.config()
+  limits.json_errors = true
+  yawl.serve_listener(listener, site.app(args.at(2)), limits, http_server.stop_handle())
+  return Ok(true)
+}
+
+fn main() {
+  match run() {
+    Ok(_) => {}
+    Err(error) => { let _ = io.write_stderr("{error}\n"); io.exit(1) }
+  }
+}

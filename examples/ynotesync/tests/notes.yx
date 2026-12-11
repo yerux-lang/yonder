@@ -1,0 +1,32 @@
+import notebook
+import workspace
+import yonder as ui
+import yonder.painting
+import std.json
+
+test "local and wire JSON preserve Unicode and newlines, but only local state stores pending" {
+  var book = notebook.blank()
+  let id = book.create("Café").unwrap()
+  let _ = book.write(id, "Sign up\nBring a notebook 🎵").unwrap()
+  let local = notebook.decode(json.to_string(notebook.value(book, true)), true).unwrap()
+  let wire = notebook.decode(json.to_string(notebook.value(book, false)), false).unwrap()
+  assert(local.pending && !wire.pending)
+  assert(wire.notes.at(0).body.eq("Sign up\nBring a notebook 🎵"))
+  assert(wire.notes.at(0).title.eq("Café"))
+}
+
+test "decode rejects duplicate IDs, out-of-range fields and incomplete documents" {
+  assert(notebook.decode("{{\"revision\":0,\"next_id\":1,\"notes\":[{{\"id\":1,\"title\":\"T\",\"body\":\"\"}}]}}", false).is_err())
+  assert(notebook.decode("{{\"revision\":0,\"next_id\":2,\"notes\":[{{\"id\":1,\"title\":\"T\",\"body\":\"\"}},{{\"id\":1,\"title\":\"U\",\"body\":\"\"}}]}}", false).is_err())
+  assert(notebook.decode("{{\"revision\":0,\"next_id\":2}}", false).is_err())
+}
+
+test "note selection and search reuse stable actions after deletion" {
+  var state = workspace.sample()
+  var nav = ui.navigator("notes")
+  var tree = ui.tree(state.build(nav), 76, 25)
+  assert(ui.press(state, nav, tree, "select:2") && state.selected == 2)
+  assert(ui.press(state, nav, tree, "delete") && state.book.index(2) < 0)
+  assert(tree.locate("select:3").is_some())
+  assert(!painting.ascii(painting.display(tree.render)).contains("Greenhouse"))
+}

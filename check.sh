@@ -60,6 +60,12 @@ for manifest in examples/*/yerux.toml; do
           timeout --kill-after=2s 30s /usr/bin/python3 tests/desktop_smoke.py "$temp/example"
         fi
         ;;
+      examples/ynotesync)
+        yerux build --locked --native src/serve.yx -o "$temp/notes-server"
+        python3 tests/sync.py "$temp/example" "$temp/notes-server"
+        "$temp/example" --inspect Title > "$temp/inspect.txt"
+        grep -Fq 'action="title"' "$temp/inspect.txt"
+        ;;
       examples/ytunes)
         python3 tests/playback.py "$temp/example"
         ;;

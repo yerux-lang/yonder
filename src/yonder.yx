@@ -1,13 +1,13 @@
 // yonder: widgets, layout and input without a window. See ../README.md.
 import std.math as math
 
-pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal }
+pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow }
 
 pub enum Ink { Clear, Surface, Primary, OnPrimary, OnSurface, Outline, Error }
 
 pub enum Alignment { Start, Center, End }
 
-pub enum Role { None, Text, Button, TextField, TabList, Tab, Dialog, List, Table, ColumnHeader }
+pub enum Role { None, Text, Button, TextField, TabList, Tab, Dialog, List, Table, ColumnHeader, Toggle }
 
 /// A visible, labeled object that a window host can expose to assistive technology.
 pub struct SemanticNode {
@@ -130,6 +130,18 @@ pub fn elevated_button(theme: Theme, caption: view String, action: view String) 
   return move result
 }
 
+/// A controlled setting. An empty action disables input.
+pub fn setting_toggle(theme: Theme, label: view String, action: view String, on: Bool) -> Widget {
+  var caption = "[ ] {label}"
+  if on { caption = "[x] {label}" }
+  var result = elevated_button(theme, caption, action)
+  result.role = Role.Toggle
+  result.label = label.clone()
+  result.selected = on
+  if !on || action.is_empty() { result.fill = theme.outline }
+  return move result
+}
+
 pub fn text_field(theme: Theme, key: view String, caption: view String, action: view String) -> Widget {
   var result = widget(Kind.Field, List<Widget>.new())
   result.key = key.clone()
@@ -154,6 +166,21 @@ pub fn flex(horizontal: Bool, children: List<Widget>, gap: Int) -> Widget {
 }
 
 pub fn stack(children: List<Widget>) -> Widget { return widget(Kind.Stack, move children) }
+
+/// Place children left to right, starting a new line when the next child would overflow.
+pub fn flow(items: List<Widget>, column_gap: Int, line_gap: Int) -> Widget {
+  var result = widget(Kind.Flow, move items)
+  result.amount = limit(column_gap)
+  result.offset = limit(line_gap)
+  return move result
+}
+
+/// A vertical viewport that reports the requested offset in scroll events.
+pub fn scrolling_list(items: List<Widget>, offset: Int, action: view String) -> Widget {
+  var result = list_view(move items, offset)
+  result.action = action.clone()
+  return move result
+}
 
 pub fn list_view(children: List<Widget>, offset: Int) -> Widget {
   var result = widget(Kind.ListView, move children)
@@ -302,7 +329,7 @@ pub fn scaffold(theme: Theme, bar: Widget, body: Widget) -> Widget {
 
 pub trait StatelessWidget { fn build(view self) -> Widget }
 
-pub enum EventKind { Tap, Change, Submit }
+pub enum EventKind { Tap, Change, Submit, Scroll }
 
 pub struct Event { kind: EventKind, action: String, value: String }
 
@@ -402,6 +429,8 @@ pub struct RenderObject {
   role: Role,
   label: String,
   selected: Bool,
+  scroll_offset: Int,
+  scroll_limit: Int,
   children: List<RenderObject>,
 }
 
@@ -417,6 +446,8 @@ fn render_box(w: view Widget, id: Int, size: Size, children: List<RenderObject>)
     role: w.role,
     label: w.label.clone(),
     selected: w.selected,
+    scroll_offset: 0,
+    scroll_limit: 0,
     children: move children
   }
 }
@@ -501,15 +532,50 @@ fn layout_multiple(w: view Widget, e: view Element, c: BoxConstraints) -> Render
     var child = layout(w.children.at(i), e.children.at(i), cc)
     width = math.max(width, child.bounds.width)
     if w.kind == Kind.ListView {
-      child.bounds.y = height - w.offset
+      child.bounds.y = height
       height = height + child.bounds.height
     } else {
       height = math.max(height, child.bounds.height)
     }
     children.push(move child)
   }
-  if w.kind == Kind.ListView { return render_box(w, e.id, fit(c, c.max_width, c.max_height), move children) }
+  if w.kind == Kind.ListView {
+    let size = fit(c, c.max_width, c.max_height)
+    let maximum = limit(height - size.height)
+    var offset = w.offset
+    if !w.action.is_empty() { offset = math.min(offset, maximum) }
+    for i in 0..children.len() { children[i].bounds.y = children.at(i).bounds.y - offset }
+    var result = render_box(w, e.id, size, move children)
+    result.scroll_offset = offset
+    result.scroll_limit = maximum
+    return move result
+  }
   return render_box(w, e.id, fit(c, width, height), move children)
+}
+
+fn layout_flow(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
+  var children = List<RenderObject>.new()
+  var x = 0
+  var y = 0
+  var widest = 0
+  var line_height = 0
+  for i in 0..w.children.len() {
+    var child = layout(w.children.at(i), e.children.at(i), loose(c))
+    if i > 0 && x + w.amount + child.bounds.width > c.max_width {
+      y = y + line_height + w.offset
+      x = 0
+      line_height = 0
+    } else if i > 0 {
+      x = x + w.amount
+    }
+    child.bounds.x = x
+    child.bounds.y = y
+    x = x + child.bounds.width
+    widest = math.max(widest, x)
+    line_height = math.max(line_height, child.bounds.height)
+    children.push(move child)
+  }
+  return render_box(w, e.id, fit(c, widest, y + line_height), move children)
 }
 
 fn aligned(alignment: Alignment, extra: Int) -> Int {
@@ -572,6 +638,7 @@ fn layout_modal(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObj
 }
 
 fn layout(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
+  if w.kind == Kind.Flow { return layout_flow(w, e, c) }
   if w.kind == Kind.Grid { return layout_grid(w, e, c) }
   if w.kind == Kind.Modal { return layout_modal(w, e, c) }
   if w.kind == Kind.Row || w.kind == Kind.Column { return layout_flex(w, e, c) }
@@ -630,6 +697,34 @@ fn hit(node: view RenderObject, ox: Int, oy: Int, x: Int, y: Int) -> Int {
   return 0
 }
 
+fn scroll_hit(node: view RenderObject, ox: Int, oy: Int, x: Int, y: Int) -> Int {
+  let rect = absolute(node.bounds, ox, oy)
+  if !contains(rect, x, y) { return 0 }
+  var i = node.children.len()
+  while i > first_active_child(node) {
+    i = i - 1
+    let id = scroll_hit(node.children.at(i), rect.x, rect.y, x, y)
+    if id != 0 { return id }
+    if hit(node.children.at(i), rect.x, rect.y, x, y) != 0 { break }
+  }
+  if node.kind == Kind.ListView && node.scroll_limit > 0 && !node.action.is_empty() { return node.id }
+  return 0
+}
+
+fn scroll_request(node: view RenderObject, id: Int, delta: Int) -> Option<Event> {
+  if node.id == id {
+    if node.kind != Kind.ListView || node.action.is_empty() { return None }
+    let offset = math.clamp(node.scroll_offset.saturating_sub(delta), 0, node.scroll_limit)
+    if offset == node.scroll_offset { return None }
+    return Some(Event { kind: EventKind.Scroll, action: node.action.clone(), value: "{offset}" })
+  }
+  for i in first_active_child(node)..node.children.len() {
+    let event = scroll_request(node.children.at(i), id, delta)
+    if event.is_some() { return move event }
+  }
+  return None
+}
+
 fn find_target(node: view RenderObject, id: Int, target: mut Event) -> Bool {
   if id == 0 { return false }
   if id == node.id && active(node) {
@@ -656,7 +751,7 @@ fn collect(nodes: mut List<SemanticNode>, node: view RenderObject, clip: Rect, o
 }
 
 fn focusable(node: view SemanticNode) -> Bool {
-  return !node.action.is_empty() && (node.role == Role.Button || node.role == Role.TextField || node.role == Role.Tab)
+  return !node.action.is_empty() && (node.role == Role.Button || node.role == Role.TextField || node.role == Role.Tab || node.role == Role.Toggle)
 }
 
 pub struct Tree {
@@ -666,6 +761,9 @@ pub struct Tree {
   serial: Int,
   pressed: Int,
   focus: Int,
+  pointer_active: Bool,
+  scroll_target: Int,
+  pointer_y: Int,
 }
 
 pub fn tree(root: view Widget, width: Int, height: Int) -> Tree {
@@ -673,7 +771,7 @@ pub fn tree(root: view Widget, width: Int, height: Int) -> Tree {
   var serial = 1
   let elements = mount(root, serial)
   let render = layout(root, elements, viewport)
-  return Tree { elements: move elements, render: move render, viewport: viewport, serial: serial, pressed: 0, focus: 0 }
+  return Tree { elements: move elements, render: move render, viewport: viewport, serial: serial, pressed: 0, focus: 0, pointer_active: false, scroll_target: 0, pointer_y: 0 }
 }
 
 impl Tree {
@@ -710,7 +808,7 @@ impl Tree {
     return true
   }
 
-  /// Return the tap event for a button or tab selected with the keyboard.
+  /// Return the tap event for a focused button, tab, or toggle.
   fn keyboard_activate(view self) -> Option<Event> {
     let nodes = self.accessibility()
     for i in 0..nodes.len() {
@@ -736,13 +834,37 @@ impl Tree {
     return None
   }
 
-  fn pointer_down(mut self, x: Int, y: Int) { self.pressed = hit(self.render, 0, 0, x, y) }
+  fn pointer_down(mut self, x: Int, y: Int) {
+    self.pointer_active = true
+    self.pressed = hit(self.render, 0, 0, x, y)
+    self.scroll_target = scroll_hit(self.render, 0, 0, x, y)
+    self.pointer_y = y
+  }
 
-  fn pointer_cancel(mut self) { self.pressed = 0 }
+  /// Move the captured pointer. Dispatch each scroll event before sending the next move.
+  fn pointer_slide(mut self, y: Int) -> Option<Event> {
+    if self.scroll_target == 0 || y == self.pointer_y { return None }
+    let delta = y.saturating_sub(self.pointer_y)
+    self.pointer_y = y
+    self.pressed = 0
+    return scroll_request(self.render, self.scroll_target, delta)
+  }
+
+  fn pointer_cancel(mut self) {
+    self.pointer_active = false
+    self.pressed = 0
+    self.scroll_target = 0
+  }
 
   fn pointer_up(mut self, x: Int, y: Int) -> Option<Event> {
+    if !self.pointer_active { return None }
+    if self.scroll_target != 0 && y != self.pointer_y {
+      let event = self.pointer_slide(y)
+      self.pointer_cancel()
+      return move event
+    }
     let last = self.pressed
-    self.pressed = 0
+    self.pointer_cancel()
     if hit(self.render, 0, 0, x, y) != last { return None }
     if last == 0 { self.focus = 0; return None }
     var event = Event { kind: EventKind.Tap, action: String.new(), value: String.new() }

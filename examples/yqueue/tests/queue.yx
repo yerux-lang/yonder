@@ -1,0 +1,18 @@
+import yqueue
+import yonder as ui
+import yonder.painting
+
+test "demo updates the setting, reveals the last row, and finishes the upload" {
+  let screen = yqueue.demo()
+  let nodes = screen.accessibility()
+  var quiet = false
+  for i in 0..nodes.len() {
+    let node = nodes.at(i)
+    if node.role == ui.Role.Toggle && node.action.eq("quiet") { quiet = node.selected }
+  }
+  assert(quiet)
+  let output = painting.ascii(painting.display(screen.render))
+  assert(output.contains("6. File receipt"))
+  assert(!output.contains("1. Collect photos"))
+  assert(output.contains("Uploaded 100%"))
+}

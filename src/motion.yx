@@ -2,15 +2,46 @@
 // advances them one by one. Values are whole cells or percentages.
 pub enum Curve { Linear, EaseIn, EaseOut, EaseInOut }
 
-struct Animation { name: String, from: Int, to: Int, ticks: Int, elapsed: Int, curve: Curve, repeats: Bool }
+/// A destination and the number of ticks to reach it. Use the same destination to hold a value.
+pub struct Cue { destination: Int, ticks: Int, curve: Curve }
+
+struct Animation {
+  name: String,
+  initial: Int,
+  cues: List<Cue>,
+  current: Int,
+  elapsed: Int,
+  repeats: Bool,
+}
+
+fn duration(cue: view Cue) -> Int { return if cue.ticks < 1 { 1 } else { cue.ticks } }
+
+fn finished(a: view Animation) -> Bool {
+  return a.cues.is_empty() || (a.current == a.cues.len() - 1 && a.elapsed >= duration(a.cues.at(a.current)))
+}
 
 pub struct Scheduler { animations: List<Animation> }
 
 pub fn scheduler() -> Scheduler { return Scheduler { animations: List<Animation>.new() } }
 
-// progress `at` of `ticks`, in thousandths, bent by the curve
+fn progress(at: Int, ticks: Int) -> Int {
+  match at.checked_mul(1000) {
+    Some(scaled) => { return scaled / ticks }
+    None => {}
+  }
+  // Find the greatest thousandth whose first tick has passed.
+  var low = 0
+  var high = 1000
+  while high - low > 1 {
+    let middle = (low + high) / 2
+    let first_tick = ticks / 1000 * middle + (ticks % 1000 * middle + 999) / 1000
+    if first_tick <= at { low = middle } else { high = middle }
+  }
+  return low
+}
+
 fn eased(curve: Curve, at: Int, ticks: Int) -> Int {
-  let t = at * 1000 / ticks
+  let t = progress(at, ticks)
   match curve {
     Curve.Linear => { return t }
     Curve.EaseIn => { return t * t / 1000 }
@@ -20,6 +51,17 @@ fn eased(curve: Curve, at: Int, ticks: Int) -> Int {
       return 1000 - 2 * (1000 - t) * (1000 - t) / 1000
     }
   }
+}
+
+fn interpolate(from: Int, to: Int, progress: Int) -> Int {
+  // Split off the remainders so neither weighted endpoint can overflow.
+  let remaining = 1000 - progress
+  let tail = from % 1000 * remaining + to % 1000 * progress
+  let whole = from / 1000 * remaining + to / 1000 * progress + tail / 1000
+  // Round toward the starting value, matching the tick interpolation for small values.
+  if to > from && tail % 1000 < 0 { return whole - 1 }
+  if to < from && tail % 1000 > 0 { return whole + 1 }
+  return whole
 }
 
 impl Scheduler {
@@ -32,7 +74,14 @@ impl Scheduler {
 
   /// Starts (or restarts) `name`: from `from` to `to` in `ticks` ticks.
   fn start(mut self, name: view String, from: Int, to: Int, ticks: Int, curve: Curve) {
-    let animation = Animation { name: String.from(name), from: from, to: to, ticks: if ticks < 1 { 1 } else { ticks }, elapsed: 0, curve: curve, repeats: false }
+    var cues = List<Cue>.new()
+    cues.push(Cue { destination: to, ticks: ticks, curve: curve })
+    self.start_cues(name, from, move cues)
+  }
+
+  /// Starts a new path at `initial`. Each cue starts where the previous one ended.
+  fn start_cues(mut self, name: view String, initial: Int, cues: List<Cue>) {
+    let animation = Animation { name: name.clone(), initial: initial, cues: move cues, current: 0, elapsed: 0, repeats: false }
     let at = self.find(name)
     if at < 0 { self.animations.push(move animation) } else { self.animations.set(at, move animation) }
   }
@@ -40,7 +89,7 @@ impl Scheduler {
   /// Makes `name` start over each time it arrives.
   fn repeat(mut self, name: view String) {
     let at = self.find(name)
-    if at >= 0 { self.animations[at].repeats = true }
+    if at >= 0 && !self.animations.at(at).cues.is_empty() { self.animations[at].repeats = true }
   }
 
   fn stop(mut self, name: view String) {
@@ -52,11 +101,17 @@ impl Scheduler {
   fn tick(mut self) -> Bool {
     var moved = false
     for i in 0..self.animations.len() {
-      if self.animations.at(i).elapsed >= self.animations.at(i).ticks {
+      let current = self.animations.at(i).current
+      let elapsed = self.animations.at(i).elapsed
+      if finished(self.animations.at(i)) {
         if !self.animations.at(i).repeats { continue }
+        self.animations[i].current = 0
         self.animations[i].elapsed = 0
+      } else if elapsed >= duration(self.animations.at(i).cues.at(current)) {
+        self.animations[i].current = current + 1
+        self.animations[i].elapsed = 1
       } else {
-        self.animations[i].elapsed = self.animations.at(i).elapsed + 1
+        self.animations[i].elapsed = elapsed + 1
       }
       moved = true
     }
@@ -68,12 +123,17 @@ impl Scheduler {
     let at = self.find(name)
     if at < 0 { return otherwise }
     let a = self.animations.at(at)
-    return a.from + (a.to - a.from) * eased(a.curve, a.elapsed, a.ticks) / 1000
+    if a.cues.is_empty() { return a.initial }
+    let cue = a.cues.at(a.current)
+    if a.elapsed >= duration(cue) { return cue.destination }
+    var from = a.initial
+    if a.current > 0 { from = a.cues.at(a.current - 1).destination }
+    return interpolate(from, cue.destination, eased(cue.curve, a.elapsed, duration(cue)))
   }
 
   fn running(view self) -> Bool {
     for i in 0..self.animations.len() {
-      if self.animations.at(i).repeats || self.animations.at(i).elapsed < self.animations.at(i).ticks { return true }
+      if self.animations.at(i).repeats || !finished(self.animations.at(i)) { return true }
     }
     return false
   }

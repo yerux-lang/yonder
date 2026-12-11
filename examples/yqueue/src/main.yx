@@ -1,0 +1,15 @@
+import yqueue
+import yonder.painting
+import std.env
+import std.io
+
+fn main() {
+  let args = env.args()
+  let frame = yqueue.demo()
+  let display = painting.display(frame.render)
+  if args.len() > 1 && args.at(1).eq("--svg") {
+    let _ = io.write_stdout(painting.svg(display))
+  } else {
+    let _ = io.write_stdout(painting.ascii(display))
+  }
+}

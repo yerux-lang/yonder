@@ -1,0 +1,71 @@
+import yonder as ui
+import yonder.motion
+
+pub struct Queue {
+  offset: Int,
+  quiet: Bool,
+  clock: motion.Scheduler,
+}
+
+pub fn initial() -> Queue {
+  return Queue { offset: 0, quiet: false, clock: motion.scheduler() }
+}
+
+impl ui.StatefulWidget for Queue {
+  fn build(view self, _nav: view ui.Navigator) -> ui.Widget {
+    let theme = ui.material()
+    var controls = List<ui.Widget>.new()
+    controls.push(ui.setting_toggle(theme, "Quiet mode", "quiet", self.quiet))
+    controls.push(ui.elevated_button(theme, "Start upload", "upload"))
+
+    var messages = List<ui.Widget>.new()
+    messages.push(ui.text("1. Collect photos"))
+    messages.push(ui.text("2. Prepare archive"))
+    messages.push(ui.text("3. Check connection"))
+    messages.push(ui.text("4. Upload archive"))
+    messages.push(ui.text("5. Verify receipt"))
+    messages.push(ui.text("6. File receipt"))
+
+    let progress = self.clock.value("transfer", 0)
+    var page = List<ui.Widget>.new()
+    page.push(ui.flow(move controls, 2, 0))
+    page.push(ui.sized_box(24, 3, ui.scrolling_list(move messages, self.offset, "queue")))
+    page.push(ui.progress(theme, 24, progress))
+    page.push(ui.text("Uploaded {progress}%"))
+    return ui.scaffold(theme, ui.app_bar(theme, "Archive queue"), ui.column(move page, 0))
+  }
+
+  fn set_state(mut self, event: view ui.Event, _nav: mut ui.Navigator) {
+    if event.kind == ui.EventKind.Scroll && event.action.eq("queue") {
+      var offset = 0
+      if event.value.parse_int(offset) { self.offset = offset }
+      return
+    }
+    if event.kind != ui.EventKind.Tap { return }
+    if event.action.eq("quiet") { self.quiet = !self.quiet }
+    if event.action.eq("upload") {
+      var cues = List<motion.Cue>.new()
+      cues.push(motion.Cue { destination: 60, ticks: 2, curve: motion.Curve.EaseOut })
+      cues.push(motion.Cue { destination: 60, ticks: 1, curve: motion.Curve.Linear })
+      cues.push(motion.Cue { destination: 100, ticks: 2, curve: motion.Curve.Linear })
+      self.clock.start_cues("transfer", 0, move cues)
+    }
+  }
+
+  fn tick(mut self) -> Bool { return self.clock.tick() }
+}
+
+pub fn demo() -> ui.Tree {
+  var state = initial()
+  var nav = ui.navigator("queue")
+  var screen = ui.tree(state.build(nav), 24, 10)
+  assert(screen.focus_next(false))
+  assert(ui.activate(state, nav, screen))
+  assert(ui.press(state, nav, screen, "upload"))
+  screen.pointer_down(1, 5)
+  let moved = screen.pointer_slide(2).unwrap()
+  ui.dispatch(state, nav, screen, moved)
+  assert(screen.pointer_up(1, 2).is_none())
+  for i in 0..5 { assert(ui.frame(state, nav, screen)) }
+  return move screen
+}

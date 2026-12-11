@@ -12,6 +12,8 @@ temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
 yerux lock --locked
 yerux test --native tests
+yerux build --native bench/list.yx -o "$temp/list-bench"
+timeout 15s "$temp/list-bench"
 for manifest in examples/*/yerux.toml; do
   (
     cd "${manifest%/yerux.toml}"
@@ -33,6 +35,25 @@ for manifest in examples/*/yerux.toml; do
       "$temp/example" --open fixtures/dispatch.json --search market > "$temp/filtered.ascii"
       grep -Fq 'Stalls will open at 10 a.m.' "$temp/filtered.ascii"
     fi
+    case "${manifest%/yerux.toml}" in
+      examples/filecab)
+        mkdir "$temp/library"
+        printf 'mkdir New folder\nopen New folder\nup\nquit\n' |
+          "$temp/example" --open "$temp/library" --browse > "$temp/browse.ascii"
+        test -d "$temp/library/New folder"
+        grep -Fq 'New folder' "$temp/browse.ascii"
+        ;;
+      examples/inkpad)
+        printf '# Revised\nA **bold** note.\n' > "$temp/inkpad.md"
+        "$temp/example" --edit --write "$temp/saved.md" --svg < "$temp/inkpad.md" > "$temp/inkpad.svg"
+        diff -u "$temp/inkpad.md" "$temp/saved.md"
+        grep -Fq 'font-weight="bold"' "$temp/inkpad.svg"
+        ;;
+      examples/lightbox)
+        "$temp/example" --play 3 > "$temp/slideshow.ascii"
+        grep -Fq '2 / 2   night.png' "$temp/slideshow.ascii"
+        ;;
+    esac
     if [[ "${manifest%/yerux.toml}" == "examples/taskdesk" ]]; then
       python3 tests/protocol.py "$temp/example"
       if [[ "${YONDER_GTK_SMOKE:-0}" == 1 ]]; then
@@ -46,3 +67,7 @@ for manifest in examples/*/yerux.toml; do
     fi
   )
 done
+
+if [[ "${YONDER_GTK_SMOKE:-0}" == 1 ]]; then
+  /usr/bin/python3 tools/pixel_smoke.py
+fi

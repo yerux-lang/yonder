@@ -1,0 +1,28 @@
+import lightbox
+import yonder as ui
+import yonder.raster
+import yonder.test as t
+
+test "load PNG artwork and advance the slideshow on the third tick" {
+  var paths = List<String>.new()
+  paths.push(String.from("fixtures/dawn.png"))
+  paths.push(String.from("fixtures/night.png"))
+  var app = lightbox.viewer(paths).unwrap()
+  var nav = ui.navigator("viewer")
+  var scene = ui.tree(app.build(nav), 56, 23)
+  let _ = ui.press(app, nav, scene, "play")
+  assert(!ui.frame(app, nav, scene))
+  assert(!ui.frame(app, nav, scene))
+  assert(ui.frame(app, nav, scene))
+  assert(app.active == 1)
+  let _ = ui.press(app, nav, scene, "prev")
+  assert(app.active == 0)
+  var tester = t.tester(56, 23)
+  tester.pump_widget(app.build(nav))
+  tester.expect(t.role(ui.Role.Image), 1)
+  tester.expect(t.label("dawn.png"), 1)
+  assert(tester.svg().contains("data:image/png;base64,iVBORw"))
+  assert(raster.png("yerux.toml").is_err())
+  assert(t.golden_png("fixtures/dawn.png", "fixtures/dawn.png").unwrap())
+  assert(!t.golden_png("fixtures/dawn.png", "fixtures/night.png").unwrap())
+}

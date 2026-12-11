@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="576" height="384" viewBox="0 0 576 384">
+  <rect x="0" y="0" width="576" height="48" fill="#245463"/>
+  <text x="8" y="30" fill="#ffffff" font-family="monospace" font-size="16" font-weight="bold" xml:space="preserve" textLength="96" lengthAdjust="spacingAndGlyphs">File Cabinet</text>
+  <text x="0" y="76" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="128" lengthAdjust="spacingAndGlyphs">fixtures/library</text>
+  <text x="0" y="108" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="32" lengthAdjust="spacingAndGlyphs">Pick</text>
+  <rect x="88" y="96" width="240" height="16" fill="#4a6874"/>
+  <text x="96" y="108" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="32" lengthAdjust="spacingAndGlyphs">Name</text>
+  <rect x="336" y="96" width="240" height="16" fill="#4a6874"/>
+  <text x="344" y="108" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="32" lengthAdjust="spacingAndGlyphs">Kind</text>
+  <rect x="0" y="128" width="80" height="16" fill="#4a6874"/>
+  <text x="8" y="140" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="24" lengthAdjust="spacingAndGlyphs">[ ]</text>
+  <text x="88" y="140" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="80" lengthAdjust="spacingAndGlyphs">README.txt</text>
+  <text x="336" y="140" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="32" lengthAdjust="spacingAndGlyphs">File</text>
+  <rect x="0" y="160" width="80" height="16" fill="#4a6874"/>
+  <text x="8" y="172" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="24" lengthAdjust="spacingAndGlyphs">[ ]</text>
+  <text x="88" y="172" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="104" lengthAdjust="spacingAndGlyphs">inventory.txt</text>
+  <text x="336" y="172" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="32" lengthAdjust="spacingAndGlyphs">File</text>
+  <rect x="0" y="192" width="80" height="16" fill="#4a6874"/>
+  <text x="8" y="204" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="24" lengthAdjust="spacingAndGlyphs">[ ]</text>
+  <text x="88" y="204" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="64" lengthAdjust="spacingAndGlyphs">projects</text>
+  <text x="336" y="204" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="48" lengthAdjust="spacingAndGlyphs">Folder</text>
+  <rect x="0" y="224" width="80" height="16" fill="#245463"/>
+  <text x="8" y="236" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="64" lengthAdjust="spacingAndGlyphs">Previous</text>
+  <text x="88" y="236" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="88" lengthAdjust="spacingAndGlyphs">Page 1 of 1</text>
+  <rect x="184" y="224" width="48" height="16" fill="#245463"/>
+  <text x="192" y="236" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="32" lengthAdjust="spacingAndGlyphs">Next</text>
+  <rect x="0" y="256" width="32" height="16" fill="#245463"/>
+  <text x="8" y="268" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="16" lengthAdjust="spacingAndGlyphs">Up</text>
+  <rect x="40" y="256" width="120" height="16" fill="#245463"/>
+  <text x="48" y="268" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="104" lengthAdjust="spacingAndGlyphs">Open selected</text>
+  <text x="0" y="300" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="216" lengthAdjust="spacingAndGlyphs">Select a row, then open it.</text>
+</svg>

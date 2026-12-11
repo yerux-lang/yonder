@@ -1,0 +1,57 @@
+import filecab
+import std.env
+import std.io
+import yonder as ui
+import yonder.painting
+
+fn output(state: view filecab.Cabinet, nav: view ui.Navigator, svg: Bool) {
+  let scene = ui.tree(state.build(nav), 72, 24)
+  let display = painting.display(scene.render)
+  let _ = io.write_stdout(if svg { painting.svg(display) } else { painting.ascii(display) })
+}
+
+fn run(args: view List<String>) -> Result<Int, String> {
+  var directory = String.from("fixtures/library")
+  var svg = false
+  var browse = false
+  var i = 1
+  while i < args.len() {
+    let arg = args.at(i)
+    if arg.eq("--svg") { svg = true }
+    else if arg.eq("--browse") { browse = true }
+    else if arg.eq("--open") && i + 1 < args.len() { i = i + 1; directory = args.at(i).clone() }
+    else { return Err("Usage: filecab [--open DIR] [--browse] [--svg]") }
+    i = i + 1
+  }
+  if browse && svg { return Err("Browse mode renders in the terminal") }
+  var state = filecab.cabinet(directory)?
+  let nav = ui.navigator("files")
+  output(state, nav, svg)
+  if !browse { return Ok(0) }
+  while true {
+    let _ = io.write_stdout("open NAME / up / mkdir NAME / quit> ")
+    match io.read_line().map_err(|err| err.show())? {
+      Some(input) => {
+        let line = move input
+        if line.eq("quit") { break }
+        let result = if line.eq("up") { state.up() }
+          else if line.starts_with("open ") { state.open(line.slice(5, line.len())) }
+          else if line.starts_with("mkdir ") { state.make_folder(line.slice(6, line.len())) }
+          else { Err("Unknown command") }
+        match move result {
+          Ok(_) => { output(state, nav, false) }
+          Err(err) => { let _ = io.write_stderr("{err}\n") }
+        }
+      }
+      None => { break }
+    }
+  }
+  return Ok(0)
+}
+
+fn main() {
+  match run(env.args()) {
+    Ok(_) => {}
+    Err(err) => { let _ = io.write_stderr("{err}\n"); io.exit(1) }
+  }
+}

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- Expose hierarchical semantics, focus by semantic ID, a dual-color SVG focus outline, and contrast and label audits. Task Desk provides native GTK screen-reader controls.
+- Add scoped English, Spanish and Arabic catalogs with date and fixed-point number formatting, plus mirrored Arabic geometry.
+- Add exact SVG and PNG golden APIs and a headless SVG-to-PNG adapter. Linux CI checks GTK labels and activation, raster pixels, and terminal and SVG example captures.
+- Add sortable, selectable and paginated tables, expandable trees, step controls, tabbed content, bottom panels, tooltips and context menus.
+- Benchmark building and exporting fixed-height windows over 10,000 logical rows.
+- Add Inkpad Markdown editing and preview, File Cabinet directory browsing and folder creation, and the Lightbox PNG slideshow.
+
 ## 0.4.0
 
 - Add anchored stack children, aligned wrapping, weighted widget tables, aspect and bounds constraints, fitted scaling, safe insets and width breakpoints.

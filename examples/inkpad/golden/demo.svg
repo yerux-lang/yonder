@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="336" viewBox="0 0 560 336">
+  <rect x="0" y="0" width="560" height="48" fill="#245463"/>
+  <text x="8" y="30" fill="#ffffff" font-family="monospace" font-size="16" font-weight="bold" xml:space="preserve" textLength="48" lengthAdjust="spacingAndGlyphs">Inkpad</text>
+  <rect x="0" y="64" width="64" height="16" fill="#4a6874"/>
+  <text x="8" y="76" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="48" lengthAdjust="spacingAndGlyphs">Source</text>
+  <rect x="72" y="64" width="72" height="16" fill="#245463"/>
+  <text x="80" y="76" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="56" lengthAdjust="spacingAndGlyphs">Preview</text>
+  <text x="0" y="110" fill="#245463" font-family="monospace" font-size="16" font-weight="bold" xml:space="preserve" textLength="88" lengthAdjust="spacingAndGlyphs">Field notes</text>
+  <text x="0" y="140" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="16" lengthAdjust="spacingAndGlyphs">A </text>
+  <text x="16" y="140" fill="#17242a" font-family="monospace" font-size="13" font-weight="bold" xml:space="preserve" textLength="40" lengthAdjust="spacingAndGlyphs">draft</text>
+  <text x="56" y="140" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="128" lengthAdjust="spacingAndGlyphs"> from the coast.</text>
+  <text x="0" y="172" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="112" lengthAdjust="spacingAndGlyphs">• Log the wind</text>
+  <text x="0" y="188" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="128" lengthAdjust="spacingAndGlyphs">• Check the tide</text>
+  <text x="0" y="220" fill="#245463" font-family="monospace" font-size="13" font-style="italic" xml:space="preserve" textLength="216" lengthAdjust="spacingAndGlyphs">Start with the short route.</text>
+  <rect x="0" y="240" width="80" height="16" fill="#4a6874"/>
+  <text x="0" y="252" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="80" lengthAdjust="spacingAndGlyphs">north pier</text>
+</svg>

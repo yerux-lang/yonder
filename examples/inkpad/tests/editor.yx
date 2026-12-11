@@ -1,0 +1,15 @@
+import inkpad
+import yonder as ui
+import yonder.test as harness
+
+test "Markdown editing flows through the source tab and repaints styled preview" {
+  var model = inkpad.pad("# Draft\nA **strong** note.\n")
+  var nav = ui.navigator("inkpad")
+  var scene = harness.tester(70, 21)
+  scene.pump_widget(model.build(nav))
+  assert(scene.svg().contains("font-weight=\"bold\"") && scene.ascii().contains("A strong note."))
+  assert(ui.press(model, nav, scene.tree, "source") && ui.press(model, nav, scene.tree, "edit"))
+  assert(ui.edit(model, nav, scene.tree, "# Revised\n> New note", true))
+  assert(ui.press(model, nav, scene.tree, "preview"))
+  assert(scene.ascii().contains("Revised") && scene.svg().contains("font-style=\"italic\""))
+}

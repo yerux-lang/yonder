@@ -1,0 +1,57 @@
+import inkpad
+import yonder as ui
+import yonder.painting
+import std.env
+import std.fs
+import std.io
+
+fn run(args: view List<String>) -> Result<Int, String> {
+  var source = String.from("fixtures/welcome.md")
+  var output = String.new()
+  var edit = false
+  var svg = false
+  var i = 1
+  while i < args.len() {
+    let arg = args.at(i)
+    if arg.eq("--svg") { svg = true }
+    else if arg.eq("--edit") { edit = true }
+    else if arg.eq("--open") && i + 1 < args.len() { i = i + 1; source = args.at(i).clone() }
+    else if arg.eq("--write") && i + 1 < args.len() { i = i + 1; output = args.at(i).clone() }
+    else { return Err("Usage: inkpad [--open FILE] [--edit] [--write FILE] [--svg]") }
+    i = i + 1
+  }
+  let initial = fs.read_to_string_limit(source, 65536).map_err(|err| err.show())?
+  var state = inkpad.pad(initial)
+  var nav = ui.navigator("inkpad")
+  var scene = ui.tree(state.build(nav), 70, 21)
+  if edit {
+    var edited = String.new()
+    while true {
+      let input = io.read_line().map_err(|err| err.show())?
+      match move input {
+        Some(line) => {
+          if edited.len() + line.len() >= 65536 { return Err("Markdown is limited to 64 KiB") }
+          edited.push_str(line)
+          edited.push_char('\n')
+        }
+        None => { break }
+      }
+    }
+    let _ = ui.press(state, nav, scene, "source")
+    let _ = ui.press(state, nav, scene, "edit")
+    let _ = ui.edit(state, nav, scene, edited, true)
+    let _ = ui.press(state, nav, scene, "preview")
+  }
+  if !output.is_empty() { let _ = fs.write(output, state.draft.content).map_err(|err| err.show())? }
+  let drawing = painting.display(scene.render)
+  let result = if svg { painting.svg(drawing) } else { painting.ascii(drawing) }
+  let _ = io.write_stdout(result)
+  return Ok(0)
+}
+
+fn main() {
+  match run(env.args()) {
+    Ok(_) => {}
+    Err(err) => { let _ = io.write_stderr("{err}\n"); io.exit(1) }
+  }
+}

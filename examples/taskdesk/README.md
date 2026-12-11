@@ -22,6 +22,11 @@ yerux build --native src/main.yx -o ./taskdesk
   heading with the wheel or trackpad. Tab and Shift+Tab move focus, Space or
   Enter activate the focused button, and Escape returns from the editor.
 
+Turn on **Screen reader view** to use GTK's accessible controls with
+action labels from the Yonder semantics tree. In the canvas view, keyboard
+focus has a high-contrast outline. Set `YONDER_GTK_SMOKE=1` when running
+`check.sh` in a graphical session to verify native labels and activation.
+
 Changes are written to `$XDG_DATA_HOME/yonder-taskdesk/tasks.json`, with
 `~/.local/share/yonder-taskdesk/tasks.json` as the fallback. Pass
 `--data /path/to/tasks.json` to choose a different file. The host locks the file

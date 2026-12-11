@@ -1,0 +1,127 @@
+import std.fs
+import yonder as ui
+import yonder.components
+import yonder.skin
+
+pub struct Cabinet {
+  location: String,
+  history: List<String>,
+  entries: List<fs.DirEntry>,
+  table: components.Ledger,
+  selected: String,
+  details: String,
+}
+
+fn describe(kind: fs.FileKind) -> String {
+  if kind == fs.FileKind.Dir { return "Folder" }
+  if kind == fs.FileKind.File { return "File" }
+  if kind == fs.FileKind.Symlink { return "Link" }
+  return "Other"
+}
+
+fn listing(path: view String) -> Result<(List<fs.DirEntry>, components.Ledger), String> {
+  let entries = fs.read_dir_entries_utf8(path).map_err(|err| err.show())?
+  var records = List<components.Record>.new()
+  for i in 0..entries.len() {
+    let entry = entries.at(i)
+    var cells = List<String>.new()
+    cells.push(entry.name.clone())
+    cells.push(describe(entry.kind))
+    records.push(components.record(entry.name, move cells))
+  }
+  return Ok((move entries, components.ledger(move records, 4)))
+}
+
+pub fn cabinet(path: view String) -> Result<Cabinet, String> {
+  let (entries, table) = listing(path)?
+  return Ok(Cabinet {
+    location: path.clone(), history: List<String>.new(), entries: move entries,
+    table: move table, selected: String.new(),
+    details: String.from("Select a row, then open it."),
+  })
+}
+
+impl Cabinet {
+  fn visit(mut self, path: view String) -> Result<Int, String> {
+    let (entries, table) = listing(path)?
+    self.location = path.clone()
+    self.entries = move entries
+    self.table = move table
+    self.selected = String.new()
+    self.details = String.from("Select a row, then open it.")
+    return Ok(0)
+  }
+
+  fn open(mut self, name: view String) -> Result<Int, String> {
+    for i in 0..self.entries.len() {
+      if !self.entries.at(i).name.eq(name) { continue }
+      let path = "{self.location}/{name}"
+      let metadata = fs.symlink_metadata(path).map_err(|err| err.show())?
+      if metadata.kind == fs.FileKind.Dir {
+        let previous = self.location.clone()
+        let _ = self.visit(path)?
+        self.history.push(move previous)
+      } else {
+        self.details = "{name}  {describe(metadata.kind)}  {metadata.size} bytes"
+      }
+      return Ok(0)
+    }
+    return Err("Entry does not exist: {name}")
+  }
+
+  fn up(mut self) -> Result<Int, String> {
+    if self.history.is_empty() { return Ok(0) }
+    let previous = self.history.at(self.history.len() - 1).clone()
+    let _ = self.visit(previous)?
+    let _ = self.history.pop()
+    return Ok(0)
+  }
+
+  fn make_folder(mut self, name: view String) -> Result<Int, String> {
+    if name.is_empty() || name.eq(".") || name.eq("..") || name.contains("/") || name.contains("\\") {
+      return Err("Use a single folder name")
+    }
+    for i in 0..name.len() { if name.byte(i) == 0 { return Err("Folder names cannot contain NUL") } }
+    let path = "{self.location}/{name}"
+    let _ = fs.create_dir(path).map_err(|err| err.show())?
+    let location = self.location.clone()
+    return self.visit(location)
+  }
+}
+
+impl ui.StatefulWidget for Cabinet {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let tokens = skin.standard(false)
+    var columns = List<String>.new()
+    columns.push(String.from("Name"))
+    columns.push(String.from("Kind"))
+    var actions = List<ui.Widget>.new()
+    let up = if self.history.is_empty() { "" } else { "up" }
+    let open = if self.selected.is_empty() { "" } else { "open" }
+    actions.push(ui.elevated_button(tokens.roles, "Up", up))
+    actions.push(ui.elevated_button(tokens.roles, "Open selected", open))
+    var parts = List<ui.Widget>.new()
+    parts.push(skin.banner(tokens, "File Cabinet", "", "", "", ""))
+    parts.push(ui.text(self.location))
+    parts.push(self.table.build(tokens.roles, columns, "files"))
+    parts.push(ui.row(move actions, 1))
+    parts.push(ui.text(self.details))
+    return ui.column(move parts, 1)
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    if self.table.handle(event, "files") {
+      if event.action.eq("files:select") {
+        self.selected = if self.table.selected.contains(event.value) { event.value.clone() } else { String.new() }
+      }
+      return
+    }
+    if event.action.eq("up") {
+      match self.up() { Ok(_) => {} Err(err) => { self.details = move err } }
+    }
+    if event.action.eq("open") {
+      let selected = self.selected.clone()
+      match self.open(selected) { Ok(_) => {} Err(err) => { self.details = move err } }
+    }
+  }
+}

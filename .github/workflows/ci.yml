@@ -13,8 +13,14 @@ jobs:
         run: |
           curl -fsSL https://raw.githubusercontent.com/yerux-lang/yerux/v2.0.0/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install GTK and headless rendering dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gir1.2-gtk-3.0 librsvg2-common python3-gi xvfb xauth
       - name: Test package and examples
-        run: bash check.sh
+        env:
+          YONDER_GTK_SMOKE: '1'
+        run: xvfb-run -a bash check.sh
       - name: Upload reproducible captures
         uses: actions/upload-artifact@v4
         with:

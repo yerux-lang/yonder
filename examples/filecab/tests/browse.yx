@@ -1,0 +1,22 @@
+import filecab
+import yonder as ui
+import yonder.test as t
+
+test "browse directories and report file metadata" {
+  var app = filecab.cabinet("fixtures/library").unwrap()
+  var nav = ui.navigator("files")
+  var scene = ui.tree(app.build(nav), 72, 24)
+  let selection = scene.locate("files:select")
+  assert(selection.is_some())
+  assert(app.open("projects").is_ok())
+  assert(app.location.ends_with("/projects"))
+  assert(app.open("notes.txt").is_ok())
+  assert(app.details.contains("30 bytes"))
+  assert(app.up().is_ok())
+  assert(app.location.eq("fixtures/library"))
+  assert(app.open("../README.txt").is_err())
+  assert(app.make_folder("../escape").is_err())
+  var tester = t.tester(72, 24)
+  tester.pump_widget(app.build(nav))
+  tester.expect(t.role(ui.Role.ColumnHeader), 2)
+}

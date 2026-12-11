@@ -1,0 +1,89 @@
+import yonder as ui
+import yonder.components
+import yonder.skin
+import yonder.textwork
+
+pub struct Pad { draft: textwork.Editor, page: String, offset: Int }
+
+pub fn pad(source: view String) -> Pad {
+  return Pad { draft: textwork.editing(source), page: String.from("preview"), offset: 0 }
+}
+
+fn emphasis(line: view String, tokens: view skin.Tokens) -> ui.Widget {
+  var parts = List<textwork.Run>.new()
+  var start = 0
+  var i = 0
+  var bold = false
+  var italic = false
+  while i < line.len() {
+    if line.byte(i) == 42 {
+      if i > start {
+        var face = tokens.type.body
+        face.bold = bold
+        face.italic = italic
+        parts.push(textwork.run(line.slice(start, i), tokens.roles.on_surface, face))
+      }
+      if i + 1 < line.len() && line.byte(i + 1) == 42 { bold = !bold; i = i + 1 }
+      else { italic = !italic }
+      start = i + 1
+    }
+    i = i + 1
+  }
+  if start < line.len() {
+    var face = tokens.type.body
+    face.bold = bold
+    face.italic = italic
+    parts.push(textwork.run(line.slice(start, line.len()), tokens.roles.on_surface, face))
+  }
+  return textwork.styled_line(parts)
+}
+
+pub fn preview(source: view String, tokens: view skin.Tokens, offset: Int) -> ui.Widget {
+  let lines = source.split("\n")
+  var code = false
+  var body = List<ui.Widget>.new()
+  for i in 0..lines.len() {
+    let line = lines.at(i)
+    if line.starts_with("```") { code = !code; continue }
+    if code {
+      body.push(ui.container(tokens.roles.outline, ui.colored_text(line, tokens.roles.on_primary)))
+    } else if line.starts_with("# ") || line.starts_with("## ") {
+      let start = if line.starts_with("## ") { 3 } else { 2 }
+      body.push(ui.styled_text(line.slice(start, line.len()), tokens.roles.primary, tokens.type.heading))
+    } else if line.starts_with("- ") {
+      body.push(emphasis("• {line.slice(2, line.len())}", tokens))
+    } else if line.starts_with("> ") {
+      var face = tokens.type.body
+      face.italic = true
+      body.push(ui.styled_text(line.slice(2, line.len()), tokens.roles.primary, face))
+    } else if line.is_empty() { body.push(ui.text("")) }
+    else { body.push(emphasis(line, tokens)) }
+  }
+  return ui.sized_box(66, 13, ui.scrolling_list(move body, offset, "preview-scroll"))
+}
+
+impl ui.StatefulWidget for Pad {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let tokens = skin.standard(false)
+    var tabs = List<ui.Tab>.new()
+    tabs.push(ui.Tab { label: String.from("Source"), action: String.from("source") })
+    tabs.push(ui.Tab { label: String.from("Preview"), action: String.from("preview") })
+    let content = if self.page.eq("source") {
+      textwork.editor_view(self.draft, tokens.roles, "Markdown source", "edit", 13, 66, true)
+    } else { preview(self.draft.content, tokens, self.offset) }
+    var body = List<ui.Widget>.new()
+    body.push(skin.banner(tokens, "Inkpad", "", "", "", ""))
+    body.push(components.tab_deck(tokens.roles, tabs, self.page, move content))
+    return ui.column(move body, 1)
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    if event.action.eq("source") || event.action.eq("preview") { self.page = event.action.clone(); return }
+    if event.action.eq("preview-scroll") { let _ = event.value.parse_int(self.offset); return }
+    if event.action.eq("edit") {
+      self.draft.set_text(event.value)
+      self.draft.reveal(13, 66)
+      self.offset = 0
+    }
+  }
+}

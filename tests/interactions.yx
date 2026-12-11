@@ -1,0 +1,64 @@
+import yonder as ui
+import gestures
+import interactions as drag
+import touch
+
+test "drag only starts at a handle and reorders an owned row" {
+  let theme = ui.material()
+  var widgets = List<ui.Widget>.new()
+  widgets.push(drag.reorder_row(theme, "a", ui.text("First row"), "Move first row", "drag:a", "row:a"))
+  widgets.push(ui.text("Spacer"))
+  widgets.push(ui.elevated_button(theme, "Second row", "row:b"))
+  var screen = ui.tree(ui.column(move widgets, 2), 26, 12)
+  let (sx, sy) = screen.locate("drag:a").unwrap()
+  let (tx, ty) = screen.locate("row:b").unwrap()
+  var pointer = gestures.pointer(500, 300)
+  drag.bind_reorder(pointer, "drag:", "row:", "example")
+  let _ = pointer.down(screen, sx, sy, 0)
+  let _ = pointer.move_to(screen, tx, ty)
+  let ends = pointer.up(screen, tx, ty, 50)
+  assert(ends.len() == 1 && ends.at(0).kind == ui.EventKind.Drop)
+  assert(ends.at(0).action.eq("row:b") && ends.at(0).value.eq("drag:a"))
+  var rows = List<String>.new()
+  rows.push("first")
+  rows.push("second")
+  assert(drag.reorder(rows, 0, 1))
+  assert(rows.at(1).eq("first") && !drag.reorder(rows, 0, 4))
+  var swipe = drag.swipe(4)
+  swipe.down(10, 10)
+  assert(drag.swipe_dismiss(rows, 0, swipe, 16, 10, drag.Direction.Left).is_none())
+  swipe.down(10, 10)
+  assert(drag.swipe_dismiss(rows, 0, swipe, 4, 10, drag.Direction.Left).unwrap().eq("second"))
+  let row = drag.dismissible(theme, ui.text(rows.at(0)), "Remove first", "remove:a")
+  assert(ui.tree(row, 32, 4).locate("remove:a").is_some())
+  assert(drag.dismiss(rows, -1).is_none())
+}
+
+test "swipes are one-shot horizontal gestures and carousel controls are bounded" {
+  var swipe = drag.swipe(6)
+  swipe.down(10, 10)
+  assert(swipe.up(0, 25).is_none())
+  swipe.down(10, 10)
+  let direction = swipe.up(2, 12).unwrap()
+  assert(direction == drag.Direction.Left && swipe.up(0, 10).is_none())
+  var pages = drag.pages(2)
+  assert(pages.swipe(direction) && !pages.swipe(direction))
+  let screen = ui.tree(drag.carousel(ui.material(), pages, "gallery", |i| ui.text("Slide {i}")), 32, 8)
+  assert(screen.locate("gallery:previous").is_some() && screen.locate("gallery:next").is_none())
+  let previous = ui.Event { kind: ui.EventKind.Tap, action: String.from("gallery:previous"), value: String.new() }
+  assert(pages.event(previous, "gallery") && pages.index == 0)
+  pages.resize(0)
+  assert(!pages.select(0))
+}
+
+test "small pixel deltas accumulate across drag and inertial ticks" {
+  var surface = touch.surface()
+  var scroll = touch.scroll_motion(16.0)
+  assert(surface.down(1, 0.0, 60.0, 10))
+  assert(scroll.pan(surface.move_to(1, 0.0, 51.0, 20).unwrap()) == 0)
+  assert(scroll.pan(surface.move_to(1, 0.0, 40.0, 30).unwrap()) == 1)
+  assert(surface.up(1, 40))
+  assert(scroll.pan(surface.advance(72).unwrap()) >= 1)
+  surface.cancel()
+  assert(surface.advance(104).is_none())
+}

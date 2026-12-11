@@ -38,6 +38,9 @@ class Desktop:
         self.rendering = False
         self.failed = False
         self.scroll_remainder = 0.0
+        self.contacts = {}
+        self.contact_id = 0
+        self.touch_tap = None
         self.canvas = Gtk.EventBox()
         self.image = Gtk.Image()
         self.canvas.add(self.image)
@@ -46,12 +49,13 @@ class Desktop:
         self.canvas.add_events(
             Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK
             | Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.SCROLL_MASK
-            | Gdk.EventMask.SMOOTH_SCROLL_MASK
+            | Gdk.EventMask.SMOOTH_SCROLL_MASK | Gdk.EventMask.TOUCH_MASK
         )
         self.canvas.connect("button-press-event", self.on_down)
         self.canvas.connect("button-release-event", self.on_up)
         self.canvas.connect("motion-notify-event", self.on_move)
         self.canvas.connect("scroll-event", self.on_scroll)
+        self.canvas.connect("touch-event", self.on_touch)
 
         self.entry = Gtk.Entry(placeholder_text="Task title")
         self.entry.get_accessible().set_name("Task title")
@@ -184,6 +188,44 @@ class Desktop:
             self.request("move", **self.position(event))
         return False
 
+    def on_touch(self, _canvas, event):
+        sequence = event.get_event_sequence()
+        position = self.position(event)
+        point = (int(event.x), int(event.y))
+        data = {**position, "px": point[0], "py": point[1]}
+        if event.type == Gdk.EventType.TOUCH_BEGIN:
+            if sequence in self.contacts:
+                return True
+            first = not self.contacts
+            self.contact_id += 1
+            self.contacts[sequence] = (self.contact_id, point)
+            self.touch_tap = point if first else None
+            self.request("touch-down", id=self.contact_id, first=first, **data)
+        elif sequence in self.contacts:
+            ident, previous = self.contacts[sequence]
+            if self.touch_tap is not None:
+                dx = point[0] - self.touch_tap[0]
+                dy = point[1] - self.touch_tap[1]
+                if dx * dx + dy * dy >= 36:
+                    self.touch_tap = None
+            if event.type == Gdk.EventType.TOUCH_UPDATE:
+                if self.touch_tap is None and point != previous:
+                    self.contacts[sequence] = (ident, point)
+                    self.request("touch-move", id=ident, **data)
+            elif event.type == Gdk.EventType.TOUCH_END:
+                del self.contacts[sequence]
+                tap = not self.contacts and self.touch_tap is not None
+                if not tap and point != previous:
+                    self.request("touch-move", id=ident, **data)
+                self.request("touch-up", id=ident, **data)
+                if tap:
+                    self.request("down", **position)
+                    self.request("up", **position)
+                self.touch_tap = None
+            elif event.type == Gdk.EventType.TOUCH_CANCEL:
+                self.cancel_input()
+        return True
+
     def on_scroll(self, _canvas, event):
         if event.direction == Gdk.ScrollDirection.SMOOTH:
             ok, _, dy = event.get_scroll_deltas()
@@ -219,9 +261,14 @@ class Desktop:
         return True
 
     def on_focus_out(self, _window, _event):
-        self.pressed = False
-        self.request("cancel")
+        self.cancel_input()
         return False
+
+    def cancel_input(self):
+        self.pressed = False
+        self.contacts.clear()
+        self.touch_tap = None
+        self.request("cancel")
 
     def on_text(self, entry):
         if not self.rendering:

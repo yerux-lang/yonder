@@ -12,6 +12,7 @@ then choose an output host. The same state and tests can run headlessly.
 | `Row`, `Column`, `Flex`, `Expanded`, `Stack` | `row`, `column`, `flex`, `expanded`, `stack` | Sizes use integer cells. Constraints go down and sizes come back up. |
 | `LayoutBuilder`, `SafeArea`, `GridView` | `by_width`, `inset_area`, `grid` or `matrix` | Supply breakpoints and safe insets from your app or host. |
 | `ListView.builder`, pinned header | `virtual_list`, `pinned_feed` | Keep a controlled offset and fixed row height. |
+| `ReorderableListView`, `Dismissible`, `PageView` | `interactions` | Bind reorder handles, forward captured swipe events and keep the selected page in state. |
 | `TextEditingController`, `Form` | Controlled fields, `forms`, `textwork` | Route host text edits explicitly, including composition when needed. |
 | `Navigator`, `ModalRoute` | `Navigator`, `route_view`, `dialog` | Model route names and restoration data in the app. |
 | `CustomPainter`, `Canvas` | `painted_board`, `vector.Picture` | Emit portable drawing commands and render SVG through `painting`. |

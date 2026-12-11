@@ -96,5 +96,26 @@ def main(executable):
         assert json.loads(store.read_text())["tasks"] == []
 
 
+        store.write_text(json.dumps({"version": 1, "tasks": [
+            {"id": i, "title": f"Touch row {i:02}", "done": False}
+            for i in range(1, 25)
+        ]}))
+        with connect(executable, store) as send:
+            frame = send("frame")
+            pos = coordinates(frame, "task:4")
+            coords = {"x": pos["x"], "y": pos["y"], "px": pos["x"] * 8}
+            y = pos["y"] * 16
+            send("touch-down", id=11, first=True, py=y, ms=100, **coords)
+            send("touch-down", id=22, py=y + 20, ms=101, **coords)
+            assert send("touch-move", id=11, py=y - 32, ms=121, **coords)["svg"] != frame["svg"]
+            send("touch-up", id=22, ms=122)
+            moved = send("touch-move", id=11, py=y - 64, ms=140, **coords)
+            send("touch-up", id=11, ms=150)
+            coast = send("tick", ms=198)
+            assert coast["svg"] != moved["svg"], coast
+            send("cancel", ms=200)
+            assert send("tick", ms=250) == {}
+
+
 if __name__ == "__main__":
     main(sys.argv[1])

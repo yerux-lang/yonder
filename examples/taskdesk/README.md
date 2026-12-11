@@ -35,3 +35,10 @@ for the session, and the app replaces it atomically after each successful change
 Run the compiled executable without arguments to print the demo or pass
 `--svg` for its SVG frame. The root `check.sh` verifies both captures and
 replays desktop input across a process restart.
+
+GTK forwards distinct GDK touch sequences to the Yerux process. Drag inside the
+task list and release to coast; a fresh touch, wheel movement or focus loss
+stops the coast. A stationary single contact taps. Two-contact movement pans
+by the contact midpoint. The recognizer supplies focal zoom to hosts that
+implement it; Task Desk uses the pan. The GTK smoke exercises synthetic
+sequences and the process test verifies motion without touchscreen hardware.

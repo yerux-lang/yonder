@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Route distinct GTK touch contacts through the native Task Desk protocol and apply inertial panning to its list.
+- Add explicit reorder handles and targets, directional swipe dismissal, and a lazy carousel with keyboard controls.
+
 - Add a getting-started guide, notes tutorial, widget API reference, cookbook and Flutter migration map.
 
 ## 0.5.0

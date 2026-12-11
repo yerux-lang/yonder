@@ -81,3 +81,10 @@ for the tree, input, form, renderer and state APIs.
 - `tile(tokens: view Tokens, title: view String, content: ui.Widget) -> ui.Widget`
 - `notice(tokens: view Tokens, background: ui.Widget, state: view Message, label: view String, action: view String) -> ui.Widget`
 - `quick_action(tokens: view Tokens, background: ui.Widget, label: view String, action: view String) -> ui.Widget`
+
+## `interactions`
+
+- `drag_handle(theme, label, action)` exposes a keyboard-focusable drag source.
+- `reorder_row(theme, key, content, handle_label, handle, destination)` makes a keyed row with separate source and drop controls.
+- `dismissible(theme, content, label, action)` adds an explicit remove control alongside host-directed swipe dismissal.
+- `carousel(theme, state, action, build)` builds only the selected page and shows available page buttons.

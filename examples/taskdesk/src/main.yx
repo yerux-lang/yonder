@@ -1,6 +1,7 @@
 import taskdesk
 import yonder as ui
 import yonder.gestures
+import yonder.touch
 import yonder.painting
 import std.env
 import std.fs
@@ -90,12 +91,49 @@ fn consume_one(desk: mut taskdesk.Desk, nav: mut ui.Navigator, screen: mut ui.Tr
   }
 }
 
-fn input(desk: mut taskdesk.Desk, nav: mut ui.Navigator, screen: mut ui.Tree, pointer: mut gestures.Pointer, request: view json.Value) -> Bool {
+struct TouchInput {
+  surface: touch.Surface,
+  scroll: touch.ScrollMotion,
+  x: Int,
+  y: Int,
+}
+
+fn touch_pan(desk: mut taskdesk.Desk, nav: mut ui.Navigator, screen: mut ui.Tree, fingers: mut TouchInput, delta: Option<touch.Delta>) -> Bool {
+  match delta {
+    Some(value) => {
+      let rows = fingers.scroll.pan(value)
+      if rows == 0 { return false }
+      return consume_one(desk, nav, screen, screen.wheel(fingers.x, fingers.y, rows))
+    }
+    None => { return false }
+  }
+}
+
+fn input(desk: mut taskdesk.Desk, nav: mut ui.Navigator, screen: mut ui.Tree, pointer: mut gestures.Pointer, fingers: mut TouchInput, request: view json.Value) -> Bool {
   let op = json.get_str(request, "op").unwrap_or("")
   let x = json.get_int(request, "x").unwrap_or(0)
   let y = json.get_int(request, "y").unwrap_or(0)
   let now = json.get_int(request, "ms").unwrap_or(0)
+  if op.starts_with("touch-") {
+    let id = json.get_int(request, "id").unwrap_or(0)
+    let px = json.get_int(request, "px").unwrap_or(0).to_float()
+    let py = json.get_int(request, "py").unwrap_or(0).to_float()
+    if op.eq("touch-down") {
+      if fingers.surface.down(id, px, py, now) && json.get_bool(request, "first").unwrap_or(false) {
+        fingers.x = x
+        fingers.y = y
+        fingers.scroll.reset()
+      }
+    } else if op.eq("touch-move") {
+      let delta = fingers.surface.move_to(id, px, py, now)
+      return touch_pan(desk, nav, screen, fingers, delta)
+    } else if op.eq("touch-up") {
+      let _ = fingers.surface.up(id, now)
+    }
+    return false
+  }
   if op.eq("down") {
+    fingers.surface.cancel()
     let events = pointer.down(screen, x, y, now)
     return consume(desk, nav, screen, events)
   }
@@ -109,11 +147,13 @@ fn input(desk: mut taskdesk.Desk, nav: mut ui.Navigator, screen: mut ui.Tree, po
     return true
   }
   if op.eq("wheel") {
+    fingers.surface.cancel()
     let event = screen.wheel(x, y, json.get_int(request, "rows").unwrap_or(0))
     return consume_one(desk, nav, screen, move event)
   }
   if op.eq("cancel") {
     pointer.cancel(screen)
+    fingers.surface.cancel()
     return false
   }
   if op.eq("semantic") {
@@ -133,10 +173,12 @@ fn input(desk: mut taskdesk.Desk, nav: mut ui.Navigator, screen: mut ui.Tree, po
   if op.eq("back") { return ui.press(desk, nav, screen, "back") }
   if op.eq("new") { return ui.press(desk, nav, screen, "new") }
   if op.eq("tick") {
+    let delta = fingers.surface.advance(now)
+    let panned = touch_pan(desk, nav, screen, fingers, delta)
     let events = pointer.advance(screen, now)
     let interacted = consume(desk, nav, screen, events)
     let changed = ui.screen_frame(desk, nav, screen)
-    return interacted || changed
+    return interacted || changed || panned
   }
   return op.eq("frame")
 }
@@ -146,13 +188,14 @@ fn serve(path: view String) -> Result<Int, String> {
   var nav = taskdesk.navigation()
   var screen = taskdesk.scene(desk, nav)
   var pointer = taskdesk.mouse()
+  var fingers = TouchInput { surface: touch.surface(), scroll: touch.scroll_motion(16.0), x: 0, y: 0 }
   while true {
     let line = io.read_line().map_err(|err| err.show())?
     match move line {
       Some(message) => {
         match json.parse(message) {
           Ok(request) => {
-            let changed = input(desk, nav, screen, pointer, request)
+            let changed = input(desk, nav, screen, pointer, fingers, request)
             if changed {
               if desk.dirty {
                 match save(desk, path) {

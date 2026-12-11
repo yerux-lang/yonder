@@ -93,3 +93,23 @@ impl Surface {
     return Some(delta)
   }
 }
+
+/// Converts touch pan and coast into signed wheel steps without losing fractional motion.
+pub struct ScrollMotion { units_per_step: Float, carry: Float }
+
+pub fn scroll_motion(units_per_step: Float) -> ScrollMotion {
+  let scale = if units_per_step.is_finite() && units_per_step >= 1.0 { units_per_step } else { 1.0 }
+  return ScrollMotion { units_per_step: scale, carry: 0.0 }
+}
+
+impl ScrollMotion {
+  fn reset(mut self) { self.carry = 0.0 }
+
+  fn pan(mut self, delta: Delta) -> Int {
+    if !delta.y.is_finite() { return 0 }
+    let exact = self.carry - delta.y.max(-2.0e9).min(2.0e9) / self.units_per_step
+    let steps = if exact < 0.0 { exact.ceil_int() } else { exact.floor_int() }
+    self.carry = exact - steps.to_float()
+    return steps
+  }
+}

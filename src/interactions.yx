@@ -1,0 +1,133 @@
+// Controlled collection and horizontal gesture helpers.
+import yonder as ui
+import gestures
+
+pub enum Direction { Left, Right }
+
+struct Start { x: Int, y: Int }
+
+pub struct Swipe { start: Option<Start>, minimum: Int }
+
+pub fn swipe(minimum: Int) -> Swipe {
+  return Swipe { start: None, minimum: if minimum > 0 { minimum } else { 1 } }
+}
+
+impl Swipe {
+  fn down(mut self, x: Int, y: Int) { self.start = Some(Start { x: x, y: y }) }
+
+  fn cancel(mut self) { self.start = None }
+
+  /// One horizontal, dominant movement may complete each capture.
+  fn up(mut self, x: Int, y: Int) -> Option<Direction> {
+    let start = self.start
+    self.cancel()
+    match start {
+      Some(origin) => {
+        let dx = x.saturating_sub(origin.x)
+        let dy = y.saturating_sub(origin.y)
+        let distance = if dx < 0 { 0.saturating_sub(dx) } else { dx }
+        if distance < self.minimum || dy >= distance || dy <= -distance { return None }
+        return Some(if dx < 0 { Direction.Left } else { Direction.Right })
+      }
+      None => { return None }
+    }
+  }
+}
+
+/// An accessible drag handle. Its Tap action is available for a keyboard reorder command.
+pub fn drag_handle(theme: ui.Theme, label: view String, action: view String) -> ui.Widget {
+  return ui.labeled(label, ui.elevated_button(theme, "Move", action))
+}
+
+/// Combine a row's explicit drop target with a separately focusable drag handle.
+pub fn reorder_row(theme: ui.Theme, key: view String, content: ui.Widget, handle_label: view String, handle: view String, destination: view String) -> ui.Widget {
+  var children = List<ui.Widget>.new()
+  children.push(ui.expanded(1, move content))
+  children.push(ui.elevated_button(theme, "Drop here", destination))
+  children.push(drag_handle(theme, handle_label, handle))
+  return ui.keyed(key, ui.row(move children, 1))
+}
+
+/// Register handles and destinations for one list. Use distinct nonempty prefixes.
+pub fn bind_reorder(pointer: mut gestures.Pointer, handles: view String, destinations: view String, group: view String) {
+  if handles.is_empty() || destinations.is_empty() || handles.eq(destinations) || group.is_empty() { return }
+  pointer.bind_prefix(gestures.binding(handles, false, false, group, ""))
+  pointer.bind_prefix(gestures.binding(destinations, false, false, "", group))
+}
+
+/// Move a row to its final index. Both indices refer to the current list.
+pub fn reorder<T>(rows: mut List<T>, from: Int, to: Int) -> Bool {
+  if from < 0 || to < 0 || from >= rows.len() || to >= rows.len() || from == to { return false }
+  let item = rows.remove(from)
+  rows.insert(to, move item)
+  return true
+}
+
+/// Remove the chosen row once a permitted swipe or explicit Remove action is confirmed.
+pub fn dismiss<T>(rows: mut List<T>, index: Int) -> Option<T> {
+  if index < 0 || index >= rows.len() { return None }
+  return Some(rows.remove(index))
+}
+
+/// Complete a dismissal only when the host releases a swipe in an allowed direction.
+pub fn swipe_dismiss<T>(rows: mut List<T>, index: Int, gesture: mut Swipe, x: Int, y: Int, direction: Direction) -> Option<T> {
+  match gesture.up(x, y) {
+    Some(actual) => { if actual == direction { return dismiss(rows, index) } }
+    None => {}
+  }
+  return None
+}
+
+/// Wrap row content with an explicit keyboard and pointer alternative to swiping.
+pub fn dismissible(theme: ui.Theme, content: ui.Widget, label: view String, action: view String) -> ui.Widget {
+  var children = List<ui.Widget>.new()
+  children.push(ui.expanded(1, move content))
+  children.push(ui.labeled(label, ui.elevated_button(theme, "Remove", action)))
+  return ui.row(move children, 1)
+}
+
+pub struct Pages { index: Int, count: Int }
+
+pub fn pages(count: Int) -> Pages {
+  return Pages { index: 0, count: if count > 0 { count } else { 0 } }
+}
+
+impl Pages {
+  fn resize(mut self, count: Int) {
+    self.count = if count > 0 { count } else { 0 }
+    if self.count == 0 { self.index = 0 }
+    else if self.index >= self.count { self.index = self.count - 1 }
+  }
+
+  fn select(mut self, index: Int) -> Bool {
+    if index < 0 || index >= self.count || index == self.index { return false }
+    self.index = index
+    return true
+  }
+
+  fn swipe(mut self, direction: Direction) -> Bool {
+    if direction == Direction.Left { return self.select(self.index + 1) }
+    return self.select(self.index - 1)
+  }
+
+  fn event(mut self, event: view ui.Event, action: view String) -> Bool {
+    if event.kind != ui.EventKind.Tap { return false }
+    if event.action.eq("{action}:previous") { return self.swipe(Direction.Right) }
+    if event.action.eq("{action}:next") { return self.swipe(Direction.Left) }
+    return false
+  }
+}
+
+/// Build only the selected page, with keyboard-accessible previous and next controls.
+pub fn carousel(theme: ui.Theme, state: Pages, action: view String, build: view fn(Int) -> ui.Widget) -> ui.Widget {
+  if state.count == 0 { return ui.semantic(ui.Role.Status, "No pages", ui.text("No pages")) }
+  var controls = List<ui.Widget>.new()
+  if state.index > 0 { controls.push(ui.elevated_button(theme, "Previous", "{action}:previous")) }
+  let caption = "Page {state.index + 1} of {state.count}"
+  controls.push(ui.semantic(ui.Role.Status, caption, ui.text(caption)))
+  if state.index < state.count - 1 { controls.push(ui.elevated_button(theme, "Next", "{action}:next")) }
+  var children = List<ui.Widget>.new()
+  children.push(ui.row(move controls, 1))
+  children.push(ui.expanded(1, build(state.index)))
+  return ui.column(move children, 1)
+}

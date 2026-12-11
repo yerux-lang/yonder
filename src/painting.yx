@@ -148,3 +148,10 @@ pub fn ascii(frame: view DisplayList) -> String {
   }
   return move out
 }
+
+pub enum ColorScheme { Light, Dark }
+
+pub fn svg_scheme(frame: view DisplayList, scheme: ColorScheme) -> String {
+  if scheme == ColorScheme.Dark { return svg_with(frame, dark()) }
+  return svg_with(frame, light())
+}

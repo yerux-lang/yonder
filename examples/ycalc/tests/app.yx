@@ -1,0 +1,16 @@
+import ycalc
+import yonder as ui
+
+test "keypad calculates and resets after division by zero" {
+  var calc = ycalc.initial()
+  var nav = ui.navigator("calculator")
+  var frame = ui.tree(calc.build(nav), 36, 16)
+  let keys = String.from("8,/,0,=").split(",")
+  for i in 0..keys.len() { assert(ui.press(calc, nav, frame, keys.at(i))) }
+  assert(calc.problem.eq("Cannot divide by zero"))
+  assert(ui.press(calc, nav, frame, "C"))
+  assert(calc.problem.is_empty() && calc.digits.eq("0"))
+  let next = String.from("1,2,+,3,*,2,=").split(",")
+  for i in 0..next.len() { assert(ui.press(calc, nav, frame, next.at(i))) }
+  assert(calc.digits.eq("30"))
+}

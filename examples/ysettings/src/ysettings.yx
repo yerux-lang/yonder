@@ -1,0 +1,72 @@
+import yonder as ui
+import yonder.forms
+
+pub struct Settings { page: String, form: forms.Form, dark: Bool, confirmed: Bool, open: Bool }
+
+pub fn initial() -> Settings {
+  var fields = List<forms.Input>.new()
+  fields.push(forms.input("name", "Display name", "Ada", forms.Rule.Required))
+  fields.push(forms.input("lines", "Lines per page", "12", forms.Rule.IntegerRange(1, 80)))
+  return Settings { page: String.from("general"), form: forms.form(move fields), dark: false, confirmed: false, open: false }
+}
+
+fn facts(dark: Bool) -> ui.Widget {
+  var headers = List<String>.new()
+  headers.push(String.from("Property"))
+  headers.push(String.from("Value"))
+  var rows = List<List<String>>.new()
+  var theme = List<String>.new()
+  theme.push(String.from("Palette"))
+  if dark { theme.push(String.from("Dark")) } else { theme.push(String.from("Light")) }
+  rows.push(move theme)
+  var renderer = List<String>.new()
+  renderer.push(String.from("Renderer"))
+  renderer.push(String.from("Headless"))
+  rows.push(move renderer)
+  return ui.table(headers, rows)
+}
+
+impl ui.StatefulWidget for Settings {
+  fn build(view self, _nav: view ui.Navigator) -> ui.Widget {
+    let theme = ui.material()
+    var items = List<ui.Tab>.new()
+    items.push(ui.Tab { label: String.from("General"), action: String.from("general") })
+    items.push(ui.Tab { label: String.from("Appearance"), action: String.from("appearance") })
+    var content = List<ui.Widget>.new()
+    content.push(ui.tabs(theme, items, self.page))
+    if self.page.eq("general") {
+      content.push(self.form.build(theme))
+      content.push(ui.elevated_button(theme, "Validate", "validate"))
+      if self.confirmed { content.push(ui.text("Settings applied")) }
+    } else {
+      content.push(ui.elevated_button(theme, "Toggle theme", "theme"))
+      content.push(facts(self.dark))
+      content.push(ui.elevated_button(theme, "About", "about"))
+    }
+    let background = ui.scaffold(theme, ui.app_bar(theme, "Settings"), ui.padding(1, ui.column(move content, 1)))
+    return ui.dialog(theme, move background, "About Yonder", ui.text("Inputs in this panel are modal."), "close", self.open)
+  }
+
+  fn set_state(mut self, event: view ui.Event, _nav: mut ui.Navigator) {
+    if event.kind == ui.EventKind.Change || event.kind == ui.EventKind.Submit {
+      let changed = self.form.set(event.action, event.value)
+      if changed { self.confirmed = false }
+      if changed && event.kind == ui.EventKind.Submit { self.confirmed = self.form.validate() }
+      return
+    }
+    if event.action.eq("general") || event.action.eq("appearance") { self.page = event.action.clone(); return }
+    if event.action.eq("validate") { self.confirmed = self.form.validate(); return }
+    if event.action.eq("theme") { self.dark = !self.dark; return }
+    if event.action.eq("about") { self.open = true; return }
+    if event.action.eq("close") { self.open = false }
+  }
+}
+
+pub fn demo(dark: Bool) -> ui.Tree {
+  var state = initial()
+  var nav = ui.navigator("settings")
+  var frame = ui.tree(state.build(nav), 56, 20)
+  assert(ui.press(state, nav, frame, "appearance"))
+  if dark { assert(ui.press(state, nav, frame, "theme")) }
+  return move frame
+}

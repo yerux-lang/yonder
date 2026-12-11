@@ -1,0 +1,70 @@
+import yonder as ui
+import forms
+
+fn row(index: Int) -> ui.Widget {
+  assert(index >= 999997 && index < 1000000)
+  return ui.elevated_button(ui.material(), "Row {index}", "row-{index}")
+}
+
+fn modal(opened: Bool) -> ui.Widget {
+  let theme = ui.material()
+  return ui.dialog(theme, ui.elevated_button(theme, "Background", "outside"), "Confirm", ui.text("Ready?"), "close", opened)
+}
+
+test "virtual rows are built only for the clamped window" {
+  let frame = ui.tree(ui.virtual_list(1000000, 1000000, 3, 2, row), 24, 6)
+  assert(frame.elements.children.len() == 3)
+  assert(frame.locate("row-0").is_none())
+  let last = frame.locate("row-999999").unwrap()
+  assert(last.1 == 5)
+  let empty = ui.tree(ui.virtual_list(0, 500, 3, 2, row), 24, 6)
+  assert(empty.elements.children.is_empty())
+}
+
+test "grid distributes remainder pixels and clips rows" {
+  var cells = List<ui.Widget>.new()
+  for i in 0..5 { cells.push(ui.elevated_button(ui.material(), "Cell {i}", "{i}")) }
+  let frame = ui.tree(ui.grid(3, 2, 1, move cells), 10, 4)
+  assert(frame.render.children.at(0).bounds.width == 2)
+  assert(frame.render.children.at(1).bounds.x == 3)
+  assert(frame.render.children.at(2).bounds.x == 7)
+  let nodes = frame.accessibility()
+  assert(nodes.at(4).bounds.y == 3 && nodes.at(4).bounds.height == 1)
+  assert(frame.locate("4").is_some())
+}
+
+test "modal traps pointer and keyboard input and preserves the background element" {
+  var frame = ui.tree(modal(false), 25, 12)
+  let id = frame.elements.children.at(0).id
+  let outside = frame.locate("outside").unwrap()
+  frame.rebuild(modal(true))
+  assert(frame.elements.children.at(0).id == id)
+  assert(frame.locate("outside").is_none())
+  frame.pointer_down(0, 0)
+  assert(frame.pointer_up(0, 0).is_none())
+  assert(frame.focus_next(false))
+  let event = frame.keyboard_activate().unwrap()
+  assert(event.action.eq("close"))
+  frame.rebuild(modal(false))
+  assert(frame.elements.children.at(0).id == id)
+  assert(frame.locate("outside").is_some())
+}
+
+test "forms reject blanks and overflow and expose stable field labels" {
+  var inputs = List<forms.Input>.new()
+  inputs.push(forms.input("name", "Your name", "", forms.Rule.Required))
+  inputs.push(forms.input("limit", "Line limit", "3", forms.Rule.IntegerRange(1, 10)))
+  var form = forms.form(move inputs)
+  assert(!form.validate())
+  assert(form.set("name", "Ada"))
+  assert(form.set("limit", "18446744073709551616"))
+  assert(!form.validate())
+  assert(form.set("limit", "10") && form.validate())
+  var frame = ui.tree(form.build(ui.material()), 25, 10)
+  assert(frame.focus_next(true))
+  let nodes = frame.accessibility()
+  assert(nodes.at(3).focused && nodes.at(3).label.eq("Line limit"))
+  assert(frame.keyboard_activate().is_none())
+  let event = frame.edit("7", true).unwrap()
+  assert(event.kind == ui.EventKind.Submit)
+}

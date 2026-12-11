@@ -1,0 +1,15 @@
+import ynotes
+import yonder as ui
+
+test "edit and save a note, scroll to it, and reload its text" {
+  var editor = ynotes.initial()
+  var nav = ui.navigator("notes")
+  let frame = ynotes.demo(editor, nav)
+  assert(frame.locate("note:0").is_none())
+  assert(frame.locate("note:8").is_some())
+  let reopened = ynotes.decode(ynotes.encode(editor)).unwrap()
+  assert(reopened.saved.len() == 9)
+  let saved = reopened.saved.at(8)
+  assert(saved.title.eq("Workshop") && saved.body.eq("Bring a notebook & charger"))
+  assert(ynotes.decode("[{{\"title\":\"X\"}}]").is_err())
+}

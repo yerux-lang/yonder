@@ -1,12 +1,12 @@
 # yonder
 
-Widgets and layout in [Yerux](https://github.com/yerux-lang/yerux), in the spirit of Flutter, without a window:
+Widgets and layout in [Yerux](https://github.com/yerux-lang/yerux) without a window:
 you build a tree of widgets from your state, feed it taps and text, and get a frame as text or SVG.
 
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/yerux-lang/yerux/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/yerux-lang/yerux/v2.0.0/install.sh | YERUX_VERSION=2.0.0 sh
 ```
 
 Then depend on this repository from your `yerux.toml`:
@@ -65,6 +65,12 @@ motion.Curve.EaseInOut)`), return `self.motion.tick()` from `tick`, read `value(
 | [examples/hola](examples/hola/) | one screen, one button |
 | [examples/lista](examples/lista/) | two screens, reusable components, a form, a scrolling list |
 | [examples/galeria](examples/galeria/) | counter, to-dos, form, navigation, animation, palettes, SVG |
+| [examples/ycalc](examples/ycalc/) | calculator using a four-column grid |
+| [examples/ynotes](examples/ynotes/) | JSON-backed note editor with a virtual list |
+| [examples/ysettings](examples/ysettings/) | settings tabs, validation, modal navigation, table and light/dark captures |
+
+Run `bash check.sh` with Yerux 2.0.0 to verify lockfiles, run tests and reproduce the SVG and
+ASCII captures. CI uploads those captures as `yonder-captures`.
 
 ## Reference
 
@@ -72,6 +78,11 @@ motion.Curve.EaseInOut)`), return `self.motion.tick()` from `tick`, read `value(
 | --- | --- |
 | `text`, `colored_text`, `elevated_button`, `text_field` | leaves; the last two carry an `action` |
 | `row`, `column`, `flex`, `stack`, `list_view(children, offset)` | many children |
+| `grid(columns, row_height, gap, children)`, `table(headers, rows)` | equal-width columns and fixed-height rows |
+| `virtual_list(count, first, visible_rows, row_height, builder)` | builds just the clamped row window; the app supplies scroll position |
+| `tabs(theme, items, selected)`, `dialog(theme, background, title, body, dismiss, opened)` | controlled tabs and an input-blocking modal |
+| `labeled(label, child)`, `Tree.accessibility()` | expose roles, labels, clipped bounds, selection and focus |
+| `Tree.focus_next(reverse)`, `activate(state, nav, tree)` | keyboard traversal and activation |
 | `padding`, `align`, `sized_box`, `expanded`, `container` | one child |
 | `app_bar`, `scaffold`, `progress(theme, width, percent)` | composed |
 | `keyed(key, widget)` | identity (and focus) kept across rebuilds |
@@ -84,16 +95,26 @@ motion.Curve.EaseInOut)`), return `self.motion.tick()` from `tick`, read `value(
 | module | |
 | --- | --- |
 | `yonder.motion` | `scheduler()`; `start`, `repeat`, `stop`, `tick`, `value`, `running`; `Curve.Linear/EaseIn/EaseOut/EaseInOut` |
-| `yonder.painting` | `display(tree.render)`, `ascii`, `svg`, `svg_with(frame, palette)`, `light()`, `dark()` |
+| `yonder.painting` | `display(tree.render)`, `ascii`, `svg`, `svg_with(frame, palette)`, `svg_scheme(frame, ColorScheme.Light/Dark)` |
+| `yonder.forms` | build a form with `input` and `form`, then `set`, `value`, `validate`, `build`; rules `Optional`, `Required`, `IntegerRange(low, high)` |
 
 ## How layout works
 
 Constraints go down and sizes come up, in whole cells. A cell is 8 x 16 pixels in SVG. `Expanded` children share
-what the others leave. `ListView` clips painting and input to its viewport.
+what the others leave. `ListView` clips painting and input to its viewport. For large data, size
+a virtual list's viewport and pass how many whole rows to build. A grid uses the incoming width
+and shares available columns evenly. Tables use that same layout, treating their first row as
+column headers.
+
+`Tree.accessibility()` returns semantics in tree order. A host can map Tab and Shift+Tab to
+`focus_next`, Enter or Space to `activate` for buttons and tabs, and text input to `edit`.
+Compose `dialog` at the screen root and keep the same background position as it opens and
+closes. While open the dialog restricts pointer targets, keyboard traversal and semantics to
+the panel.
 
 ## Limits
 
-No window, IME or text cursor. One cell per character: no wrapping or text shaping. Time is whatever your ticks
+No window, platform accessibility bridge, IME or text cursor. One cell per character: no wrapping or text shaping. Time is whatever your ticks
 are.
 
 ## License

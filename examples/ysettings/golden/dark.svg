@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="448" height="320" viewBox="0 0 448 320">
+  <rect x="0" y="0" width="448" height="320" fill="#101719"/>
+  <rect x="0" y="0" width="448" height="48" fill="#7fd0e0"/>
+  <text x="8" y="28" fill="#06222a" font-family="monospace" font-size="13" xml:space="preserve" textLength="64" lengthAdjust="spacingAndGlyphs">Settings</text>
+  <rect x="8" y="64" width="72" height="16" fill="#8aa5ae"/>
+  <text x="16" y="76" fill="#06222a" font-family="monospace" font-size="13" xml:space="preserve" textLength="56" lengthAdjust="spacingAndGlyphs">General</text>
+  <rect x="88" y="64" width="96" height="16" fill="#7fd0e0"/>
+  <text x="96" y="76" fill="#06222a" font-family="monospace" font-size="13" xml:space="preserve" textLength="80" lengthAdjust="spacingAndGlyphs">Appearance</text>
+  <rect x="8" y="96" width="112" height="16" fill="#7fd0e0"/>
+  <text x="16" y="108" fill="#06222a" font-family="monospace" font-size="13" xml:space="preserve" textLength="96" lengthAdjust="spacingAndGlyphs">Toggle theme</text>
+  <text x="8" y="140" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="64" lengthAdjust="spacingAndGlyphs">Property</text>
+  <text x="224" y="140" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="40" lengthAdjust="spacingAndGlyphs">Value</text>
+  <text x="8" y="172" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="56" lengthAdjust="spacingAndGlyphs">Palette</text>
+  <text x="224" y="172" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="32" lengthAdjust="spacingAndGlyphs">Dark</text>
+  <text x="8" y="204" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="64" lengthAdjust="spacingAndGlyphs">Renderer</text>
+  <text x="224" y="204" fill="#e4eef1" font-family="monospace" font-size="13" xml:space="preserve" textLength="64" lengthAdjust="spacingAndGlyphs">Headless</text>
+  <rect x="8" y="224" width="56" height="16" fill="#7fd0e0"/>
+  <text x="16" y="236" fill="#06222a" font-family="monospace" font-size="13" xml:space="preserve" textLength="40" lengthAdjust="spacingAndGlyphs">About</text>
+</svg>

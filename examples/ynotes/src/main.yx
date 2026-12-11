@@ -1,0 +1,26 @@
+import ynotes
+import yonder as ui
+import yonder.painting
+import std.env
+import std.fs
+import std.io
+
+fn main() {
+  let args = env.args()
+  var editor = ynotes.initial()
+  var nav = ui.navigator("notes")
+  if args.len() == 3 && args.at(1).eq("--open") {
+    editor = ynotes.decode(fs.read_to_string(args.at(2)).unwrap()).unwrap()
+    ynotes.show_recent(editor)
+    let frame = ui.tree(editor.build(nav), 65, 16)
+    let _ = io.write_stdout(painting.ascii(painting.display(frame.render)))
+    return
+  }
+  let frame = ynotes.demo(editor, nav)
+  let image = painting.display(frame.render)
+  if args.len() == 3 && args.at(1).eq("--write") {
+    let _ = fs.write(args.at(2), ynotes.encode(editor)).unwrap()
+  } else if args.len() == 2 && args.at(1).eq("--svg") {
+    let _ = io.write_stdout(painting.svg(image))
+  } else { let _ = io.write_stdout(painting.ascii(image)) }
+}

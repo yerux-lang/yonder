@@ -1,0 +1,140 @@
+import yonder as ui
+import std.json
+
+pub struct Note { title: String, body: String }
+
+pub struct Editor { saved: List<Note>, first: Int, current: Int, title: String, body: String, message: String }
+
+fn from_notes(notes: List<Note>) -> Editor {
+  return Editor { saved: move notes, first: 0, current: -1, title: String.new(), body: String.new(), message: String.new() }
+}
+
+pub fn initial() -> Editor {
+  var notes = List<Note>.new()
+  for i in 1..9 { notes.push(Note { title: "Note {i}", body: "Draft {i}" }) }
+  return from_notes(move notes)
+}
+
+fn select(self: mut Editor, index: Int) {
+  self.current = index
+  self.title = self.saved.at(index).title.clone()
+  self.body = self.saved.at(index).body.clone()
+  self.message = String.new()
+}
+
+pub fn show_recent(editor: mut Editor) {
+  if editor.saved.is_empty() { return }
+  editor.first = editor.saved.len() - 5
+  if editor.first < 0 { editor.first = 0 }
+  select(editor, editor.saved.len() - 1)
+}
+
+pub fn encode(editor: view Editor) -> String {
+  var rows = List<json.Value>.new()
+  for i in 0..editor.saved.len() {
+    let item = editor.saved.at(i)
+    var record = json.record()
+    record.put_str("title", item.title)
+    record.put_str("body", item.body)
+    rows.push(record.value())
+  }
+  return json.to_string(json.Value.Arr(move rows))
+}
+
+pub fn decode(data: view String) -> Result<Editor, String> {
+  let value = json.parse(data).map_err(|_| String.from("Invalid notes JSON"))?
+  var notes = List<Note>.new()
+  match value {
+    json.Value.Arr(rows) => {
+      for i in 0..rows.len() {
+        let title = json.get_str(rows.at(i), "title").ok_or("Note has no title")?
+        let body = json.get_str(rows.at(i), "body").ok_or("Note has no body")?
+        notes.push(Note { title: move title, body: move body })
+      }
+    }
+    _ => { return Err("Expected an array of notes") }
+  }
+  return Ok(from_notes(move notes))
+}
+
+fn sidebar(editor: view Editor, theme: ui.Theme) -> ui.Widget {
+  var menu = List<ui.Widget>.new()
+  menu.push(ui.row(buttons(theme), 1))
+  menu.push(ui.virtual_list(editor.saved.len(), editor.first, 5, 1, |i| {
+    return ui.elevated_button(theme, editor.saved.at(i).title, "note:{i}")
+  }))
+  return ui.column(move menu, 1)
+}
+
+fn buttons(theme: ui.Theme) -> List<ui.Widget> {
+  var buttons = List<ui.Widget>.new()
+  buttons.push(ui.elevated_button(theme, "Prev", "prev"))
+  buttons.push(ui.elevated_button(theme, "Next", "next"))
+  buttons.push(ui.elevated_button(theme, "New", "new"))
+  return move buttons
+}
+
+impl ui.StatefulWidget for Editor {
+  fn build(view self, _nav: view ui.Navigator) -> ui.Widget {
+    let theme = ui.material()
+    var pane = List<ui.Widget>.new()
+    pane.push(ui.text("Title"))
+    pane.push(ui.labeled("Title", ui.text_field(theme, "title", self.title, "title")))
+    pane.push(ui.text("Content"))
+    pane.push(ui.labeled("Content", ui.text_field(theme, "body", self.body, "body")))
+    pane.push(ui.elevated_button(theme, "Save", "save"))
+    if !self.message.is_empty() { pane.push(ui.text(self.message)) }
+    var columns = List<ui.Widget>.new()
+    columns.push(ui.expanded(1, sidebar(self, theme)))
+    columns.push(ui.expanded(2, ui.column(move pane, 1)))
+    return ui.scaffold(theme, ui.app_bar(theme, "Notes"), ui.padding(1, ui.row(move columns, 2)))
+  }
+
+  fn set_state(mut self, event: view ui.Event, _nav: mut ui.Navigator) {
+    if event.action.eq("title") { self.title = event.value.clone(); return }
+    if event.action.eq("body") { self.body = event.value.clone(); return }
+    if event.action.eq("next") {
+      if self.first + 5 < self.saved.len() { self.first = self.first + 5 }
+      return
+    }
+    if event.action.eq("prev") {
+      if self.first >= 5 { self.first = self.first - 5 }
+      return
+    }
+    if event.action.starts_with("note:") {
+      let suffix = event.action.slice(5, event.action.len())
+      var index = -1
+      if suffix.parse_int(index) && index >= 0 && index < self.saved.len() { select(self, index) }
+      return
+    }
+    if event.action.eq("new") {
+      self.current = -1
+      self.title = String.new()
+      self.body = String.new()
+      self.message = String.new()
+      return
+    }
+    if event.action.eq("save") {
+      let title = self.title.trim()
+      if title.is_empty() { self.message = String.from("A title is required"); return }
+      let note = Note { title: title.clone(), body: self.body.clone() }
+      if self.current < 0 {
+        self.current = self.saved.len()
+        self.saved.push(move note)
+      } else { self.saved.set(self.current, move note) }
+      self.message = String.from("Saved")
+    }
+  }
+}
+
+pub fn demo(state: mut Editor, nav: mut ui.Navigator) -> ui.Tree {
+  var frame = ui.tree(state.build(nav), 65, 16)
+  assert(ui.press(state, nav, frame, "new"))
+  assert(ui.press(state, nav, frame, "title"))
+  assert(ui.edit(state, nav, frame, "Workshop", false))
+  assert(ui.press(state, nav, frame, "body"))
+  assert(ui.edit(state, nav, frame, "Bring a notebook & charger", false))
+  assert(ui.press(state, nav, frame, "save"))
+  assert(ui.press(state, nav, frame, "next"))
+  return move frame
+}

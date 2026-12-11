@@ -1,0 +1,81 @@
+import yonder as ui
+
+pub struct Calculator { digits: String, left: Int, operation: String, problem: String, replace: Bool }
+
+pub fn initial() -> Calculator {
+  return Calculator { digits: String.from("0"), left: 0, operation: String.new(), problem: String.new(), replace: true }
+}
+
+fn evaluate(left: Int, right: Int, op: view String) -> Result<Int, String> {
+  if op.eq("+") { return Ok(left + right) }
+  if op.eq("-") { return Ok(left - right) }
+  if op.eq("*") { return Ok(left * right) }
+  if right == 0 { return Err("Cannot divide by zero") }
+  return Ok(left / right)
+}
+
+impl ui.StatefulWidget for Calculator {
+  fn build(view self, _nav: view ui.Navigator) -> ui.Widget {
+    let theme = ui.material()
+    let keys = String.from("7,8,9,/,4,5,6,*,1,2,3,-,C,0,=,+").split(",")
+    var buttons = List<ui.Widget>.new()
+    for i in 0..keys.len() { buttons.push(ui.elevated_button(theme, keys.at(i), keys.at(i))) }
+    var content = List<ui.Widget>.new()
+    content.push(ui.text(self.digits))
+    if !self.problem.is_empty() { content.push(ui.colored_text(self.problem, ui.Ink.Error)) }
+    content.push(ui.grid(4, 1, 1, move buttons))
+    return ui.scaffold(theme, ui.app_bar(theme, "Calculator"), ui.padding(1, ui.column(move content, 1)))
+  }
+
+  fn set_state(mut self, event: view ui.Event, _nav: mut ui.Navigator) {
+    let key = event.action.clone()
+    if key.eq("C") { self = initial(); return }
+    if key.len() != 1 { return }
+    let digit = key.byte(0)
+    if digit >= 48 && digit <= 57 {
+      self.problem = String.new()
+      if self.replace || self.digits.eq("0") {
+        self.digits = key.clone()
+        self.replace = false
+        return
+      }
+      if self.digits.len() < 9 { self.digits.push_str(key) }
+      return
+    }
+    self.problem = String.new()
+    var value = 0
+    if !self.digits.parse_int(value) { return }
+    if !self.operation.is_empty() && !self.replace {
+      match evaluate(self.left, value, self.operation) {
+        Ok(result) => { value = result }
+        Err(message) => {
+          self.problem = message.clone()
+          self.operation = String.new()
+          self.replace = true
+          return
+        }
+      }
+      self.digits = "{value}"
+    }
+    self.operation = String.new()
+    self.replace = true
+    if key.eq("=") { return }
+    if key.eq("+") || key.eq("-") || key.eq("*") || key.eq("/") {
+      if value < -999999999 || value > 999999999 {
+        self.problem = String.from("Start a new expression")
+        return
+      }
+      self.left = value
+      self.operation = key.clone()
+    }
+  }
+}
+
+pub fn demo() -> ui.Tree {
+  var state = initial()
+  var nav = ui.navigator("calculator")
+  var frame = ui.tree(state.build(nav), 36, 16)
+  let keys = String.from("7,*,6,=").split(",")
+  for i in 0..keys.len() { assert(ui.press(state, nav, frame, keys.at(i))) }
+  return move frame
+}

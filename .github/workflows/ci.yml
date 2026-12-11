@@ -5,12 +5,20 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      YERUX_VERSION: '2.0.0'
     steps:
       - uses: actions/checkout@v4
       - name: Install Yerux
         run: |
-          curl -fsSL https://raw.githubusercontent.com/yerux-lang/yerux/main/install.sh | sh
+          curl -fsSL https://raw.githubusercontent.com/yerux-lang/yerux/v2.0.0/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Test the examples
-        run: |
-          for dir in examples/*/; do (cd "$dir" && yerux test && yerux build src/main.yx -o /tmp/example); done
+      - name: Test package and examples
+        run: bash check.sh
+      - name: Upload reproducible captures
+        uses: actions/upload-artifact@v4
+        with:
+          name: yonder-captures
+          path: |
+            examples/*/golden/*.svg
+            examples/*/golden/*.ascii

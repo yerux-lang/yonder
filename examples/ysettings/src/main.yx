@@ -1,0 +1,16 @@
+import ysettings
+import yonder.painting
+import std.env
+import std.io
+
+fn main() {
+  let args = env.args()
+  let dark = args.len() == 3 && args.at(2).eq("--dark")
+  let frame = ysettings.demo(dark)
+  let display = painting.display(frame.render)
+  if args.len() >= 2 && args.at(1).eq("--svg") {
+    var scheme = painting.ColorScheme.Light
+    if dark { scheme = painting.ColorScheme.Dark }
+    let _ = io.write_stdout(painting.svg_scheme(display, scheme))
+  } else { let _ = io.write_stdout(painting.ascii(display)) }
+}

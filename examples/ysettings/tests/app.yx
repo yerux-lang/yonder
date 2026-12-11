@@ -1,0 +1,38 @@
+import ysettings
+import yonder as ui
+import yonder.painting
+
+test "settings validate user input and submit through the focused field" {
+  var state = ysettings.initial()
+  var nav = ui.navigator("settings")
+  var frame = ui.tree(state.build(nav), 56, 20)
+  assert(ui.press(state, nav, frame, "lines"))
+  assert(ui.edit(state, nav, frame, "0", true))
+  assert(!state.confirmed)
+  assert(ui.edit(state, nav, frame, "25", true))
+  assert(state.confirmed)
+}
+
+test "tab selection, modal keyboard dismissal and theme toggle" {
+  var state = ysettings.initial()
+  var nav = ui.navigator("settings")
+  var frame = ui.tree(state.build(nav), 56, 20)
+  assert(frame.focus_next(false) && frame.focus_next(false))
+  assert(ui.activate(state, nav, frame))
+  assert(state.page.eq("appearance"))
+  let nodes = frame.accessibility()
+  var selected = false
+  for i in 0..nodes.len() {
+    let node = nodes.at(i)
+    if node.role == ui.Role.Tab && node.selected && node.label.eq("Appearance") { selected = true }
+  }
+  assert(selected)
+  assert(ui.press(state, nav, frame, "theme") && state.dark)
+  let svg = painting.svg_scheme(painting.display(frame.render), painting.ColorScheme.Dark)
+  assert(svg.contains("#101719"))
+  assert(ui.press(state, nav, frame, "about") && state.open)
+  assert(!ui.press(state, nav, frame, "general"))
+  assert(frame.focus_next(true) && ui.activate(state, nav, frame))
+  assert(!state.open)
+  assert(frame.locate("general").is_some())
+}

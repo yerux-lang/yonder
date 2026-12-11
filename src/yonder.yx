@@ -1,11 +1,24 @@
 // yonder: widgets, layout and input without a window. See ../README.md.
 import std.math as math
 
-pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container }
+pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal }
 
 pub enum Ink { Clear, Surface, Primary, OnPrimary, OnSurface, Outline, Error }
 
 pub enum Alignment { Start, Center, End }
+
+pub enum Role { None, Text, Button, TextField, TabList, Tab, Dialog, List, Table, ColumnHeader }
+
+/// A visible, labeled object that a window host can expose to assistive technology.
+pub struct SemanticNode {
+  id: Int,
+  role: Role,
+  label: String,
+  action: String,
+  bounds: Rect,
+  selected: Bool,
+  focused: Bool,
+}
 
 pub struct Theme { surface: Ink, primary: Ink, on_primary: Ink, on_surface: Ink, outline: Ink }
 
@@ -50,6 +63,9 @@ pub struct Widget {
   key: String,
   caption: String,
   action: String,
+  role: Role,
+  label: String,
+  selected: Bool,
   fill: Ink,
   ink: Ink,
   width: Int,
@@ -67,6 +83,9 @@ fn widget(kind: Kind, children: List<Widget>) -> Widget {
     key: String.new(),
     caption: String.new(),
     action: String.new(),
+    role: Role.None,
+    label: String.new(),
+    selected: false,
     fill: Ink.Clear,
     ink: Ink.OnSurface,
     width: 0,
@@ -96,6 +115,7 @@ pub fn text(caption: view String) -> Widget { return colored_text(caption, Ink.O
 pub fn colored_text(caption: view String, ink: Ink) -> Widget {
   var result = widget(Kind.Text, List<Widget>.new())
   result.caption = caption.clone()
+  result.role = Role.Text
   result.ink = ink
   return move result
 }
@@ -104,6 +124,7 @@ pub fn elevated_button(theme: Theme, caption: view String, action: view String) 
   var result = widget(Kind.Button, List<Widget>.new())
   result.caption = caption.clone()
   result.action = action.clone()
+  result.role = Role.Button
   result.fill = theme.primary
   result.ink = theme.on_primary
   return move result
@@ -114,6 +135,7 @@ pub fn text_field(theme: Theme, key: view String, caption: view String, action: 
   result.key = key.clone()
   result.caption = caption.clone()
   result.action = action.clone()
+  result.role = Role.TextField
   result.fill = theme.outline
   result.ink = theme.on_primary
   return move result
@@ -136,6 +158,91 @@ pub fn stack(children: List<Widget>) -> Widget { return widget(Kind.Stack, move 
 pub fn list_view(children: List<Widget>, offset: Int) -> Widget {
   var result = widget(Kind.ListView, move children)
   result.offset = limit(offset)
+  result.role = Role.List
+  return move result
+}
+
+/// Use a stable label for fields whose captions hold editable values.
+pub fn labeled(label: view String, child: Widget) -> Widget {
+  var result = move child
+  result.label = label.clone()
+  return move result
+}
+
+/// Equal-width columns, row-major placement, fixed cell height, and a gap on both axes.
+pub fn grid(columns: Int, row_height: Int, gap: Int, children: List<Widget>) -> Widget {
+  var result = widget(Kind.Grid, move children)
+  result.width = math.clamp(columns, 1, 4096)
+  result.height = math.clamp(row_height, 1, 4096)
+  result.amount = limit(gap)
+  return move result
+}
+
+/// Build only the rows in a whole-row viewport. Scroll position is a logical row index.
+pub fn virtual_list(count: Int, first: Int, visible_rows: Int, row_height: Int, build: view fn(Int) -> Widget) -> Widget {
+  let total = math.max(0, count)
+  let visible = math.min(total, limit(visible_rows))
+  let start = math.clamp(first, 0, total - visible)
+  var children = List<Widget>.new()
+  for i in start..start + visible {
+    children.push(keyed("row:{i}", container(Ink.Clear, build(i))))
+  }
+  var result = grid(1, row_height, 0, move children)
+  result.role = Role.List
+  return move result
+}
+
+pub struct Tab { label: String, action: String }
+
+/// The application owns the selected action and the contents of the selected tab.
+pub fn tabs(theme: Theme, items: view List<Tab>, selected: view String) -> Widget {
+  var children = List<Widget>.new()
+  for i in 0..items.len() {
+    let item = items.at(i)
+    var tab = keyed(item.action, elevated_button(theme, item.label, item.action))
+    tab.role = Role.Tab
+    tab.selected = item.action.eq(selected)
+    if !tab.selected { tab.fill = theme.outline }
+    children.push(move tab)
+  }
+  var result = row(move children, 1)
+  result.role = Role.TabList
+  return move result
+}
+
+/// Each row supplies cells in header order. Missing cells are empty and excess cells are ignored.
+pub fn table(headers: view List<String>, rows: view List<List<String>>) -> Widget {
+  var cells = List<Widget>.new()
+  for i in 0..headers.len() {
+    var title = text(headers.at(i))
+    title.role = Role.ColumnHeader
+    cells.push(move title)
+  }
+  for i in 0..rows.len() {
+    let line = rows.at(i)
+    for j in 0..headers.len() {
+      if j < line.len() { cells.push(text(line.at(j))) } else { cells.push(text("")) }
+    }
+  }
+  var result = grid(headers.len(), 1, 1, move cells)
+  result.role = Role.Table
+  return move result
+}
+
+/// Keep the background mounted while limiting pointer and keyboard input to the panel.
+pub fn dialog(theme: Theme, background: Widget, title: view String, body: Widget, dismiss: view String, opened: Bool) -> Widget {
+  var layers = List<Widget>.new()
+  layers.push(move background)
+  if !opened { return widget(Kind.Modal, move layers) }
+  var content = List<Widget>.new()
+  content.push(colored_text(title, theme.primary))
+  content.push(move body)
+  content.push(elevated_button(theme, "Close", dismiss))
+  let panel = container(theme.surface, padding(1, column(move content, 1)))
+  layers.push(align(Alignment.Center, Alignment.Center, move panel))
+  var result = widget(Kind.Modal, move layers)
+  result.role = Role.Dialog
+  result.label = title.clone()
   return move result
 }
 
@@ -292,6 +399,9 @@ pub struct RenderObject {
   ink: Ink,
   caption: String,
   action: String,
+  role: Role,
+  label: String,
+  selected: Bool,
   children: List<RenderObject>,
 }
 
@@ -304,6 +414,9 @@ fn render_box(w: view Widget, id: Int, size: Size, children: List<RenderObject>)
     ink: w.ink,
     caption: w.caption.clone(),
     action: w.action.clone(),
+    role: w.role,
+    label: w.label.clone(),
+    selected: w.selected,
     children: move children
   }
 }
@@ -431,7 +544,36 @@ fn layout_single(w: view Widget, e: view Element, c: BoxConstraints) -> RenderOb
   return render_box(w, e.id, size, move children)
 }
 
+fn layout_grid(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
+  let columns = w.width
+  let gap = math.min(w.amount, c.max_width / columns)
+  let available = c.max_width - (columns - 1) * gap
+  let row_count = (w.children.len() + columns - 1) / columns
+  let size = fit(c, c.max_width, row_count * (w.height + w.amount) - w.amount)
+  var children = List<RenderObject>.new()
+  for i in 0..w.children.len() {
+    let col = i % columns
+    let start = available * col / columns
+    let width = available * (col + 1) / columns - start
+    var child = layout(w.children.at(i), e.children.at(i), constraints(width, width, w.height, w.height))
+    child.bounds.x = start + col * gap
+    child.bounds.y = i / columns * (w.height + w.amount)
+    children.push(move child)
+  }
+  return render_box(w, e.id, size, move children)
+}
+
+fn layout_modal(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
+  let size = fit(c, c.max_width, c.max_height)
+  let tight = constraints(size.width, size.width, size.height, size.height)
+  var children = List<RenderObject>.new()
+  for i in 0..w.children.len() { children.push(layout(w.children.at(i), e.children.at(i), tight)) }
+  return render_box(w, e.id, size, move children)
+}
+
 fn layout(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
+  if w.kind == Kind.Grid { return layout_grid(w, e, c) }
+  if w.kind == Kind.Modal { return layout_modal(w, e, c) }
   if w.kind == Kind.Row || w.kind == Kind.Column { return layout_flex(w, e, c) }
   if w.kind == Kind.Stack || w.kind == Kind.ListView { return layout_multiple(w, e, c) }
   if w.children.len() > 0 { return layout_single(w, e, c) }
@@ -466,43 +608,55 @@ pub fn intersect(a: Rect, b: Rect) -> Rect {
   }
 }
 
+fn first_active_child(node: view RenderObject) -> Int {
+  if node.kind == Kind.Modal && node.children.len() > 1 { return 1 }
+  return 0
+}
+
+fn active(node: view RenderObject) -> Bool {
+  return !node.action.is_empty() && (node.kind == Kind.Button || node.kind == Kind.Field)
+}
+
 fn hit(node: view RenderObject, ox: Int, oy: Int, x: Int, y: Int) -> Int {
   let rect = absolute(node.bounds, ox, oy)
   if !contains(rect, x, y) { return 0 }
   var i = node.children.len()
-  while i > 0 {
+  while i > first_active_child(node) {
     i = i - 1
     let id = hit(node.children.at(i), rect.x, rect.y, x, y)
     if id != 0 { return id }
   }
-  if node.kind == Kind.Button || node.kind == Kind.Field { return node.id }
+  if active(node) { return node.id }
   return 0
 }
 
 fn find_target(node: view RenderObject, id: Int, target: mut Event) -> Bool {
   if id == 0 { return false }
-  if id == node.id {
+  if id == node.id && active(node) {
     target.action = node.action.clone()
     if node.kind == Kind.Field { target.kind = EventKind.Change }
     return true
   }
-  for i in 0..node.children.len() { if find_target(node.children.at(i), id, target) { return true } }
+  for i in first_active_child(node)..node.children.len() { if find_target(node.children.at(i), id, target) { return true } }
   return false
 }
 
-// the middle of the first button or field with `action`, in viewport cells
-fn center(node: view RenderObject, action: view String, ox: Int, oy: Int) -> Option < (Int, Int) > {
+fn collect(nodes: mut List<SemanticNode>, node: view RenderObject, clip: Rect, ox: Int, oy: Int, focus: Int) {
   let rect = absolute(node.bounds, ox, oy)
-  if (node.kind == Kind.Button || node.kind == Kind.Field) && node.action.eq(action) {
-    return Some((rect.x + rect.width / 2, rect.y + rect.height / 2))
+  let visible = intersect(rect, clip)
+  if visible.width == 0 || visible.height == 0 { return }
+  if node.role != Role.None && (!node.caption.is_empty() || !node.label.is_empty() || node.role != Role.Text) {
+    var label = node.label.clone()
+    if label.is_empty() { label = node.caption.clone() }
+    nodes.push(SemanticNode { id: node.id, role: node.role, label: move label, action: node.action.clone(), bounds: visible, selected: node.selected, focused: focus == node.id })
   }
-  for i in 0..node.children.len() {
-    match center(node.children.at(i), action, rect.x, rect.y) {
-      Some(found) => { return Some((found.0, found.1)) }
-      None => {}
-    }
+  for i in first_active_child(node)..node.children.len() {
+    collect(nodes, node.children.at(i), visible, rect.x, rect.y, focus)
   }
-  return None
+}
+
+fn focusable(node: view SemanticNode) -> Bool {
+  return !node.action.is_empty() && (node.role == Role.Button || node.role == Role.TextField || node.role == Role.Tab)
 }
 
 pub struct Tree {
@@ -531,8 +685,56 @@ impl Tree {
     self.elements = move elements
   }
 
-  /// Where to tap to reach the button or field carrying `action`.
-  fn locate(view self, action: view String) -> Option < (Int, Int) > { return center(self.render, action, 0, 0) }
+  /// Visible semantics in reading order, with bounds clipped to the viewport.
+  fn accessibility(view self) -> List<SemanticNode> {
+    var nodes = List<SemanticNode>.new()
+    collect(nodes, self.render, self.render.bounds, 0, 0, self.focus)
+    return move nodes
+  }
+
+  /// Advance keyboard focus in tree order, wrapping at the first or last control.
+  fn focus_next(mut self, reverse: Bool) -> Bool {
+    let nodes = self.accessibility()
+    var ids = List<Int>.new()
+    var current = -1
+    for i in 0..nodes.len() {
+      if focusable(nodes.at(i)) {
+        if nodes.at(i).focused { current = ids.len() }
+        ids.push(nodes.at(i).id)
+      }
+    }
+    if ids.is_empty() { self.focus = 0; return false }
+    if reverse {
+      if current <= 0 { self.focus = ids.at(ids.len() - 1) } else { self.focus = ids.at(current - 1) }
+    } else { self.focus = ids.at((current + 1) % ids.len()) }
+    return true
+  }
+
+  /// Return the tap event for a button or tab selected with the keyboard.
+  fn keyboard_activate(view self) -> Option<Event> {
+    let nodes = self.accessibility()
+    for i in 0..nodes.len() {
+      let node = nodes.at(i)
+      if node.focused && focusable(node) && node.role != Role.TextField {
+        return Some(Event { kind: EventKind.Tap, action: node.action.clone(), value: String.new() })
+      }
+    }
+    return None
+  }
+
+  /// Where to tap to reach the visible button or field carrying `action`.
+  fn locate(view self, action: view String) -> Option < (Int, Int) > {
+    let nodes = self.accessibility()
+    for i in 0..nodes.len() {
+      let node = nodes.at(i)
+      if !focusable(node) || !node.action.eq(action) { continue }
+      let box = node.bounds
+      let x = box.x + box.width / 2
+      let y = box.y + box.height / 2
+      if hit(self.render, 0, 0, x, y) == node.id { return Some((x, y)) }
+    }
+    return None
+  }
 
   fn pointer_down(mut self, x: Int, y: Int) { self.pressed = hit(self.render, 0, 0, x, y) }
 
@@ -554,10 +756,16 @@ impl Tree {
   }
 
   fn edit(view self, value: view String, submit: Bool) -> Option<Event> {
-    var event = Event { kind: EventKind.Change, action: String.new(), value: value.clone() }
-    if !find_target(self.render, self.focus, event) { return None }
-    if submit { event.kind = EventKind.Submit }
-    return Some(move event)
+    var kind = EventKind.Change
+    if submit { kind = EventKind.Submit }
+    let nodes = self.accessibility()
+    for i in 0..nodes.len() {
+      let node = nodes.at(i)
+      if node.focused && node.role == Role.TextField {
+        return Some(Event { kind: kind, action: node.action.clone(), value: value.clone() })
+      }
+    }
+    return None
   }
 }
 
@@ -596,6 +804,15 @@ pub fn press<S: StatefulWidget>(state: mut S, nav: mut Navigator, ui: mut Tree, 
     None => {}
   }
   return true
+}
+
+/// Activate a focused button or tab and rebuild the scene.
+pub fn activate<S: StatefulWidget>(state: mut S, nav: mut Navigator, ui: mut Tree) -> Bool {
+  let outcome = ui.keyboard_activate()
+  match move outcome {
+    Some(event) => { dispatch(state, nav, ui, event); return true }
+    None => { return false }
+  }
 }
 
 /// One tick of the state; rebuilds the scene when something moved.

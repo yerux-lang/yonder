@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Run package and example tests and compare the rendered frames against the checked-in captures.
+set -euo pipefail
+cd "$(dirname "$0")"
+export LC_ALL=C
+if [[ "$(yerux --version)" != 'yerux 2.0.0' ]]; then
+  printf 'check.sh requires Yerux 2.0.0 on PATH\n' >&2
+  exit 2
+fi
+
+temp=$(mktemp -d)
+trap 'rm -rf -- "$temp"' EXIT
+yerux lock --locked
+yerux test --native tests
+for manifest in examples/*/yerux.toml; do
+  (
+    cd "${manifest%/yerux.toml}"
+    printf '\n== %s ==\n' "$PWD"
+    yerux lock --locked
+    yerux test --native tests
+    yerux build --native src/main.yx -o "$temp/example"
+    if [[ -f golden/demo.ascii ]]; then
+      "$temp/example" > "$temp/demo.ascii"
+      diff -u golden/demo.ascii "$temp/demo.ascii"
+      "$temp/example" --svg > "$temp/demo.svg"
+      diff -u golden/demo.svg "$temp/demo.svg"
+    fi
+    if [[ -f golden/dark.svg ]]; then
+      "$temp/example" --svg --dark > "$temp/dark.svg"
+      diff -u golden/dark.svg "$temp/dark.svg"
+    fi
+    if [[ "${manifest%/yerux.toml}" == "examples/ynotes" ]]; then
+      "$temp/example" --write "$temp/notes.json"
+      "$temp/example" --open "$temp/notes.json" > "$temp/reopened.ascii"
+      grep -Fq 'Bring a notebook & charger' "$temp/reopened.ascii"
+    fi
+  )
+done

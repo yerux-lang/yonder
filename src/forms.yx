@@ -1,0 +1,74 @@
+// Stateful form fields. Applications decide when and where to save a validated form.
+import yonder as ui
+
+pub enum Rule { Optional, Required, IntegerRange(Int, Int) }
+
+pub struct Input { name: String, label: String, value: String, rule: Rule, error: String }
+
+pub fn input(name: view String, label: view String, initial: view String, rule: Rule) -> Input {
+  return Input { name: name.clone(), label: label.clone(), value: initial.clone(), rule: rule, error: String.new() }
+}
+
+pub struct Form { fields: List<Input> }
+
+pub fn form(fields: List<Input>) -> Form { return Form { fields: move fields } }
+
+fn problem(field: view Input) -> String {
+  let value = field.value.trim()
+  match field.rule {
+    Optional => { return String.new() }
+    Required => {
+      if value.is_empty() { return String.from("Required") }
+      return String.new()
+    }
+    IntegerRange(low, high) => {
+      var number = 0
+      if !value.parse_int(number) || number < low || number > high { return "Enter an integer from {low} to {high}" }
+      return String.new()
+    }
+  }
+}
+
+impl Form {
+  fn set(mut self, name: view String, value: view String) -> Bool {
+    for i in 0..self.fields.len() {
+      if self.fields.at(i).name.eq(name) {
+        self.fields[i].value = value.clone()
+        let invalid = problem(self.fields.at(i))
+        self.fields[i].error = move invalid
+        return true
+      }
+    }
+    return false
+  }
+
+  fn value(view self, name: view String) -> Option<String> {
+    for i in 0..self.fields.len() {
+      if self.fields.at(i).name.eq(name) { return Some(self.fields.at(i).value.clone()) }
+    }
+    return None
+  }
+
+  fn validate(mut self) -> Bool {
+    var valid = true
+    for i in 0..self.fields.len() {
+      let invalid = problem(self.fields.at(i))
+      if !invalid.is_empty() { valid = false }
+      self.fields[i].error = move invalid
+    }
+    return valid
+  }
+
+  fn build(view self, theme: ui.Theme) -> ui.Widget {
+    var rows = List<ui.Widget>.new()
+    for i in 0..self.fields.len() {
+      let field = self.fields.at(i)
+      var parts = List<ui.Widget>.new()
+      parts.push(ui.text(field.label))
+      parts.push(ui.labeled(field.label, ui.text_field(theme, field.name, field.value, field.name)))
+      if !field.error.is_empty() { parts.push(ui.colored_text(field.error, ui.Ink.Error)) }
+      rows.push(ui.keyed(field.name, ui.column(move parts, 0)))
+    }
+    return ui.column(move rows, 1)
+  }
+}

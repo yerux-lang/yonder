@@ -8,7 +8,7 @@
    yonder = { git = "https://github.com/yerux-lang/yonder.git", tag = "v1.0.0-rc1" }
    ```
 
-2. Run `yerux update` and commit the regenerated `yerux.lock`. Run `yerux lock --locked` and `yerux test --native`.
+2. Run `yerux lock --update` and commit the regenerated `yerux.lock`. Run `yerux lock --locked` and `yerux test --native`.
 3. Rebuild the headless scene and check output snapshots with the same fonts and rasterizer. Exercise taps,
    keyboard navigation and animation ticks through your host when you support them.
 4. If you use the Python watch/bundle tools or a GTK host copied from an example, review those separately

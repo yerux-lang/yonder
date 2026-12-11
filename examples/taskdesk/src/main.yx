@@ -1,0 +1,182 @@
+import taskdesk
+import yonder as ui
+import yonder.gestures
+import yonder.painting
+import std.env
+import std.fs
+import std.io
+import std.json
+
+fn load(path: view String) -> Result<taskdesk.Desk, String> {
+  if !fs.exists(path) { return Ok(taskdesk.initial()) }
+  let data = fs.read_to_string(path).map_err(|err| err.show())?
+  return taskdesk.decode(data)
+}
+
+fn save(desk: view taskdesk.Desk, path: view String) -> Result<Int, String> {
+  let temp = "{path}.tmp-{io.process_id()}"
+  let data = taskdesk.encode(desk)
+  match fs.write(temp, data) {
+    Ok(_) => {}
+    Err(err) => {
+      let _ = fs.remove_file(temp)
+      return Err(err.show())
+    }
+  }
+  match fs.rename(temp, path) {
+    Ok(_) => { return Ok(0) }
+    Err(err) => {
+      let _ = fs.remove_file(temp)
+      return Err(err.show())
+    }
+  }
+}
+
+fn report(message: view String) {
+  var reply = json.record()
+  reply.put_str("error", message)
+  print(json.to_string(reply.value()))
+}
+
+fn snapshot(desk: view taskdesk.Desk, nav: view ui.Navigator, screen: view ui.Tree) {
+  let nodes = screen.accessibility()
+  var editing = false
+  var targets = List<json.Value>.new()
+  for i in 0..nodes.len() {
+    let node = nodes.at(i)
+    if node.focused && node.role == ui.Role.TextField { editing = true }
+    if node.action.is_empty() { continue }
+    let bounds = node.bounds
+    var hit = json.record()
+    hit.put_str("action", node.action)
+    hit.put_str("label", node.label)
+    hit.put("x", json.Value.Int(bounds.x + bounds.width / 2))
+    hit.put("y", json.Value.Int(bounds.y + bounds.height / 2))
+    hit.put("left", json.Value.Int(bounds.x))
+    hit.put("top", json.Value.Int(bounds.y))
+    hit.put("width", json.Value.Int(bounds.width))
+    hit.put("height", json.Value.Int(bounds.height))
+    hit.put("focused", json.Value.Bool(node.focused))
+    targets.push(hit.value())
+  }
+  var reply = json.record()
+  reply.put_str("svg", painting.svg(painting.display(screen.render)))
+  reply.put_str("route", nav.current())
+  reply.put("editing", json.Value.Bool(editing))
+  if editing { reply.put_str("text", desk.draft) }
+  reply.put_str("status", desk.notice)
+  reply.put("targets", json.Value.Arr(move targets))
+  print(json.to_string(reply.value()))
+}
+
+fn consume(desk: mut taskdesk.Desk, nav: mut ui.Navigator, screen: mut ui.Tree, events: view List<ui.Event>) -> Bool {
+  for i in 0..events.len() { ui.dispatch(desk, nav, screen, events.at(i)) }
+  return !events.is_empty()
+}
+
+fn consume_one(desk: mut taskdesk.Desk, nav: mut ui.Navigator, screen: mut ui.Tree, event: Option<ui.Event>) -> Bool {
+  match move event {
+    Some(value) => { ui.dispatch(desk, nav, screen, value); return true }
+    None => { return false }
+  }
+}
+
+fn input(desk: mut taskdesk.Desk, nav: mut ui.Navigator, screen: mut ui.Tree, pointer: mut gestures.Pointer, request: view json.Value) -> Bool {
+  let op = json.get_str(request, "op").unwrap_or("")
+  let x = json.get_int(request, "x").unwrap_or(0)
+  let y = json.get_int(request, "y").unwrap_or(0)
+  let now = json.get_int(request, "ms").unwrap_or(0)
+  if op.eq("down") {
+    let events = pointer.down(screen, x, y, now)
+    return consume(desk, nav, screen, events)
+  }
+  if op.eq("move") {
+    let event = pointer.move_to(screen, x, y)
+    return consume_one(desk, nav, screen, move event)
+  }
+  if op.eq("up") {
+    let events = pointer.up(screen, x, y, now)
+    let _ = consume(desk, nav, screen, events)
+    return true
+  }
+  if op.eq("wheel") {
+    let event = screen.wheel(x, y, json.get_int(request, "rows").unwrap_or(0))
+    return consume_one(desk, nav, screen, move event)
+  }
+  if op.eq("cancel") {
+    pointer.cancel(screen)
+    return false
+  }
+  if op.eq("focus") {
+    let _ = screen.focus_next(json.get_bool(request, "reverse").unwrap_or(false))
+    return true
+  }
+  if op.eq("activate") { return ui.activate(desk, nav, screen) }
+  if op.eq("text") || op.eq("submit") {
+    let value = json.get_str(request, "value").unwrap_or("")
+    return ui.edit(desk, nav, screen, value, op.eq("submit"))
+  }
+  if op.eq("back") { return ui.press(desk, nav, screen, "back") }
+  if op.eq("new") { return ui.press(desk, nav, screen, "new") }
+  if op.eq("tick") {
+    let events = pointer.advance(screen, now)
+    let interacted = consume(desk, nav, screen, events)
+    let changed = ui.screen_frame(desk, nav, screen)
+    return interacted || changed
+  }
+  return op.eq("frame")
+}
+
+fn serve(path: view String) -> Result<Int, String> {
+  var desk = load(path)?
+  var nav = taskdesk.navigation()
+  var screen = taskdesk.scene(desk, nav)
+  var pointer = taskdesk.mouse()
+  while true {
+    let line = io.read_line().map_err(|err| err.show())?
+    match move line {
+      Some(message) => {
+        match json.parse(message) {
+          Ok(request) => {
+            let changed = input(desk, nav, screen, pointer, request)
+            if changed {
+              if desk.dirty {
+                match save(desk, path) {
+                  Ok(_) => { desk.dirty = false }
+                  Err(err) => {
+                    desk.notice = "Could not save tasks: {err}"
+                    screen.rebuild(desk.build(nav))
+                  }
+                }
+              }
+              snapshot(desk, nav, screen)
+            } else {
+              print("{{}}")
+            }
+          }
+          Err(_) => { report("Malformed input") }
+        }
+      }
+      None => { return Ok(0) }
+    }
+  }
+  return Ok(0)
+}
+
+fn main() {
+  let args = env.args()
+  if args.len() == 3 && args.at(1).eq("--desk") {
+    match serve(args.at(2)) {
+      Ok(_) => {}
+      Err(err) => { report(err); io.exit(1) }
+    }
+    return
+  }
+  let screen = taskdesk.demo()
+  let drawing = painting.display(screen.render)
+  if args.len() == 2 && args.at(1).eq("--svg") {
+    let _ = io.write_stdout(painting.svg(drawing))
+  } else {
+    let _ = io.write_stdout(painting.ascii(drawing))
+  }
+}

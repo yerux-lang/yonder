@@ -1,7 +1,8 @@
 // yonder: widgets, layout and input without a window. See ../README.md.
 import std.math as math
+import vector
 
-pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow }
+pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList }
 
 pub enum Ink { Clear, Surface, Primary, OnPrimary, OnSurface, Outline, Error }
 
@@ -74,6 +75,7 @@ pub struct Widget {
   offset: Int,
   horizontal: Alignment,
   vertical: Alignment,
+  picture: Option<vector.Picture>,
   children: List<Widget>,
 }
 
@@ -94,6 +96,7 @@ fn widget(kind: Kind, children: List<Widget>) -> Widget {
     offset: 0,
     horizontal: Alignment.Start,
     vertical: Alignment.Start,
+    picture: None,
     children: move children
   }
 }
@@ -165,6 +168,15 @@ pub fn flex(horizontal: Bool, children: List<Widget>, gap: Int) -> Widget {
   return move result
 }
 
+/// Render a caller-owned drawing inside a box. The SVG viewport clips the artwork.
+pub fn painted_board(width: Int, height: Int, paint: view fn(Size) -> vector.Picture) -> Widget {
+  var board = widget(Kind.Artboard, List<Widget>.new())
+  board.width = limit(width)
+  board.height = limit(height)
+  board.picture = Some(paint(Size { width: board.width, height: board.height }))
+  return move board
+}
+
 pub fn stack(children: List<Widget>) -> Widget { return widget(Kind.Stack, move children) }
 
 /// Place children left to right, starting a new line when the next child would overflow.
@@ -217,6 +229,35 @@ pub fn virtual_list(count: Int, first: Int, visible_rows: Int, row_height: Int, 
   var result = grid(1, row_height, 0, move children)
   result.role = Role.List
   return move result
+}
+
+/// Keep the header in view while building only the visible fixed-height rows and one partial row.
+pub fn pinned_feed(header: Widget, count: Int, offset: Int, visible_rows: Int, row_height: Int, action: view String, build: view fn(Int) -> Widget) -> Widget {
+  let height = math.clamp(row_height, 1, 4096)
+  let rows = math.clamp(visible_rows, 0, 4096 / height)
+  let total = math.max(count, 0)
+  let maximum = math.max(0, total.saturating_mul(height) - rows * height)
+  let position = math.clamp(offset, 0, maximum)
+  let first = position / height
+  let partial = if position % height == 0 { 0 } else { 1 }
+  let last = math.min(total, first.saturating_add(rows + partial))
+  var items = List<Widget>.new()
+  if rows > 0 {
+    for i in first..last {
+      items.push(keyed("feed:{i}", container(Ink.Clear, build(i))))
+    }
+  }
+  var feed = widget(Kind.WindowedList, move items)
+  feed.role = Role.List
+  feed.action = action.clone()
+  feed.height = rows * height
+  feed.amount = height
+  feed.width = maximum
+  feed.offset = position
+  var children = List<Widget>.new()
+  children.push(move header)
+  children.push(move feed)
+  return column(move children, 0)
 }
 
 pub struct Tab { label: String, action: String }
@@ -329,7 +370,7 @@ pub fn scaffold(theme: Theme, bar: Widget, body: Widget) -> Widget {
 
 pub trait StatelessWidget { fn build(view self) -> Widget }
 
-pub enum EventKind { Tap, Change, Submit, Scroll }
+pub enum EventKind { Tap, Change, Submit, Scroll, Hold, DoubleTap, Drop }
 
 pub struct Event { kind: EventKind, action: String, value: String }
 
@@ -341,14 +382,21 @@ pub trait StatefulWidget {
   fn tick(mut self) -> Bool { return false }
 }
 
-pub struct Navigator { routes: List<String>, stack: List<String> }
+pub struct Navigator {
+  routes: List<String>,
+  stack: List<String>,
+  slide_ticks: Int,
+  slide_left: Int,
+  slide_direction: Int,
+  revision: Int,
+}
 
 pub fn navigator(home: view String) -> Navigator {
   var routes = List<String>.new()
   routes.push(home.clone())
   var routes_stack = List<String>.new()
   routes_stack.push(home.clone())
-  return Navigator { routes: move routes, stack: move routes_stack }
+  return Navigator { routes: move routes, stack: move routes_stack, slide_ticks: 0, slide_left: 0, slide_direction: 0, revision: 0 }
 }
 
 impl Navigator {
@@ -359,16 +407,44 @@ impl Navigator {
   fn push(mut self, route: view String) -> Bool {
     if !known(self, route) { return false }
     self.stack.push(route.clone())
+    self.revision = self.revision + 1
+    self.slide_left = self.slide_ticks
+    self.slide_direction = 1
     return true
   }
 
   fn pop(mut self) -> Bool {
     if self.stack.len() <= 1 { return false }
     let _ = self.stack.pop()
+    self.revision = self.revision + 1
+    self.slide_left = self.slide_ticks
+    self.slide_direction = -1
     return true
   }
 
+  /// Enable a directional slide for subsequent pushes and pops. Zero enables instant navigation.
+  fn slide_routes(mut self, ticks: Int) {
+    self.slide_ticks = limit(ticks)
+    self.slide_left = 0
+  }
+
+  fn step_route(mut self) -> Bool {
+    if self.slide_left == 0 { return false }
+    self.slide_left = self.slide_left - 1
+    return true
+  }
+
+  fn depth(view self) -> Int { return self.stack.len() }
+
   fn current(view self) -> String { return self.stack.at(self.stack.len() - 1).clone() }
+}
+
+/// Lay out the current screen, clipping its entrance to the viewport.
+pub fn route_view(nav: view Navigator, screen: Widget) -> Widget {
+  var pane = keyed("screen:{nav.revision}", single(Kind.RoutePane, move screen))
+  pane.offset = nav.slide_left * nav.slide_direction
+  pane.amount = math.max(1, nav.slide_ticks)
+  return move pane
 }
 
 fn known(nav: view Navigator, route: view String) -> Bool {
@@ -429,6 +505,7 @@ pub struct RenderObject {
   role: Role,
   label: String,
   selected: Bool,
+  picture: Option<vector.Picture>,
   scroll_offset: Int,
   scroll_limit: Int,
   children: List<RenderObject>,
@@ -446,6 +523,7 @@ fn render_box(w: view Widget, id: Int, size: Size, children: List<RenderObject>)
     role: w.role,
     label: w.label.clone(),
     selected: w.selected,
+    picture: w.picture.clone(),
     scroll_offset: 0,
     scroll_limit: 0,
     children: move children
@@ -629,6 +707,32 @@ fn layout_grid(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObje
   return render_box(w, e.id, size, move children)
 }
 
+fn layout_window(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
+  let size = fit(c, c.max_width, w.height)
+  let row = constraints(size.width, size.width, w.amount, w.amount)
+  let partial = w.offset % w.amount
+  var children = List<RenderObject>.new()
+  for i in 0..w.children.len() {
+    var child = layout(w.children.at(i), e.children.at(i), row)
+    child.bounds.y = i * w.amount - partial
+    children.push(move child)
+  }
+  var result = render_box(w, e.id, size, move children)
+  result.scroll_offset = w.offset
+  result.scroll_limit = w.width
+  return move result
+}
+
+fn layout_route(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
+  let size = fit(c, c.max_width, c.max_height)
+  let tight = constraints(size.width, size.width, size.height, size.height)
+  var screen = layout(w.children.at(0), e.children.at(0), tight)
+  screen.bounds.x = size.width * w.offset / w.amount
+  var children = List<RenderObject>.new()
+  children.push(move screen)
+  return render_box(w, e.id, size, move children)
+}
+
 fn layout_modal(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
   let size = fit(c, c.max_width, c.max_height)
   let tight = constraints(size.width, size.width, size.height, size.height)
@@ -639,6 +743,9 @@ fn layout_modal(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObj
 
 fn layout(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
   if w.kind == Kind.Flow { return layout_flow(w, e, c) }
+  if w.kind == Kind.Artboard { return render_box(w, e.id, fit(c, w.width, w.height), List<RenderObject>.new()) }
+  if w.kind == Kind.RoutePane { return layout_route(w, e, c) }
+  if w.kind == Kind.WindowedList { return layout_window(w, e, c) }
   if w.kind == Kind.Grid { return layout_grid(w, e, c) }
   if w.kind == Kind.Modal { return layout_modal(w, e, c) }
   if w.kind == Kind.Row || w.kind == Kind.Column { return layout_flex(w, e, c) }
@@ -707,13 +814,13 @@ fn scroll_hit(node: view RenderObject, ox: Int, oy: Int, x: Int, y: Int) -> Int 
     if id != 0 { return id }
     if hit(node.children.at(i), rect.x, rect.y, x, y) != 0 { break }
   }
-  if node.kind == Kind.ListView && node.scroll_limit > 0 && !node.action.is_empty() { return node.id }
+  if node.scroll_limit > 0 && !node.action.is_empty() { return node.id }
   return 0
 }
 
 fn scroll_request(node: view RenderObject, id: Int, delta: Int) -> Option<Event> {
   if node.id == id {
-    if node.kind != Kind.ListView || node.action.is_empty() { return None }
+    if node.scroll_limit == 0 || node.action.is_empty() { return None }
     let offset = math.clamp(node.scroll_offset.saturating_sub(delta), 0, node.scroll_limit)
     if offset == node.scroll_offset { return None }
     return Some(Event { kind: EventKind.Scroll, action: node.action.clone(), value: "{offset}" })
@@ -834,6 +941,32 @@ impl Tree {
     return None
   }
 
+  /// Resolve a visible pointer target using the same clipping and stacking as taps.
+  fn target_at(view self, x: Int, y: Int) -> Option<SemanticNode> {
+    let id = hit(self.render, 0, 0, x, y)
+    return self.target(id)
+  }
+
+  /// A previously hit control can become unavailable after a rebuild.
+  fn target(view self, id: Int) -> Option<SemanticNode> {
+    if id == 0 { return None }
+    let nodes = self.accessibility()
+    for i in 0..nodes.len() {
+      let node = nodes.at(i)
+      if node.id == id && focusable(node) {
+        return Some(SemanticNode { id: id, role: node.role, label: node.label.clone(), action: node.action.clone(), bounds: node.bounds, selected: node.selected, focused: node.focused })
+      }
+    }
+    return None
+  }
+
+  /// Request a wheel or trackpad scroll at a viewport under the pointer.
+  fn wheel(view self, x: Int, y: Int, rows: Int) -> Option<Event> {
+    let id = scroll_hit(self.render, 0, 0, x, y)
+    if id == 0 { return None }
+    return scroll_request(self.render, id, 0.saturating_sub(rows))
+  }
+
   fn pointer_down(mut self, x: Int, y: Int) {
     self.pointer_active = true
     self.pressed = hit(self.render, 0, 0, x, y)
@@ -941,5 +1074,14 @@ pub fn activate<S: StatefulWidget>(state: mut S, nav: mut Navigator, ui: mut Tre
 pub fn frame<S: StatefulWidget>(state: mut S, nav: view Navigator, ui: mut Tree) -> Bool {
   if !state.tick() { return false }
   ui.rebuild(state.build(nav))
+  return true
+}
+
+/// Advance both model animation and the incoming route before rebuilding.
+pub fn screen_frame<S: StatefulWidget>(state: mut S, nav: mut Navigator, screen: mut Tree) -> Bool {
+  let route_changed = nav.step_route()
+  let model_changed = state.tick()
+  if !route_changed && !model_changed { return false }
+  screen.rebuild(state.build(nav))
   return true
 }

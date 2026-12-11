@@ -1,0 +1,227 @@
+import yonder as ui
+
+pub struct Binding {
+  action: String,
+  hold: Bool,
+  double: Bool,
+  drag_group: String,
+  drop_group: String,
+}
+
+derive Clone for Binding
+
+pub fn binding(action: view String, hold: Bool, double: Bool, drag_group: view String, drop_group: view String) -> Binding {
+  return Binding { action: action.clone(), hold: hold, double: double, drag_group: drag_group.clone(), drop_group: drop_group.clone() }
+}
+
+struct Contact {
+  id: Int,
+  rule: Binding,
+  began: Int,
+  x: Int,
+  y: Int,
+  moved: Bool,
+  held: Bool,
+}
+
+derive Clone for Contact
+
+struct Click { id: Int, action: String, ended: Int, x: Int, y: Int }
+
+pub struct Pointer {
+  bindings: List<Binding>,
+  prefixes: List<Binding>,
+  contact: Option<Contact>,
+  pending: Option<Click>,
+  hold_ms: Int,
+  double_ms: Int,
+}
+
+pub fn pointer(hold_ms: Int, double_ms: Int) -> Pointer {
+  return Pointer {
+    bindings: List<Binding>.new(),
+    prefixes: List<Binding>.new(),
+    contact: None,
+    pending: None,
+    hold_ms: if hold_ms > 0 { hold_ms } else { 1 },
+    double_ms: if double_ms > 0 { double_ms } else { 1 }
+  }
+}
+
+fn nearby(x: Int, y: Int, other_x: Int, other_y: Int) -> Bool {
+  let dx = x.saturating_sub(other_x)
+  let dy = y.saturating_sub(other_y)
+  return dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1
+}
+
+fn still_visible(screen: view ui.Tree, id: Int, action: view String) -> Bool {
+  match screen.target(id) {
+    Some(target) => { return target.action.eq(action) }
+    None => { return false }
+  }
+}
+
+fn emit(events: mut List<ui.Event>, event: Option<ui.Event>) {
+  match move event {
+    Some(value) => { events.push(move value) }
+    None => {}
+  }
+}
+
+impl Pointer {
+  fn bind(mut self, rule: Binding) {
+    for i in 0..self.bindings.len() {
+      if self.bindings.at(i).action.eq(rule.action) {
+        self.bindings.set(i, move rule)
+        return
+      }
+    }
+    self.bindings.push(move rule)
+  }
+
+  /// Register a family of action names, for example all rows with a shared prefix.
+  fn bind_prefix(mut self, rule: Binding) {
+    if !rule.action.is_empty() { self.prefixes.push(move rule) }
+  }
+
+  fn rule(view self, action: view String) -> Option<Binding> {
+    for i in 0..self.bindings.len() {
+      let rule = self.bindings.at(i)
+      if rule.action.eq(action) { return Some(rule.clone()) }
+    }
+    var longest = 0
+    var selected = -1
+    for i in 0..self.prefixes.len() {
+      let entry = self.prefixes.at(i)
+      if entry.action.len() > longest && action.starts_with(entry.action) {
+        longest = entry.action.len()
+        selected = i
+      }
+    }
+    if selected < 0 { return None }
+    var rule = self.prefixes.at(selected).clone()
+    rule.action = action.clone()
+    return Some(move rule)
+  }
+
+  fn flush_click(mut self, screen: view ui.Tree, events: mut List<ui.Event>) {
+    match self.pending {
+      Some(click) => {
+        if still_visible(screen, click.id, click.action) {
+          events.push(ui.Event { kind: ui.EventKind.Tap, action: click.action.clone(), value: String.new() })
+        }
+      }
+      None => {}
+    }
+    self.pending = None
+  }
+
+  /// Feed a monotonic timestamp in milliseconds, including while the pointer is idle.
+  fn advance(mut self, screen: view ui.Tree, now: Int) -> List<ui.Event> {
+    var events = List<ui.Event>.new()
+    let expired = match self.pending {
+      Some(click) => { now.saturating_sub(click.ended) >= self.double_ms }
+      None => { false }
+    }
+    if expired { self.flush_click(screen, events) }
+    match mut self.contact {
+      Some(contact) => {
+        if contact.rule.hold && !contact.moved && !contact.held && now.saturating_sub(contact.began) >= self.hold_ms {
+          contact.held = true
+          if still_visible(screen, contact.id, contact.rule.action) {
+            events.push(ui.Event { kind: ui.EventKind.Hold, action: contact.rule.action.clone(), value: String.new() })
+          }
+        }
+      }
+      None => {}
+    }
+    return move events
+  }
+
+  fn down(mut self, screen: mut ui.Tree, x: Int, y: Int, now: Int) -> List<ui.Event> {
+    let events = self.advance(screen, now)
+    self.contact = None
+    match screen.target_at(x, y) {
+      Some(target) => {
+        match self.rule(target.action) {
+          Some(rule) => {
+            if target.role != ui.Role.TextField && (rule.hold || rule.double || !rule.drag_group.is_empty()) {
+              screen.pointer_cancel()
+              self.contact = Some(Contact { id: target.id, rule: move rule, began: now, x: x, y: y, moved: false, held: false })
+              return move events
+            }
+          }
+          None => {}
+        }
+      }
+      None => {}
+    }
+    screen.pointer_down(x, y)
+    return move events
+  }
+
+  fn move_to(mut self, screen: mut ui.Tree, x: Int, y: Int) -> Option<ui.Event> {
+    match mut self.contact {
+      Some(contact) => {
+        if !nearby(x, y, contact.x, contact.y) { contact.moved = true }
+        return None
+      }
+      None => { return screen.pointer_slide(y) }
+    }
+  }
+
+  fn finish_click(mut self, screen: view ui.Tree, contact: view Contact, x: Int, y: Int, now: Int, events: mut List<ui.Event>) {
+    let double = match self.pending {
+      Some(click) => { click.id == contact.id && click.action.eq(contact.rule.action) && nearby(x, y, click.x, click.y) }
+      None => { false }
+    }
+    if contact.rule.double && double {
+      self.pending = None
+      events.push(ui.Event { kind: ui.EventKind.DoubleTap, action: contact.rule.action.clone(), value: String.new() })
+    } else {
+      self.flush_click(screen, events)
+      if contact.rule.double {
+        self.pending = Some(Click { id: contact.id, action: contact.rule.action.clone(), ended: now, x: x, y: y })
+      } else {
+        events.push(ui.Event { kind: ui.EventKind.Tap, action: contact.rule.action.clone(), value: String.new() })
+      }
+    }
+  }
+
+  fn up(mut self, screen: mut ui.Tree, x: Int, y: Int, now: Int) -> List<ui.Event> {
+    if self.contact.is_some() { let _ = self.move_to(screen, x, y) }
+    var events = self.advance(screen, now)
+    let finished = self.contact.clone()
+    self.contact = None
+    match move finished {
+      Some(contact) => {
+        if contact.held || !still_visible(screen, contact.id, contact.rule.action) { return move events }
+        match screen.target_at(x, y) {
+          Some(target) => {
+            if contact.moved {
+              match self.rule(target.action) {
+                Some(rule) => {
+                  if target.id != contact.id && !rule.drop_group.is_empty() && rule.drop_group.eq(contact.rule.drag_group) {
+                    events.push(ui.Event { kind: ui.EventKind.Drop, action: target.action.clone(), value: contact.rule.action.clone() })
+                  }
+                }
+                None => {}
+              }
+            } else if target.id == contact.id {
+              self.finish_click(screen, contact, x, y, now, events)
+            }
+          }
+          None => {}
+        }
+      }
+      None => { emit(events, screen.pointer_up(x, y)) }
+    }
+    return move events
+  }
+
+  fn cancel(mut self, screen: mut ui.Tree) {
+    self.contact = None
+    self.pending = None
+    screen.pointer_cancel()
+  }
+}

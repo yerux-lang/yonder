@@ -1,0 +1,47 @@
+// Vector coordinates are local SVG pixels (8 by 16 per Yonder cell).
+pub struct Point { x: Int, y: Int }
+
+pub enum Segment { Begin(Point), Edge(Point), Bend(Point, Point, Point), Seal }
+
+derive Clone for Point
+derive Clone for Segment
+
+pub struct Trace { segments: List<Segment> }
+
+derive Clone for Trace
+
+pub fn trace() -> Trace { return Trace { segments: List<Segment>.new() } }
+
+impl Trace {
+  fn begin(mut self, x: Int, y: Int) { self.segments.push(Segment.Begin(Point { x: x, y: y })) }
+  fn edge(mut self, x: Int, y: Int) { self.segments.push(Segment.Edge(Point { x: x, y: y })) }
+  fn bend(mut self, first: Point, second: Point, end: Point) {
+    self.segments.push(Segment.Bend(first, second, end))
+  }
+  fn seal(mut self) { self.segments.push(Segment.Seal) }
+}
+
+pub struct Stop { percent: Int, rgb: Int }
+
+derive Clone for Stop
+
+pub enum Pigment { Absent, Solid(Int), Ramp(Point, Point, List<Stop>), Halo(Point, Int, List<Stop>) }
+
+derive Clone for Pigment
+
+pub struct Shape { trace: Trace, fill: Pigment, stroke: Pigment, weight: Int }
+
+derive Clone for Shape
+
+pub struct Picture { shapes: List<Shape>, mask: Option<Trace> }
+
+derive Clone for Picture
+
+pub fn picture() -> Picture { return Picture { shapes: List<Shape>.new(), mask: None } }
+
+impl Picture {
+  fn clip_to(mut self, mask: Trace) { self.mask = Some(move mask) }
+  fn draw(mut self, outline: Trace, fill: Pigment, stroke: Pigment, weight: Int) {
+    self.shapes.push(Shape { trace: move outline, fill: move fill, stroke: move stroke, weight: weight })
+  }
+}

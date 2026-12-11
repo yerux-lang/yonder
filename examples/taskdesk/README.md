@@ -1,0 +1,32 @@
+# Task Desk
+
+Task Desk is a Linux GTK desktop task manager. Yonder builds and renders the
+screens, handles input and route animations, and maintains the task list. The GTK
+window displays the SVG frame and provides a native entry for typing task titles.
+
+Build and launch from this directory with Yerux 2.0.0 and Python 3. Use a Python
+installation with GTK 3 introspection and the GdkPixbuf SVG loader. On Debian
+and Ubuntu these are provided by `python3-gi`, `gir1.2-gtk-3.0`, and
+`librsvg2-common`.
+
+```sh
+yerux build --native src/main.yx -o ./taskdesk
+/usr/bin/python3 desktop.py ./taskdesk
+```
+
+- Choose **New task** or press Ctrl+N. Focus the title field, type a title, and
+  press Enter or choose **Save**.
+- Click or hold a task to edit it. Double-click to toggle completion, or drag it
+  to **Drop here to complete**. The editor also lets you toggle or delete a task.
+- Use **All**, **Open**, and **Done** to filter. Scroll the rows under the pinned
+  heading with the wheel or trackpad. Tab and Shift+Tab move focus, Space or
+  Enter activate the focused button, and Escape returns from the editor.
+
+Changes are written to `$XDG_DATA_HOME/yonder-taskdesk/tasks.json`, with
+`~/.local/share/yonder-taskdesk/tasks.json` as the fallback. Pass
+`--data /path/to/tasks.json` to choose a different file. The host locks the file
+for the session, and the app replaces it atomically after each successful change.
+
+Run the compiled executable without arguments to print the demo or pass
+`--svg` for its SVG frame. The root `check.sh` verifies both captures and
+replays desktop input across a process restart.

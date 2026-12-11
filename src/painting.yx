@@ -1,9 +1,19 @@
 import yonder as ui
 import std.text as text
+import std.math as math
+import vector
 
-pub enum Drawing { Fill, Glyphs }
+pub enum Drawing { Fill, Glyphs, Vector }
 
-pub struct Command { drawing: Drawing, bounds: ui.Rect, ink: ui.Ink, caption: String }
+pub struct Command {
+  drawing: Drawing,
+  bounds: ui.Rect,
+  ink: ui.Ink,
+  caption: String,
+  picture: Option<vector.Picture>,
+  local_x: Int,
+  local_y: Int,
+}
 
 pub struct DisplayList { width: Int, height: Int, commands: List<Command> }
 
@@ -12,7 +22,18 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
   let visible = ui.intersect(bounds, clip)
   if visible.width == 0 || visible.height == 0 { return }
   if node.fill != ui.Ink.Clear {
-    out.push(Command { drawing: Drawing.Fill, bounds: visible, ink: node.fill, caption: String.new() })
+    out.push(Command { drawing: Drawing.Fill, bounds: visible, ink: node.fill, caption: String.new(), picture: None, local_x: 0, local_y: 0 })
+  }
+  if node.picture.is_some() {
+    out.push(Command {
+      drawing: Drawing.Vector,
+      bounds: visible,
+      ink: ui.Ink.Clear,
+      caption: String.new(),
+      picture: node.picture.clone(),
+      local_x: visible.x - bounds.x,
+      local_y: visible.y - bounds.y
+    })
   }
   if !node.caption.is_empty() {
     var x = bounds.x
@@ -36,7 +57,10 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
           drawing: Drawing.Glyphs,
           bounds: ui.Rect { x: start, y: bounds.y, width: x - start, height: 1 },
           ink: node.ink,
-          caption: move caption
+          caption: move caption,
+          picture: None,
+          local_x: 0,
+          local_y: 0
         })
       }
     }
@@ -88,6 +112,79 @@ fn color(palette: view Palette, ink: ui.Ink) -> String {
   }
 }
 
+fn rgb(value: Int) -> String {
+  let packed = math.clamp(value, 0, 16777215)
+  return "rgb({packed / 65536},{packed / 256 % 256},{packed % 256})"
+}
+
+fn path_data(out: mut String, trace: view vector.Trace) {
+  for i in 0..trace.segments.len() {
+    match trace.segments.at(i) {
+      vector.Segment.Begin(p) => { out.push_str("M{p.x} {p.y} ") }
+      vector.Segment.Edge(p) => { out.push_str("L{p.x} {p.y} ") }
+      vector.Segment.Bend(a, b, c) => { out.push_str("C{a.x} {a.y} {b.x} {b.y} {c.x} {c.y} ") }
+      vector.Segment.Seal => { out.push_str("Z ") }
+    }
+  }
+}
+
+fn write_stops(out: mut String, stops: view List<vector.Stop>) {
+  var offset = 0
+  for i in 0..stops.len() {
+    let stop = stops.at(i)
+    offset = math.clamp(stop.percent, offset, 100)
+    out.push_str("<stop offset=\"{offset}%\" stop-color=\"{rgb(stop.rgb)}\"/>")
+  }
+}
+
+fn paint_value(out: mut String, paint: view vector.Pigment, id: view String) -> String {
+  match paint {
+    vector.Pigment.Absent => { return String.from("none") }
+    vector.Pigment.Solid(value) => { return rgb(value) }
+    vector.Pigment.Ramp(start, end, stops) => {
+      if stops.is_empty() { return String.from("none") }
+      out.push_str("    <defs><linearGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\" x1=\"{start.x}\" y1=\"{start.y}\" x2=\"{end.x}\" y2=\"{end.y}\">")
+      write_stops(out, stops)
+      out.push_str("</linearGradient></defs>\n")
+      return "url(#{id})"
+    }
+    vector.Pigment.Halo(center, radius, stops) => {
+      if stops.is_empty() || radius <= 0 { return String.from("none") }
+      out.push_str("    <defs><radialGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\" cx=\"{center.x}\" cy=\"{center.y}\" r=\"{radius}\">")
+      write_stops(out, stops)
+      out.push_str("</radialGradient></defs>\n")
+      return "url(#{id})"
+    }
+  }
+}
+
+fn write_picture(out: mut String, command: view Command, picture: view vector.Picture, index: Int) {
+  let r = command.bounds
+  let x = r.x * 8
+  let y = r.y * 16
+  let w = r.width * 8
+  let h = r.height * 16
+  out.push_str("  <svg x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" viewBox=\"{command.local_x * 8} {command.local_y * 16} {w} {h}\" overflow=\"hidden\">\n")
+  match picture.mask {
+    Some(mask) => {
+      out.push_str("    <defs><clipPath id=\"clip-{index}\"><path d=\"")
+      path_data(out, mask)
+      out.push_str("\"/></clipPath></defs>\n    <g clip-path=\"url(#clip-{index})\">\n")
+    }
+    None => {}
+  }
+  for i in 0..picture.shapes.len() {
+    let shape = picture.shapes.at(i)
+    let fill = paint_value(out, shape.fill, "fill-{index}-{i}")
+    let stroke = paint_value(out, shape.stroke, "stroke-{index}-{i}")
+    out.push_str("    <path fill=\"{fill}\" stroke=\"{stroke}\" stroke-width=\"{math.max(0, shape.weight)}\" d=\"")
+    path_data(out, shape.trace)
+    out.push_str("\"/>\n")
+  }
+  if picture.mask.is_some() { out.push_str("    </g>\n") }
+  out.push_str("  </svg>\n")
+}
+
 pub fn svg(frame: view DisplayList) -> String { return svg_with(frame, light()) }
 
 pub fn svg_with(frame: view DisplayList, palette: view Palette) -> String {
@@ -102,7 +199,12 @@ pub fn svg_with(frame: view DisplayList, palette: view Palette) -> String {
     let y = r.y * 16
     let w = r.width * 8
     let h = r.height * 16
-    if command.drawing == Drawing.Fill {
+    if command.drawing == Drawing.Vector {
+      match command.picture {
+        Some(picture) => { write_picture(out, command, picture, i) }
+        None => {}
+      }
+    } else if command.drawing == Drawing.Fill {
       out.push_str("  <rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" fill=\"{fill}\"/>\n")
     } else {
       let escaped = text.escape_html(command.caption)
@@ -131,7 +233,7 @@ pub fn ascii(frame: view DisplayList) -> String {
       for y in r.y..r.y + r.height {
         for x in r.x..r.x + r.width { cells.set(y * frame.width + x, mark) }
       }
-    } else {
+    } else if command.drawing == Drawing.Glyphs {
       let caption = text.chars(command.caption)
       for x in 0..caption.len() {
         var ch = caption.get(x)

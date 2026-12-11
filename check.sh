@@ -29,6 +29,9 @@ for manifest in examples/*/yerux.toml; do
       "$temp/example" --svg --dark > "$temp/dark.svg"
       diff -u golden/dark.svg "$temp/dark.svg"
     fi
+    if [[ "${manifest%/yerux.toml}" == "examples/taskdesk" ]]; then
+      python3 tests/protocol.py "$temp/example"
+    fi
     if [[ "${manifest%/yerux.toml}" == "examples/ynotes" ]]; then
       "$temp/example" --write "$temp/notes.json"
       "$temp/example" --open "$temp/notes.json" > "$temp/reopened.ascii"

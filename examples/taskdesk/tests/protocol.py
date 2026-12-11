@@ -1,0 +1,89 @@
+"""Exercise the desktop protocol with real input and restart the Yerux process."""
+
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+
+@contextmanager
+def connect(executable, store):
+    with subprocess.Popen(
+        [executable, "--desk", str(store)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8",
+    ) as process:
+        def send(op, **payload):
+            process.stdin.write(json.dumps({"op": op, **payload}) + "\n")
+            process.stdin.flush()
+            reply = json.loads(process.stdout.readline())
+            assert "error" not in reply, reply
+            return reply
+
+        try:
+            yield send
+        finally:
+            process.stdin.close()
+            assert process.wait(timeout=5) == 0
+
+
+def coordinates(frame, action):
+    hit = next(item for item in frame["targets"] if item["action"] == action)
+    return {"x": hit["x"], "y": hit["y"]}
+
+
+def tap(send, frame, action, when):
+    where = coordinates(frame, action)
+    send("down", ms=when, **where)
+    return send("up", ms=when + 10, **where)
+
+
+def settle(send, now):
+    for tick in range(7):
+        send("tick", ms=now + tick * 24)
+    return send("frame", ms=now + 7 * 24)
+
+
+def main(executable):
+    with TemporaryDirectory() as directory:
+        store = Path(directory) / "tasks.json"
+        with connect(executable, store) as send:
+            frame = send("frame")
+            assert "Task Desk" in frame["svg"]
+            frame = tap(send, frame, "new", 200)
+            assert frame["route"] == "editor"
+            frame = settle(send, 300)
+            frame = tap(send, frame, "title", 500)
+            assert frame["editing"]
+            send("text", value="First & second")
+            send("submit", value="First & second")
+            frame = settle(send, 700)
+            assert "First &amp; second" in frame["svg"]
+
+            card = coordinates(frame, "task:1")
+            destination = coordinates(frame, "complete-drop")
+            send("down", ms=900, **card)
+            send("move", ms=935, **destination)
+            frame = send("up", ms=960, **destination)
+            assert "[x] First &amp; second" in frame["svg"]
+
+        assert json.loads(store.read_text())["tasks"] == [
+            {"id": 1, "title": "First & second", "done": True}
+        ]
+        with connect(executable, store) as send:
+            frame = send("frame")
+            assert "[x] First &amp; second" in frame["svg"]
+            frame = tap(send, frame, "task:1", 100)
+            assert frame["route"] == "tasks"
+            frame = send("tick", ms=411)
+            assert frame["route"] == "editor"
+            frame = settle(send, 450)
+            tap(send, frame, "delete", 640)
+            frame = settle(send, 720)
+            assert "First &amp; second" not in frame["svg"]
+        assert json.loads(store.read_text())["tasks"] == []
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

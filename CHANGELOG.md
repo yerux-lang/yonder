@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add SVG canvas paths, linear and radial gradients, strokes, callback painting and path clipping.
+- Recognize single-pointer holds, double taps and group-matched drops. Support wheel input for bounded and pinned lazy lists.
+- Animate named route pushes and pops with clipped directional slides.
+- Add Task Desk, a GTK desktop example with persistent tasks, native text entry, and a protocol test that verifies editing across restart.
+
 - Add width-aware flow layout, bounded vertical pointer scrolling and a keyboard-accessible on/off setting.
 - Add multi-cue tick animations and the archive queue example with native interaction tests and reproducible ASCII/SVG frames.
 - Track [Flutter reference coverage](README.md#flutter-reference-coverage), including pending platform and API capabilities.

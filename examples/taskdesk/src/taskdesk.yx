@@ -1,0 +1,337 @@
+import yonder as ui
+import yonder.vector
+import yonder.gestures
+import std.json
+import std.math
+
+pub struct Task { id: Int, title: String, done: Bool }
+
+pub enum Filter { All, Open, Done }
+
+pub struct Desk {
+  tasks: List<Task>,
+  keys: List<Int>,
+  next_id: Int,
+  active: Int,
+  draft: String,
+  notice: String,
+  offset: Int,
+  filter: Filter,
+  dirty: Bool,
+}
+
+pub fn initial() -> Desk {
+  return Desk {
+    tasks: List<Task>.new(),
+    keys: List<Int>.new(),
+    next_id: 1,
+    active: 0,
+    draft: String.new(),
+    notice: String.new(),
+    offset: 0,
+    filter: Filter.All,
+    dirty: false
+  }
+}
+
+pub fn navigation() -> ui.Navigator {
+  var nav = ui.navigator("tasks")
+  nav.register("editor")
+  nav.slide_routes(7)
+  return move nav
+}
+
+pub fn mouse() -> gestures.Pointer {
+  var pointer = gestures.pointer(500, 300)
+  pointer.bind_prefix(gestures.binding("task:", true, true, "tasks", ""))
+  pointer.bind(gestures.binding("complete-drop", false, false, "", "tasks"))
+  return move pointer
+}
+
+fn index(desk: view Desk, id: Int) -> Int {
+  for i in 0..desk.tasks.len() { if desk.tasks.at(i).id == id { return i } }
+  return -1
+}
+
+fn action_id(action: view String) -> Int {
+  if !action.starts_with("task:") { return 0 }
+  let suffix = action.slice(5, action.len())
+  var id = 0
+  if suffix.parse_int(id) && id > 0 { return id }
+  return 0
+}
+
+fn refresh(desk: mut Desk) {
+  var keys = List<Int>.new()
+  for i in 0..desk.tasks.len() {
+    let task = desk.tasks.at(i)
+    if desk.filter == Filter.All || (desk.filter == Filter.Done && task.done) || (desk.filter == Filter.Open && !task.done) {
+      keys.push(i)
+    }
+  }
+  desk.keys = move keys
+  desk.offset = math.clamp(desk.offset, 0, math.max(0, desk.keys.len() - 8) * 2)
+}
+
+pub fn encode(desk: view Desk) -> String {
+  var tasks = List<json.Value>.new()
+  for i in 0..desk.tasks.len() {
+    let task = desk.tasks.at(i)
+    var entry = json.record()
+    entry.put("id", json.Value.Int(task.id))
+    entry.put_str("title", task.title)
+    entry.put("done", json.Value.Bool(task.done))
+    tasks.push(entry.value())
+  }
+  var store = json.record()
+  store.put("version", json.Value.Int(1))
+  store.put("next_id", json.Value.Int(desk.next_id))
+  store.put("tasks", json.Value.Arr(move tasks))
+  return json.to_string(store.value())
+}
+
+pub fn decode(data: view String) -> Result<Desk, String> {
+  let root = json.parse(data).map_err(|_| String.from("Could not parse the task file"))?
+  let version = json.get_int(root, "version").ok_or("Missing task file version")?
+  if version != 1 { return Err("Unsupported task file version") }
+  let records = json.get(root, "tasks").ok_or("Missing task list")?
+  var desk = initial()
+  var seen = Map<Int, Bool>.new()
+  match move records {
+    json.Value.Arr(tasks) => {
+      for i in 0..tasks.len() {
+        let task = tasks.at(i)
+        let id = json.get_int(task, "id").ok_or("Missing task ID")?
+        let title = json.get_str(task, "title").ok_or("Missing task title")?
+        let done = json.get_bool(task, "done").ok_or("Missing completion state")?
+        if id <= 0 || id == 9223372036854775807 || seen.contains(id) || title.trim().is_empty() {
+          return Err("Invalid or duplicate task record")
+        }
+        seen.insert(id, true)
+        desk.next_id = math.max(desk.next_id, id + 1)
+        desk.tasks.push(Task { id: id, title: move title, done: done })
+      }
+    }
+    _ => { return Err("Task list is not an array") }
+  }
+  match json.get_int(root, "next_id") {
+    Some(next) => {
+      if next < desk.next_id { return Err("Invalid next task ID") }
+      desk.next_id = next
+    }
+    None => {}
+  }
+  refresh(desk)
+  return Ok(move desk)
+}
+
+fn banner(size: ui.Size) -> vector.Picture {
+  let w = size.width * 8
+  let h = size.height * 16
+  var frame = vector.trace()
+  frame.begin(0, 0)
+  frame.edge(w, 0)
+  frame.edge(w, h)
+  frame.edge(0, h)
+  frame.seal()
+  var wave = vector.trace()
+  wave.begin(-20, 0)
+  wave.edge(w + 20, 0)
+  wave.edge(w + 20, h - 9)
+  wave.bend(vector.Point { x: w * 2 / 3, y: h * 2 }, vector.Point { x: w / 3, y: -30 }, vector.Point { x: -20, y: h + 3 })
+  wave.seal()
+  var colors = List<vector.Stop>.new()
+  colors.push(vector.Stop { percent: 0, rgb: 0x12495a })
+  colors.push(vector.Stop { percent: 72, rgb: 0x236b71 })
+  colors.push(vector.Stop { percent: 100, rgb: 0x55a497 })
+  var picture = vector.picture()
+  picture.clip_to(move frame)
+  picture.draw(move wave, vector.Pigment.Ramp(vector.Point { x: 0, y: 0 }, vector.Point { x: w, y: h }, move colors), vector.Pigment.Absent, 0)
+  return move picture
+}
+
+fn header() -> ui.Widget {
+  var layers = List<ui.Widget>.new()
+  layers.push(ui.painted_board(84, 3, banner))
+  layers.push(ui.padding(1, ui.colored_text("Task Desk", ui.Ink.OnPrimary)))
+  return ui.stack(move layers)
+}
+
+fn filter_button(theme: ui.Theme, label: view String, action: view String, selected: Bool) -> ui.Widget {
+  var button = ui.elevated_button(theme, label, action)
+  if !selected { button.fill = theme.outline }
+  return move button
+}
+
+fn dashboard(desk: view Desk, theme: ui.Theme) -> ui.Widget {
+  var options = List<ui.Widget>.new()
+  options.push(filter_button(theme, "All", "all", desk.filter == Filter.All))
+  options.push(filter_button(theme, "Open", "open", desk.filter == Filter.Open))
+  options.push(filter_button(theme, "Done", "done", desk.filter == Filter.Done))
+  options.push(ui.elevated_button(theme, "New task", "new"))
+  options.push(ui.elevated_button(theme, "Drop here to complete", "complete-drop"))
+  var body = List<ui.Widget>.new()
+  body.push(header())
+  body.push(ui.flow(move options, 2, 0))
+  body.push(ui.pinned_feed(ui.text("Tasks ({desk.keys.len()})"), desk.keys.len(), desk.offset, 8, 2, "task-scroll", |row| {
+    let task = desk.tasks.at(desk.keys.at(row))
+    var title = "[ ] {task.title}"
+    if task.done { title = "[x] {task.title}" }
+    return ui.keyed("task:{task.id}", ui.elevated_button(theme, title, "task:{task.id}"))
+  }))
+  body.push(ui.text(desk.notice))
+  return ui.column(move body, 1)
+}
+
+fn editor(desk: view Desk, theme: ui.Theme) -> ui.Widget {
+  var body = List<ui.Widget>.new()
+  body.push(header())
+  body.push(ui.text(if desk.active == 0 { "New task" } else { "Edit task" }))
+  body.push(ui.labeled("Task title", ui.sized_box(64, 1, ui.text_field(theme, "edit-title", desk.draft, "title"))))
+  var commands = List<ui.Widget>.new()
+  commands.push(ui.elevated_button(theme, "Save", "save"))
+  if desk.active != 0 {
+    let found = index(desk, desk.active)
+    if found >= 0 {
+      commands.push(ui.setting_toggle(theme, "Completed", "mark", desk.tasks.at(found).done))
+      commands.push(ui.elevated_button(theme, "Delete", "delete"))
+    }
+  }
+  commands.push(ui.elevated_button(theme, "Back", "back"))
+  body.push(ui.row(move commands, 2))
+  body.push(ui.text(desk.notice))
+  return ui.column(move body, 1)
+}
+
+fn open_editor(desk: mut Desk, nav: mut ui.Navigator, id: Int) {
+  desk.active = id
+  desk.draft = String.new()
+  desk.notice = String.new()
+  let found = index(desk, id)
+  if found >= 0 { desk.draft = desk.tasks.at(found).title.clone() }
+  let _ = nav.push("editor")
+}
+
+fn set_filter(desk: mut Desk, filter: Filter) {
+  desk.filter = filter
+  desk.offset = 0
+  refresh(desk)
+}
+
+fn save_title(desk: mut Desk, nav: mut ui.Navigator) {
+  let title = desk.draft.trim()
+  if title.is_empty() {
+    desk.notice = String.from("Enter a task title.")
+    return
+  }
+  if desk.active == 0 {
+    if desk.next_id == 9223372036854775807 {
+      desk.notice = String.from("No more task IDs are available.")
+      return
+    }
+    desk.tasks.push(Task { id: desk.next_id, title: move title, done: false })
+    desk.next_id = desk.next_id + 1
+  } else {
+    let found = index(desk, desk.active)
+    if found < 0 { return }
+    desk.tasks[found].title = move title
+  }
+  desk.dirty = true
+  desk.notice = String.from("Task saved.")
+  refresh(desk)
+  let _ = nav.pop()
+}
+
+fn toggle(desk: mut Desk, id: Int, complete: Bool) {
+  let found = index(desk, id)
+  if found < 0 { return }
+  let done = desk.tasks.at(found).done
+  if complete && done { return }
+  desk.tasks[found].done = !done
+  desk.dirty = true
+  refresh(desk)
+}
+
+impl ui.StatefulWidget for Desk {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let theme = ui.material()
+    if nav.current().eq("editor") {
+      return ui.route_view(nav, ui.container(theme.surface, ui.padding(1, editor(self, theme))))
+    }
+    return ui.route_view(nav, ui.container(theme.surface, ui.padding(1, dashboard(self, theme))))
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    if event.kind == ui.EventKind.Scroll && event.action.eq("task-scroll") {
+      let _ = event.value.parse_int(self.offset)
+      return
+    }
+    if event.kind == ui.EventKind.Drop && event.action.eq("complete-drop") {
+      toggle(self, action_id(event.value), true)
+      return
+    }
+    if event.kind == ui.EventKind.Change || event.kind == ui.EventKind.Submit {
+      if event.action.eq("title") && nav.current().eq("editor") {
+        self.draft = event.value.clone()
+        if event.kind == ui.EventKind.Submit { save_title(self, nav) }
+      }
+      return
+    }
+    let id = action_id(event.action)
+    if id > 0 {
+      if event.kind == ui.EventKind.DoubleTap {
+        toggle(self, id, false)
+      } else if (event.kind == ui.EventKind.Tap || event.kind == ui.EventKind.Hold) && index(self, id) >= 0 {
+        open_editor(self, nav, id)
+      }
+      return
+    }
+    if event.kind != ui.EventKind.Tap { return }
+    if event.action.eq("all") { set_filter(self, Filter.All); return }
+    if event.action.eq("open") { set_filter(self, Filter.Open); return }
+    if event.action.eq("done") { set_filter(self, Filter.Done); return }
+    if event.action.eq("new") { open_editor(self, nav, 0); return }
+    if event.action.eq("save") { save_title(self, nav); return }
+    if event.action.eq("mark") { toggle(self, self.active, false); return }
+    if event.action.eq("delete") {
+      let found = index(self, self.active)
+      if found >= 0 {
+        let _ = self.tasks.remove(found)
+        self.dirty = true
+        self.notice = String.from("Task deleted.")
+        refresh(self)
+      }
+      let _ = nav.pop()
+    }
+    if event.action.eq("back") {
+      self.notice = String.new()
+      let _ = nav.pop()
+    }
+  }
+}
+
+pub fn scene(desk: view Desk, nav: view ui.Navigator) -> ui.Tree {
+  return ui.tree(desk.build(nav), 86, 28)
+}
+
+pub fn settle(desk: mut Desk, nav: mut ui.Navigator, screen: mut ui.Tree) {
+  while ui.screen_frame(desk, nav, screen) {}
+}
+
+pub fn demo() -> ui.Tree {
+  var desk = initial()
+  var nav = navigation()
+  var screen = scene(desk, nav)
+  assert(ui.press(desk, nav, screen, "new"))
+  settle(desk, nav, screen)
+  assert(ui.press(desk, nav, screen, "title"))
+  assert(ui.edit(desk, nav, screen, "Prepare workshop", true))
+  settle(desk, nav, screen)
+  assert(ui.press(desk, nav, screen, "new"))
+  settle(desk, nav, screen)
+  assert(ui.press(desk, nav, screen, "title"))
+  assert(ui.edit(desk, nav, screen, "Send calendar invite", true))
+  settle(desk, nav, screen)
+  ui.dispatch(desk, nav, screen, ui.Event { kind: ui.EventKind.DoubleTap, action: String.from("task:2"), value: String.new() })
+  return move screen
+}

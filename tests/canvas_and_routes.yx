@@ -1,0 +1,127 @@
+import yonder as ui
+import painting
+import vector
+import gestures
+
+fn ribbon(size: ui.Size) -> vector.Picture {
+  let end = size.width * 8
+  var mask = vector.trace()
+  mask.begin(0, 0)
+  mask.edge(end, 0)
+  mask.edge(end, 10)
+  mask.seal()
+  var line = vector.trace()
+  line.begin(0, 0)
+  line.bend(vector.Point { x: 5, y: 0 }, vector.Point { x: 9, y: 3 }, vector.Point { x: end, y: 9 })
+  line.seal()
+  var stops = List<vector.Stop>.new()
+  stops.push(vector.Stop { percent: 0, rgb: 0xff6600 })
+  stops.push(vector.Stop { percent: 100, rgb: 0x0055ff })
+  var drawing = vector.picture()
+  drawing.clip_to(move mask)
+  let radial = stops.clone()
+  drawing.draw(move line, vector.Pigment.Ramp(vector.Point { x: 0, y: 0 }, vector.Point { x: end, y: 0 }, move stops), vector.Pigment.Halo(vector.Point { x: 12, y: 5 }, 8, move radial), 2)
+  return move drawing
+}
+
+test "custom drawing emits cubic curves, viewport and path clips, and a color ramp" {
+  let screen = ui.tree(ui.painted_board(7, 2, ribbon), 4, 1)
+  let frame = painting.display(screen.render)
+  let svg = painting.svg(frame)
+  assert(svg.contains("viewBox=\"0 0 32 16\" overflow=\"hidden\""))
+  assert(svg.contains("C5 0 9 3 56 9"))
+  assert(svg.contains("clip-path=\"url(#clip-0)\""))
+  assert(svg.contains("fill=\"url(#fill-0-0)\""))
+  assert(svg.contains("<radialGradient id=\"stroke-0-0\""))
+  assert(svg.contains("offset=\"100%\" stop-color=\"rgb(0,85,255)\""))
+  assert(painting.ascii(frame).eq("|    |\n"))
+}
+
+fn feed_row(index: Int) -> ui.Widget {
+  assert(index >= 999996)
+  return ui.elevated_button(ui.material(), "Row {index}", "{index}")
+}
+
+test "a pinned header stays in place with a partial row and a million virtual items" {
+  let feed = ui.pinned_feed(ui.elevated_button(ui.material(), "Heading", "head"), 1000000, 1999993, 3, 2, "scroll", feed_row)
+  let screen = ui.tree(feed, 22, 7)
+  let nodes = screen.accessibility()
+  assert(nodes.at(0).bounds.y == 0)
+  assert(nodes.at(1).bounds.y == 1 && nodes.at(1).bounds.height == 6)
+  assert(nodes.at(2).bounds.y == 1 && nodes.at(2).bounds.height == 1)
+  assert(nodes.at(2).action.eq("999996"))
+  assert(screen.render.children.at(1).children.len() == 4)
+  assert(screen.wheel(1, 0, 9).is_none())
+  assert(screen.wheel(1, 2, 9).unwrap().value.eq("1999994"))
+  let aligned = ui.tree(ui.pinned_feed(ui.text("Heading"), 1000000, 1999994, 3, 2, "scroll", feed_row), 22, 7)
+  assert(aligned.render.children.at(1).children.len() == 3)
+  assert(aligned.wheel(1, 2, 1).is_none())
+}
+
+fn page(nav: view ui.Navigator) -> ui.Widget {
+  let name = nav.current()
+  return ui.route_view(nav, ui.elevated_button(ui.material(), name, name))
+}
+
+test "named route transitions clip their entrance and reverse direction on pop" {
+  var nav = ui.navigator("home")
+  nav.register("details")
+  nav.slide_routes(2)
+  assert(!nav.push("missing") && nav.depth() == 1)
+  var screen = ui.tree(page(nav), 16, 2)
+  assert(nav.push("details") && nav.depth() == 2)
+  screen.rebuild(page(nav))
+  assert(screen.accessibility().is_empty())
+  assert(nav.step_route())
+  screen.rebuild(page(nav))
+  assert(screen.target_at(7, 0).is_none() && screen.target_at(8, 0).is_some())
+  assert(nav.step_route() && !nav.step_route())
+  screen.rebuild(page(nav))
+  assert(screen.target_at(0, 0).unwrap().action.eq("details"))
+  assert(nav.pop() && !nav.pop())
+  assert(nav.step_route())
+  screen.rebuild(page(nav))
+  assert(screen.target_at(7, 0).unwrap().action.eq("home") && screen.target_at(8, 0).is_none())
+}
+
+fn buttons() -> ui.Widget {
+  let theme = ui.material()
+  var children = List<ui.Widget>.new()
+  children.push(ui.elevated_button(theme, "Card", "card"))
+  children.push(ui.elevated_button(theme, "Basket", "basket"))
+  children.push(ui.elevated_button(theme, "Ignore", "ignore"))
+  return ui.row(move children, 2)
+}
+
+test "tap timeout, double tap, hold and matching drops are exclusive" {
+  var screen = ui.tree(buttons(), 32, 2)
+  var input = gestures.pointer(500, 300)
+  input.bind(gestures.binding("card", true, true, "cards", ""))
+  input.bind(gestures.binding("basket", false, false, "", "cards"))
+  let card = screen.locate("card").unwrap()
+  let basket = screen.locate("basket").unwrap()
+  let ignore = screen.locate("ignore").unwrap()
+  assert(input.down(screen, card.0, card.1, 0).is_empty())
+  assert(input.up(screen, card.0, card.1, 20).is_empty())
+  assert(input.advance(screen, 319).is_empty())
+  let single = input.advance(screen, 320)
+  assert(single.len() == 1 && single.at(0).kind == ui.EventKind.Tap)
+  let _ = input.down(screen, card.0, card.1, 400)
+  let _ = input.up(screen, card.0, card.1, 420)
+  let _ = input.down(screen, card.0, card.1, 490)
+  let double = input.up(screen, card.0, card.1, 510)
+  assert(double.len() == 1 && double.at(0).kind == ui.EventKind.DoubleTap)
+  let _ = input.down(screen, card.0, card.1, 800)
+  let held = input.advance(screen, 1300)
+  assert(held.len() == 1 && held.at(0).kind == ui.EventKind.Hold)
+  assert(input.up(screen, basket.0, basket.1, 1310).is_empty())
+  let _ = input.down(screen, card.0, card.1, 1400)
+  assert(input.up(screen, ignore.0, ignore.1, 1410).is_empty())
+  let _ = input.down(screen, card.0, card.1, 1500)
+  let dropped = input.up(screen, basket.0, basket.1, 1520)
+  assert(dropped.len() == 1 && dropped.at(0).kind == ui.EventKind.Drop)
+  assert(dropped.at(0).action.eq("basket") && dropped.at(0).value.eq("card"))
+  let _ = input.down(screen, card.0, card.1, 1600)
+  input.cancel(screen)
+  assert(input.advance(screen, 2300).is_empty())
+}

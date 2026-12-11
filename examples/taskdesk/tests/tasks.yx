@@ -1,0 +1,45 @@
+import taskdesk
+import yonder as ui
+import yonder.painting
+
+test "task editing, completion, filtering and removal survive round trips" {
+  var desk = taskdesk.initial()
+  var nav = taskdesk.navigation()
+  var frame = taskdesk.scene(desk, nav)
+  assert(ui.press(desk, nav, frame, "new"))
+  taskdesk.settle(desk, nav, frame)
+  assert(ui.press(desk, nav, frame, "save"))
+  assert(nav.current().eq("editor") && desk.tasks.is_empty())
+  assert(ui.press(desk, nav, frame, "title"))
+  assert(ui.edit(desk, nav, frame, "  Read <draft> & reply  ", true))
+  taskdesk.settle(desk, nav, frame)
+  assert(desk.tasks.at(0).title.eq("Read <draft> & reply"))
+  ui.dispatch(desk, nav, frame, ui.Event { kind: ui.EventKind.Drop, action: String.from("complete-drop"), value: String.from("task:1") })
+  assert(desk.tasks.at(0).done)
+  assert(ui.press(desk, nav, frame, "open"))
+  assert(frame.locate("task:1").is_none())
+  assert(ui.press(desk, nav, frame, "done"))
+  assert(frame.locate("task:1").is_some())
+  var saved = taskdesk.decode(taskdesk.encode(desk)).unwrap()
+  assert(saved.tasks.at(0).done && saved.tasks.at(0).title.eq("Read <draft> & reply"))
+  frame.rebuild(saved.build(nav))
+  assert(ui.press(saved, nav, frame, "task:1"))
+  taskdesk.settle(saved, nav, frame)
+  assert(ui.press(saved, nav, frame, "delete"))
+  taskdesk.settle(saved, nav, frame)
+  let reopened = taskdesk.decode(taskdesk.encode(saved)).unwrap()
+  assert(reopened.tasks.is_empty() && reopened.next_id == 2)
+}
+
+test "invalid task files do not silently create or change tasks" {
+  assert(taskdesk.decode("broken").is_err())
+  assert(taskdesk.decode("{{\"version\":2,\"tasks\":[]}}").is_err())
+  assert(taskdesk.decode("{{\"version\":1,\"tasks\":[{{\"id\":1,\"title\":\"A\",\"done\":false}},{{\"id\":1,\"title\":\"B\",\"done\":true}}]}}").is_err())
+}
+
+test "the SVG demo includes canvas art and both task states" {
+  let frame = taskdesk.demo()
+  let output = painting.svg(painting.display(frame.render))
+  assert(output.contains("linearGradient") && output.contains("<clipPath"))
+  assert(output.contains("[ ] Prepare workshop") && output.contains("[x] Send calendar invite"))
+}

@@ -58,15 +58,10 @@ pub fn suggestions(theme: ui.Theme, label: view String, action: view String, que
   var children = List<ui.Widget>.new()
   let caption = if query.is_empty() { label.clone() } else { query.clone() }
   children.push(ui.labeled(label, ui.text_field(theme, action, caption, action)))
-  let needle = query.trim().to_lower()
-  if expanded && !needle.is_empty() && maximum > 0 {
-    var shown = 0
-    for i in 0..entries.len() {
-      let entry = entries.at(i)
-      if !entry.enabled || !entry.label.to_lower().contains(needle) { continue }
-      children.push(option(theme, entry, "{action}:pick", false, ui.Role.OptionItem))
-      shown = shown + 1
-      if shown >= maximum { break }
+  if expanded {
+    let found = matches(entries, query, maximum)
+    for i in 0..found.len() {
+      children.push(option(theme, entries.at(found.at(i)), "{action}:pick", false, ui.Role.OptionItem))
     }
   }
   return ui.column(move children, 0)
@@ -146,12 +141,17 @@ fn month_button(theme: ui.Theme, number: Int, action: view String, label: view S
 
 /// A Gregorian calendar. The model owns the visible month and selected date.
 pub fn month_panel(theme: ui.Theme, year: Int, month: Int, selected: view String, action: view String) -> ui.Widget {
-  return calendar_panel(theme, year, month, selected, "", action)
+  return calendar_panel(theme, year, month, selected, "", action, false)
+}
+
+/// A six-week month grid with a fixed seven-day header and neighboring month controls.
+pub fn full_month(theme: ui.Theme, year: Int, month: Int, selected: view String, action: view String) -> ui.Widget {
+  return calendar_panel(theme, year, month, selected, "", action, true)
 }
 
 fn date_number(value: Date) -> Int { return value.year * 10000 + value.month * 100 + value.day }
 
-fn calendar_panel(theme: ui.Theme, year: Int, month: Int, selected: view String, end: view String, action: view String) -> ui.Widget {
+fn calendar_panel(theme: ui.Theme, year: Int, month: Int, selected: view String, end: view String, action: view String, full: Bool) -> ui.Widget {
   let days = month_days(year, month)
   if days == 0 { return ui.text("Invalid month") }
   let ordinal = (year - 1) * 12 + month - 1
@@ -178,6 +178,9 @@ fn calendar_panel(theme: ui.Theme, year: Int, month: Int, selected: view String,
     let highlight = key.eq(selected) || (value >= first && value <= last)
     let control = ui.choice(theme, "{day}", key, action, key, ui.Role.OptionItem, highlight)
     cells.push(ui.keyed(key, move control))
+  }
+  if full {
+    while cells.len() < 49 { cells.push(ui.text("")) }
   }
   var calendar = List<ui.Widget>.new()
   calendar.push(ui.row(move bar, 1))
@@ -214,6 +217,107 @@ pub fn date_range_picker(theme: ui.Theme, year: Int, month: Int, range: view Dat
   var pieces = List<ui.Widget>.new()
   let label = if range.start.is_empty() { String.from("Choose a start date") } else if range.end.is_empty() { "Start: {range.start}. Choose an end date" } else { "{range.start} to {range.end}" }
   pieces.push(ui.semantic(ui.Role.Status, label, ui.text(label)))
-  pieces.push(calendar_panel(theme, year, month, range.start, range.end, action))
+  pieces.push(calendar_panel(theme, year, month, range.start, range.end, action, false))
   return ui.column(move pieces, 1)
+}
+
+/// A controlled, discrete range with keyboard-focusable lower and upper controls.
+pub struct Range { steps: Int, low: Int, high: Int }
+
+pub fn range(steps: Int, low: Int, high: Int) -> Range {
+  let limit = math.clamp(steps, 0, 4096)
+  return Range { steps: limit, low: math.clamp(math.min(low, high), 0, limit), high: math.clamp(math.max(low, high), 0, limit) }
+}
+
+impl Range {
+  fn handle(mut self, event: view ui.Event, action: view String) -> Bool {
+    if event.kind != ui.EventKind.Change { return false }
+    var value = 0
+    if !event.value.parse_int(value) { return false }
+    if event.action.eq("{action}:low") { self.low = math.clamp(value, 0, self.high); return true }
+    if event.action.eq("{action}:high") { self.high = math.clamp(value, self.low, self.steps); return true }
+    return false
+  }
+
+  fn build(view self, theme: ui.Theme, label: view String, action: view String, width: Int) -> ui.Widget {
+    var rows = List<ui.Widget>.new()
+    rows.push(ui.text("{label}: {self.low}–{self.high}"))
+    rows.push(ui.range_track(theme, "{label} lower bound", "{action}:low", width, self.steps, self.low))
+    rows.push(ui.range_track(theme, "{label} upper bound", "{action}:high", width, self.steps, self.high))
+    return ui.semantic(ui.Role.Group, label, ui.column(move rows, 0))
+  }
+}
+
+pub struct Autocomplete { query: String, opened: Bool, active: Int, selection: String }
+
+pub fn autocomplete() -> Autocomplete {
+  return Autocomplete { query: String.new(), opened: false, active: 0, selection: String.new() }
+}
+
+fn matches(entries: view List<Item>, query: view String, maximum: Int) -> List<Int> {
+  var found = List<Int>.new()
+  let needle = query.trim().to_lower()
+  if maximum <= 0 || needle.is_empty() { return move found }
+  for i in 0..entries.len() {
+    let item = entries.at(i)
+    if item.enabled && item.label.to_lower().contains(needle) { found.push(i) }
+    if found.len() >= maximum { break }
+  }
+  return move found
+}
+
+impl Autocomplete {
+  fn change(mut self, query: view String) {
+    self.query = query.clone()
+    self.selection.clear()
+    self.active = 0
+    self.opened = true
+  }
+
+  fn navigate(mut self, entries: view List<Item>, maximum: Int, delta: Int) {
+    let found = matches(entries, self.query, maximum)
+    if self.opened && !found.is_empty() {
+      self.active = math.clamp(self.active.saturating_add(delta), 0, found.len() - 1)
+    }
+  }
+
+  fn choose(mut self, entries: view List<Item>, maximum: Int, value: view String) -> Bool {
+    if !self.opened { return false }
+    let found = matches(entries, self.query, maximum)
+    for i in 0..found.len() {
+      let item = entries.at(found.at(i))
+      if item.value.eq(value) {
+        self.query = item.label.clone()
+        self.selection = item.value.clone()
+        self.opened = false
+        return true
+      }
+    }
+    return false
+  }
+
+  fn close(mut self) { self.opened = false }
+
+  fn handle(mut self, event: view ui.Event, action: view String, entries: view List<Item>, maximum: Int) -> Bool {
+    if event.kind == ui.EventKind.Change && event.action.eq(action) { self.change(event.value); return true }
+    if event.kind == ui.EventKind.Tap && event.action.eq("{action}:pick") { return self.choose(entries, maximum, event.value) }
+    if event.kind == ui.EventKind.Submit && event.action.eq(action) && self.opened {
+      let found = matches(entries, self.query, maximum)
+      if self.active < found.len() { return self.choose(entries, maximum, entries.at(found.at(self.active)).value) }
+    }
+    return false
+  }
+
+  fn build(view self, theme: ui.Theme, label: view String, action: view String, entries: view List<Item>, maximum: Int) -> ui.Widget {
+    var children = List<ui.Widget>.new()
+    let caption = if self.query.is_empty() { label.clone() } else { self.query.clone() }
+    children.push(ui.labeled(label, ui.text_field(theme, action, caption, action)))
+    if self.opened {
+      let found = matches(entries, self.query, maximum)
+      for i in 0..found.len() {
+        children.push(option(theme, entries.at(found.at(i)), "{action}:pick", i == self.active, ui.Role.OptionItem))
+      }
+    }
+    return ui.column(move children, 0)
+  }
 }

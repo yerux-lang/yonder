@@ -208,3 +208,27 @@ for the tree, input, form, renderer and state APIs.
   ASCII uses the label and SVG paints the image.
 - `ui.image_placeholder(width, height, label)` keeps the image slot in
   the layout and exposes its fallback to accessibility tools.
+
+### Advanced forms and selection
+
+- `forms.validated_group(form, validate)` adds a whole-form rule. Return named
+  issues with `forms.field_error`. A field's own validation takes precedence.
+  After the first explicit `Form.validate()`, changes recheck the whole form.
+  `dirty()` compares values with their starting values and `errors()` returns
+  field issues in display order.
+- `controls.autocomplete()` tracks the query, open state, visible highlight and
+  selected item value. Forward change, submit and pick events to `handle`. The
+  host can call `navigate(entries, maximum, delta)` for arrow input and `close()`
+  for Escape. Matching uses enabled entries and the same visible result limit
+  for keyboard and pointer selection.
+- `Ledger.editable(theme, columns, action)` renders text cells with unique
+  focus actions. Give submit events to `Ledger.edit(event, action)`; it commits
+  to the original row, reapplies sorting and leaves the current page selected.
+- `controls.range(steps, low, high)` builds separately focusable lower and upper
+  tracks. Forward both change actions to `Range.handle`. Crossing either bound
+  clamps it to the other bound.
+- `components.horizontal_stepper` uses a horizontal strip. Completed steps
+  issue `ACTION:goto` with the zero-based target in the event value. The app
+  gates `ACTION:next` and `ACTION:finish` with its validity flag.
+- `controls.full_month` reserves all six calendar weeks. It shares selection
+  and previous/next actions with `month_panel`.

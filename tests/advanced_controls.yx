@@ -1,0 +1,95 @@
+import yonder as ui
+import forms
+import controls
+import components
+import painting
+
+test "group validation rechecks dependent fields and reset clears errors" {
+  var fields = List<forms.Input>.new()
+  fields.push(forms.input("email", "Email", "old", forms.Rule.Required))
+  fields.push(forms.input("confirm", "Confirm", "old", forms.Rule.Required))
+  var form = forms.validated_group(forms.form(move fields), |group| {
+    var errors = List<forms.FieldError>.new()
+    if !group.value("email").unwrap().eq(group.value("confirm").unwrap()) {
+      errors.push(forms.field_error("confirm", "Addresses differ"))
+    }
+    return move errors
+  })
+  assert(!form.dirty())
+  assert(form.set("email", "new"))
+  assert(form.dirty() && !form.validate())
+  let errors = form.errors()
+  assert(errors.len() == 1 && errors.at(0).name.eq("confirm"))
+  assert(form.set("confirm", "new") && form.errors().is_empty())
+  form.reset()
+  assert(!form.dirty() && form.errors().is_empty())
+}
+
+test "autocomplete skips disabled matches and submits the highlighted choice" {
+  var entries = List<controls.Item>.new()
+  entries.push(controls.item("Alpha", "a"))
+  entries.push(controls.Item { label: String.from("Alum"), value: String.from("off"), enabled: false })
+  entries.push(controls.item("Alpine", "b"))
+  var search = controls.autocomplete()
+  search.change("AL")
+  search.navigate(entries, 5, 1)
+  assert(!search.choose(entries, 5, "off"))
+  let frame = ui.tree(search.build(ui.material(), "Search", "search", entries, 5), 35, 8)
+  let nodes = frame.accessibility()
+  var selected = 0
+  for i in 0..nodes.len() {
+    if nodes.at(i).role == ui.Role.OptionItem && nodes.at(i).selected { selected = selected + 1 }
+  }
+  assert(selected == 1)
+  assert(search.handle(ui.Event { kind: ui.EventKind.Submit, action: String.from("search"), value: String.new() }, "search", entries, 5))
+  assert(search.selection.eq("b") && search.query.eq("Alpine") && !search.opened)
+}
+
+test "editable ledger commits stable row IDs and resorts by the edited column" {
+  var rows = List<components.Record>.new()
+  var first = List<String>.new()
+  first.push(String.from("Z"))
+  var second = List<String>.new()
+  second.push(String.from("A"))
+  rows.push(components.record("first", move first))
+  rows.push(components.record("second", move second))
+  var table = components.ledger(move rows, 3)
+  table.sort_by(0, false)
+  var columns = List<String>.new()
+  columns.push(String.from("Name"))
+  let frame = ui.tree(table.editable(ui.material(), columns, "ledger"), 40, 10)
+  assert(frame.locate("ledger:cell:0:0").is_some())
+  assert(table.edit(ui.Event { kind: ui.EventKind.Submit, action: String.from("ledger:cell:0:0"), value: String.from("0") }, "ledger"))
+  assert(table.rows.at(0).cells.at(0).eq("0") && table.order.at(0) == 0)
+  assert(!table.edit(ui.Event { kind: ui.EventKind.Submit, action: String.from("ledger:cell:7:0"), value: String.from("x") }, "ledger"))
+}
+
+test "range handles cannot cross and both remain keyboard focusable" {
+  var value = controls.range(10, 2, 7)
+  assert(value.handle(ui.Event { kind: ui.EventKind.Change, action: String.from("date:low"), value: String.from("9") }, "date"))
+  assert(value.low == 7 && value.high == 7)
+  assert(value.handle(ui.Event { kind: ui.EventKind.Change, action: String.from("date:high"), value: String.from("99") }, "date"))
+  assert(value.high == 10)
+  var tree = ui.tree(value.build(ui.material(), "Window", "date", 15), 32, 6)
+  assert(tree.focus_action("date:low"))
+  assert(tree.focus_action("date:high"))
+}
+
+test "horizontal steps link completed steps and a full leap month keeps six rows" {
+  var labels = List<String>.new()
+  labels.push(String.from("Details"))
+  labels.push(String.from("Review"))
+  labels.push(String.from("Done"))
+  let wizard = ui.tree(components.horizontal_stepper(ui.material(), labels, 1, ui.text("Check"), "steps", false), 50, 8)
+  assert(wizard.locate("steps:goto").is_some() && wizard.locate("steps:next").is_none())
+  let feb = ui.tree(controls.full_month(ui.material(), 2024, 2, "2024-02-29", "cal"), 49, 16)
+  let apr = ui.tree(controls.full_month(ui.material(), 2024, 4, "", "cal"), 49, 16)
+  assert(feb.render.children.at(1).bounds.height == 7 && apr.render.children.at(1).bounds.height == 7)
+  let nodes = feb.accessibility()
+  var leap = false
+  for i in 0..nodes.len() {
+    let node = nodes.at(i)
+    if node.label.eq("2024-02-29") && node.selected { leap = true }
+  }
+  assert(leap)
+}

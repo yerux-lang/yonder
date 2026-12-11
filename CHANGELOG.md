@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add cross-field form validation, keyboard-driven autocomplete, editable ledgers, interval controls, horizontal steppers and a six-week month view.
+
 - Add reproducible Linux desktop bundles and static web scene exports.
 
 - Add a save-and-restart development watcher, searchable scene inspection and an FPS overlay.

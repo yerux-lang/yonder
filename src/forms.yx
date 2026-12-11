@@ -48,9 +48,27 @@ pub fn multiline(field: Input, rows: Int, columns: Int) -> Input {
   return move result
 }
 
-pub struct Form { fields: List<Input> }
+pub struct FieldError { name: String, message: String }
 
-pub fn form(fields: List<Input>) -> Form { return Form { fields: move fields } }
+pub struct Form {
+  fields: List<Input>,
+  group_rule: Option<fn(view Form) -> List<FieldError>>,
+  submitted: Bool,
+}
+
+pub fn form(fields: List<Input>) -> Form {
+  return Form { fields: move fields, group_rule: None, submitted: false }
+}
+
+pub fn validated_group(form: Form, validate: fn(view Form) -> List<FieldError>) -> Form {
+  var result = move form
+  result.group_rule = Some(move validate)
+  return move result
+}
+
+pub fn field_error(name: view String, message: view String) -> FieldError {
+  return FieldError { name: name.clone(), message: message.clone() }
+}
 
 fn builtin(rule: Rule, value: view String) -> String {
   let trimmed = value.trim()
@@ -97,7 +115,7 @@ impl Form {
     let index = self.index(name)
     if index < 0 { return false }
     set_value(self.fields[index], value)
-    self.fields[index].error = problem(self.fields.at(index))
+    self.refresh_field(index)
     return true
   }
 
@@ -107,7 +125,7 @@ impl Form {
     let rows = self.fields.at(index).rows
     let columns = self.fields.at(index).columns
     let updated = edit_value(self.fields[index], rows, columns, operation)
-    if updated { self.fields[index].error = problem(self.fields.at(index)) }
+    if updated { self.refresh_field(index) }
     return updated
   }
 
@@ -122,17 +140,55 @@ impl Form {
     return Some(self.fields.at(index).value.clone())
   }
 
+  fn refresh_field(mut self, index: Int) {
+    if self.submitted { let _ = self.validate() }
+    else { self.fields[index].error = problem(self.fields.at(index)) }
+  }
+
+  fn dirty(view self) -> Bool {
+    for i in 0..self.fields.len() {
+      let field = self.fields.at(i)
+      if !field.value.eq(field.initial) { return true }
+    }
+    return false
+  }
+
+  fn errors(view self) -> List<FieldError> {
+    var all = List<FieldError>.new()
+    for i in 0..self.fields.len() {
+      let field = self.fields.at(i)
+      if !field.error.is_empty() { all.push(field_error(field.name, field.error)) }
+    }
+    return move all
+  }
+
   fn validate(mut self) -> Bool {
+    self.submitted = true
     var valid = true
     for i in 0..self.fields.len() {
       let invalid = problem(self.fields.at(i))
       if !invalid.is_empty() { valid = false }
       self.fields[i].error = move invalid
     }
+    match self.group_rule {
+      Some(validate) => {
+        let issues = validate(self)
+        for i in 0..issues.len() {
+          let issue = issues.at(i)
+          let index = self.index(issue.name)
+          if index >= 0 && !issue.message.is_empty() {
+            valid = false
+            if self.fields.at(index).error.is_empty() { self.fields[index].error = issue.message.clone() }
+          }
+        }
+      }
+      None => {}
+    }
     return valid
   }
 
   fn reset(mut self) {
+    self.submitted = false
     for i in 0..self.fields.len() {
       let initial = self.fields.at(i).initial.clone()
       set_value(self.fields[i], initial)

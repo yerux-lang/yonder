@@ -79,7 +79,35 @@ impl Ledger {
     return false
   }
 
+  /// Commit a visible text field on Submit, using stable source row indexes.
+  fn edit(mut self, event: view ui.Event, action: view String) -> Bool {
+    if event.kind != ui.EventKind.Submit { return false }
+    let cell_prefix = "{action}:cell:"
+    if !event.action.starts_with(cell_prefix) { return false }
+    let parts = event.action.slice(cell_prefix.len(), event.action.len()).split(":")
+    if parts.len() != 2 { return false }
+    var row = -1
+    var column = -1
+    if !parts.at(0).parse_int(row) || !parts.at(1).parse_int(column) ||
+       row < 0 || row >= self.rows.len() || column < 0 || column >= self.rows.at(row).cells.len() { return false }
+    self.rows[row].cells.set(column, event.value.clone())
+    if self.column >= 0 {
+      let page = self.page
+      self.sort_by(self.column, self.descending)
+      self.page = page
+    }
+    return true
+  }
+
   fn build(view self, theme: ui.Theme, columns: view List<String>, action: view String) -> ui.Widget {
+    return self.table(theme, columns, action, false)
+  }
+
+  fn editable(view self, theme: ui.Theme, columns: view List<String>, action: view String) -> ui.Widget {
+    return self.table(theme, columns, action, true)
+  }
+
+  fn table(view self, theme: ui.Theme, columns: view List<String>, action: view String, editable: Bool) -> ui.Widget {
     var weights = List<Int>.new()
     var cells = List<ui.Widget>.new()
     weights.push(1)
@@ -92,12 +120,20 @@ impl Ledger {
     }
     let end = math.min(self.order.len(), (self.page + 1) * self.page_size)
     for i in self.page * self.page_size..end {
-      let row = self.rows.at(self.order.at(i))
+      let index = self.order.at(i)
+      let row = self.rows.at(index)
       let selected = self.selected.contains(row.key)
       let marker = if selected { "[x]" } else { "[ ]" }
       let label = "Select {row.key}"
       cells.push(ui.keyed(row.key, ui.choice(theme, marker, label, prefix(action, "select"), row.key, ui.Role.Check, selected)))
-      for j in 0..columns.len() { cells.push(ui.text(cell(row, j))) }
+      for j in 0..columns.len() {
+        let value = cell(row, j)
+        if editable && j < row.cells.len() {
+          let target = "{action}:cell:{index}:{j}"
+          let label = "{row.key}: {columns.at(j)}"
+          cells.push(ui.labeled(label, ui.text_field(theme, target, value, target)))
+        } else { cells.push(ui.text(value)) }
+      }
     }
     let prev = if self.page > 0 { prefix(action, "prev") } else { String.new() }
     let next = if self.page + 1 < self.pages() { prefix(action, "next") } else { String.new() }
@@ -221,4 +257,27 @@ pub fn context_panel(theme: ui.Theme, background: ui.Widget, options: view List<
   var layers = List<ui.Widget>.new()
   layers.push(ui.anchored(ui.Edges { left: x, top: y, right: -1, bottom: -1 }, move dialog))
   return ui.modal_panel(move background, ui.stack(move layers), open)
+}
+
+/// Current and completed steps can be revisited. Applications own the validation gate.
+pub fn horizontal_stepper(theme: ui.Theme, labels: view List<String>, current: Int, body: ui.Widget, action: view String, valid: Bool) -> ui.Widget {
+  let active = math.clamp(current, 0, math.max(0, labels.len() - 1))
+  var tabs = List<ui.Widget>.new()
+  for i in 0..labels.len() {
+    let target = if i < active { prefix(action, "goto") } else { String.new() }
+    let label = labels.at(i)
+    tabs.push(ui.choice(theme, "{i + 1}. {label}", label, target, "{i}", ui.Role.Tab, i == active))
+  }
+  var controls = List<ui.Widget>.new()
+  if active > 0 { controls.push(ui.elevated_button(theme, "Back", prefix(action, "back"))) }
+  if !labels.is_empty() {
+    let last = active == labels.len() - 1
+    let target = if !valid { String.new() } else if last { prefix(action, "finish") } else { prefix(action, "next") }
+    controls.push(ui.elevated_button(theme, if last { "Finish" } else { "Next" }, target))
+  }
+  var content = List<ui.Widget>.new()
+  content.push(ui.semantic(ui.Role.TabList, "Steps", ui.row(move tabs, 1)))
+  content.push(move body)
+  content.push(ui.row(move controls, 1))
+  return ui.semantic(ui.Role.Steps, "Steps", ui.column(move content, 1))
 }

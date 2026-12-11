@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0
+
 - Add Ynotesync, an offline notes workspace with revision-checked JSON synchronization against a Yawl server.
 
 - Add cross-field form validation, keyboard-driven autocomplete, editable ledgers, interval controls, horizontal steppers and a six-week month view.

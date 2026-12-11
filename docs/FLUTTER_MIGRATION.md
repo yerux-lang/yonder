@@ -21,6 +21,8 @@ then choose an output host. The same state and tests can run headlessly.
 | Partial repaint | `painting.display_region`, `painting.svg_region` | Have the host track damage and replace those pixels on its retained surface. |
 | `AnimationController`, `Ticker` | `motion` timelines and host ticks | Pass time from the host or pump ticks deterministically in tests. |
 | `Semantics`, keyboard focus | `semantic`, `Tree.semantics()`, `focus_next` | Expose semantic nodes through the host accessibility bridge. |
+| Development run and inspector | `yonder_dev.py`, `devtools.inspect`, `devtools.frames` | Save simple state, restart after a successful native build, and have the host report frame timing. |
+| Linux bundle and web build | `yonder_bundle.py` | Package the Linux executable with desktop metadata or export a rendered SVG preview. |
 | `WidgetTester`, golden files | `yonder.test`, ASCII/SVG/PNG captures | Test by action or role and pin renderer settings for captures. |
 
 Native windows, plugin/device APIs, IME outside the GTK entry, raster compositing and

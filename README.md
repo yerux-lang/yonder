@@ -3,7 +3,7 @@
 Widgets and layout in [Yerux](https://github.com/yerux-lang/yerux) without a window:
 you build a tree of widgets from your state, feed it taps and text, and get a frame as text or SVG.
 
-Current package version is **0.7.0**.
+Current package version is **0.8.0**.
 
 ## Install
 

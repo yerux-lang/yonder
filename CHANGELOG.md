@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add seeded properties for layout and keyed widget reconciliation.
+
 ## 0.8.0
 
 - Add Ynotesync, an offline notes workspace with revision-checked JSON synchronization against a Yawl server.

@@ -68,3 +68,34 @@ test "forms reject blanks and overflow and expose stable field labels" {
   let event = frame.edit("7", true).unwrap()
   assert(event.kind == ui.EventKind.Submit)
 }
+
+fn property_row(seed: Int, count: Int, reverse: Bool) -> ui.Widget {
+  var items = List<ui.Widget>.new()
+  for i in 0..count {
+    let key = if reverse { count - i - 1 } else { i }
+    let button = ui.elevated_button(ui.material(), "Node {key}", "action-{key}")
+    items.push(ui.keyed("key-{key}", ui.expanded((key + seed) % 4200 - 50, move button)))
+  }
+  return ui.row(move items, seed % 20 - 5)
+}
+
+test "seeded reordered widget trees preserve identity and bounded layout" {
+  var seed = 461
+  for case_id in 0..256 {
+    seed = (seed * 48271) % 2147483647
+    let count = case_id % 21
+    let width = seed % 90
+    let height = (seed / 90) % 40
+    var frame = ui.tree(property_row(seed, count, false), width, height)
+    var ids = List<Int>.new()
+    for i in 0..count { ids.push(frame.elements.children.at(i).id) }
+    frame.rebuild(property_row(seed, count, true))
+    assert(frame.render.bounds.width == width && frame.render.bounds.height == height)
+    assert(frame.elements.children.len() == count)
+    for i in 0..count {
+      assert(frame.elements.children.at(i).id == ids.at(count - i - 1))
+      let shape = frame.render.children.at(i).bounds
+      assert(shape.width >= 0 && shape.width <= width && shape.height >= 0 && shape.height <= height)
+    }
+  }
+}

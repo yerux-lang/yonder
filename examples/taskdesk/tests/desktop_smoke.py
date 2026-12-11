@@ -55,10 +55,17 @@ def main(executable):
             assert host.entry.get_visible()
             assert host.entry.get_accessible().get_name() == "Task title"
             host.entry.set_text("Accessibility smoke task")
+            host.entry.emit("preedit-changed", "に")
+            host.entry.emit("activate")
+            assert host.entry.get_visible() and not (root / "tasks.json").exists()
+            host.request("frame")
+            assert host.preedit == "に" and host.entry.get_text() == "Accessibility smoke task"
+            host.entry.emit("preedit-changed", "")
+            host.entry.insert_text(" 日本語 🎵", len(host.entry.get_text()))
             action_named("Save").clicked()
             for _ in range(8):
                 host.request("tick")
-            assert "Accessibility smoke task" in (root / "tasks.json").read_text()
+            assert "Accessibility smoke task 日本語 🎵" in (root / "tasks.json").read_text()
             assert not host.entry.get_visible()
             assert isinstance(host.window.get_focus(), Gtk.Button)
         finally:

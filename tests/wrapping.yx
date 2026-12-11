@@ -1,0 +1,24 @@
+import painting
+import textwork
+import yonder as ui
+
+test "paragraphs wrap at words and retain line breaks and attached emoji" {
+  let lines = textwork.soft_lines("alpha   beta gamma\n\n café 🎵\n", 10)
+  assert(lines.len() == 5)
+  assert(lines.at(0).eq("alpha beta") && lines.at(1).eq("gamma"))
+  assert(lines.at(2).is_empty() && lines.at(3).eq("café 🎵") && lines.at(4).is_empty())
+  let narrow = textwork.soft_lines("a👩‍🎨zz", 3)
+  assert(narrow.len() == 3 && narrow.at(1).eq("👩‍🎨"))
+  let pieces = textwork.soft_lines("abcdefgh", 3)
+  assert(pieces.len() == 3 && pieces.at(2).eq("gh"))
+}
+
+test "SVG honors font stacks and preserves encoded scalar values" {
+  let visible = textwork.wrapped_text("Café 🎵\nA & B", 12, ui.Ink.OnSurface, ui.body_face(), ui.FontFamily.Emoji)
+  let screen = ui.tree(visible, 16, 6)
+  let frame = painting.svg(painting.display(screen.render))
+  assert(frame.contains("Noto Color Emoji"))
+  assert(frame.contains("Café 🎵") && frame.contains("A &amp; B"))
+  let serif = ui.font_text("Serif", ui.Ink.OnSurface, ui.body_face(), ui.FontFamily.Serif)
+  assert(painting.svg(painting.display(ui.tree(serif, 16, 4).render)).contains("font-family=\"serif\""))
+}

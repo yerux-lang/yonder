@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve GTK preedit until committed, add soft-wrapped text and expose SVG font stacks for sans, serif and emoji.
+
 - Add host-selected Cupertino-style switches, pickers, action sheets and navigation bars, plus chips, search, tooltips, loading placeholders, expansion panels and a date range picker.
 
 ## 0.6.0

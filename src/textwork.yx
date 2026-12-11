@@ -260,3 +260,81 @@ impl Editor {
     self.scroll(0, 0)
   }
 }
+
+fn whitespace(ch: Char) -> Bool { return ch == ' ' || ch == '\t' || ch == '\r' }
+
+fn attached(ch: Char) -> Bool {
+  let point = ch.to_int()
+  return (point >= 0x300 && point <= 0x36f)
+    || (point >= 0xfe00 && point <= 0xfe0f)
+    || (point >= 0x1f3fb && point <= 0x1f3ff)
+    || point == 0x20e3 || point == 0x200d
+}
+
+fn wrap_unit(content: view String, at: Int) -> (Int, Int) {
+  var end = next_char(content, at)
+  var cells = 1
+  var join = content.char_at(at).to_int() == 0x200d
+  while end < content.len() {
+    let ch = content.char_at(end)
+    if ch == '\n' || whitespace(ch) || (!join && !attached(ch)) { break }
+    end = next_char(content, end)
+    cells = cells + 1
+    join = ch.to_int() == 0x200d
+  }
+  return (end, cells)
+}
+
+/// Wrap at ASCII spaces and at scalar boundaries in long words. Preserve explicit LF lines.
+pub fn soft_lines(content: view String, columns: Int) -> List<String> {
+  let width = math.clamp(columns, 1, 4096)
+  var lines = List<String>.new()
+  var line = String.new()
+  var used = 0
+  var at = 0
+  while at < content.len() {
+    let ch = content.char_at(at)
+    if ch == '\n' {
+      lines.push(move line)
+      line = String.new()
+      used = 0
+      at = next_char(content, at)
+      continue
+    }
+    if whitespace(ch) { at = next_char(content, at); continue }
+    var end = at
+    var word_cells = 0
+    while end < content.len() {
+      let c = content.char_at(end)
+      if c == '\n' || whitespace(c) { break }
+      end = next_char(content, end)
+      word_cells = word_cells + 1
+    }
+    if used > 0 && used + word_cells + 1 > width {
+      lines.push(move line)
+      line = String.new()
+      used = 0
+    }
+    if used > 0 { line.push_char(' '); used = used + 1 }
+    while at < end {
+      let (next, cells) = wrap_unit(content, at)
+      if used > 0 && used + cells > width {
+        lines.push(move line)
+        line = String.new()
+        used = 0
+      }
+      line.push_slice(content, at, next)
+      used = used + cells
+      at = next
+    }
+  }
+  lines.push(move line)
+  return move lines
+}
+
+pub fn wrapped_text(content: view String, columns: Int, ink: ui.Ink, face: ui.Face, family: ui.FontFamily) -> ui.Widget {
+  let lines = soft_lines(content, columns)
+  var rows = List<ui.Widget>.new()
+  for i in 0..lines.len() { rows.push(ui.font_text(lines.at(i), ink, face, family)) }
+  return ui.column(move rows, 0)
+}

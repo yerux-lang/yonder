@@ -36,6 +36,7 @@ class Desktop:
         self.pixbuf = None
         self.pressed = False
         self.rendering = False
+        self.preedit = ""
         self.failed = False
         self.scroll_remainder = 0.0
         self.contacts = {}
@@ -61,6 +62,7 @@ class Desktop:
         self.entry.get_accessible().set_name("Task title")
         self.entry.set_no_show_all(True)
         self.entry.connect("changed", self.on_text)
+        self.entry.connect("preedit-changed", self.on_preedit)
         self.entry.connect("activate", self.on_submit)
         self.status = Gtk.Label(xalign=0)
         self.status.set_margin_start(8)
@@ -121,13 +123,15 @@ class Desktop:
         try:
             if response["editing"]:
                 was_visible = self.entry.get_visible()
-                if self.entry.get_text() != response["text"]:
+                if not self.preedit and self.entry.get_text() != response["text"]:
                     self.entry.set_text(response["text"])
                     self.entry.set_position(-1)
                 self.entry.show()
                 if not was_visible:
                     self.entry.grab_focus()
             elif self.entry.get_visible():
+                self.preedit = ""
+                self.entry.reset_im_context()
                 self.entry.hide()
                 if self.switch.get_active():
                     first_action = next((widget for widget in self.native.get_children()
@@ -246,6 +250,8 @@ class Desktop:
 
     def on_key(self, _window, event):
         key = Gdk.keyval_name(event.keyval)
+        if self.entry.has_focus() and self.preedit:
+            return False
         if self.switch.get_active() and key in ("Tab", "ISO_Left_Tab", "Return", "KP_Enter", "space"):
             return False
         if key in ("Tab", "ISO_Left_Tab"):
@@ -270,12 +276,16 @@ class Desktop:
         self.touch_tap = None
         self.request("cancel")
 
+    def on_preedit(self, _entry, text):
+        self.preedit = text
+
     def on_text(self, entry):
         if not self.rendering:
             self.request("text", value=entry.get_text())
 
     def on_submit(self, entry):
-        self.request("submit", value=entry.get_text())
+        if not self.preedit:
+            self.request("submit", value=entry.get_text())
 
     def tick(self):
         self.request("tick")

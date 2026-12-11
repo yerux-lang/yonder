@@ -42,3 +42,9 @@ stops the coast. A stationary single contact taps. Two-contact movement pans
 by the contact midpoint. The recognizer supplies focal zoom to hosts that
 implement it; Task Desk uses the pan. The GTK smoke exercises synthetic
 sequences and the process test verifies motion without touchscreen hardware.
+
+The GTK entry handles preedit and committed text using the desktop input
+method. Yonder keeps uncommitted composition in GTK, suppresses application
+shortcuts and submission during preedit, and receives the committed UTF-8.
+The desktop smoke exercises the preedit and commit signals and verifies
+Japanese text and emoji survive saving.

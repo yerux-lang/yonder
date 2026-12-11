@@ -60,6 +60,8 @@ pub fn semantic(role: Role, label: view String, child: Widget) -> Widget {
 
 pub fn right_to_left(child: Widget) -> Widget { return single(Kind.Directional, move child) }
 
+pub enum FontFamily { Mono, Sans, Serif, Emoji }
+
 pub struct Face { pixels: Int, bold: Bool, italic: Bool, underline: Bool }
 
 pub fn body_face() -> Face { return Face { pixels: 13, bold: false, italic: false, underline: false } }
@@ -122,6 +124,7 @@ pub struct Widget {
   vertical: Alignment,
   picture: Option<vector.Picture>,
   face: Face,
+  family: FontFamily,
   value: Option<String>,
   edges: Edges,
   bounds: BoxConstraints,
@@ -151,6 +154,7 @@ fn widget(kind: Kind, children: List<Widget>) -> Widget {
     vertical: Alignment.Start,
     picture: None,
     face: body_face(),
+    family: FontFamily.Mono,
     value: None,
     edges: Edges { left: -1, top: -1, right: -1, bottom: -1 },
     bounds: constraints(0, 4096, 0, 4096),
@@ -191,6 +195,13 @@ pub fn styled_text(caption: view String, ink: Ink, face: Face) -> Widget {
 }
 
 /// A button that emits a change with an explicit value.
+/// Use a renderer font stack without changing the scene's cell measurement.
+pub fn font_text(caption: view String, ink: Ink, face: Face, family: FontFamily) -> Widget {
+  var result = styled_text(caption, ink, face)
+  result.family = family
+  return move result
+}
+
 pub fn choice(theme: Theme, caption: view String, label: view String, action: view String, value: view String, role: Role, selected: Bool) -> Widget {
   var result = elevated_button(theme, caption, action)
   result.role = role
@@ -706,6 +717,7 @@ pub struct RenderObject {
   selected: Bool,
   picture: Option<vector.Picture>,
   face: Face,
+  family: FontFamily,
   value: Option<String>,
   range_steps: Int,
   range_value: Int,
@@ -733,6 +745,7 @@ fn render_box(w: view Widget, id: Int, size: Size, children: List<RenderObject>)
     selected: w.selected,
     picture: w.picture.clone(),
     face: w.face,
+    family: w.family,
     value: w.value.clone(),
     range_steps: 0,
     range_value: 0,

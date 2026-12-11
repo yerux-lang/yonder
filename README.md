@@ -371,7 +371,8 @@ and `docs` directories. Coverage below is by capability.
 ## Limits
 
 Yonder renders headless frames. Native windows and IME are provided by the
-host, as in Task Desk. Text uses one cell per Unicode scalar, with explicit line breaks. The host
+host, as in Task Desk. Text uses one cell per Unicode scalar and can be soft-wrapped. SVG supports
+renderer font stacks and emoji. The GTK entry keeps IME preedit local until commit. The host
 supplies the gesture clock, keyboard and contact events, and animation ticks.
 
 ## License

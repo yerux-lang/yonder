@@ -156,6 +156,15 @@ for the tree, input, form, renderer and state APIs.
 
 ## `textwork`
 
+- `soft_lines(content, columns)` wraps words at spaces and retains explicit
+  newlines. It avoids splitting common combining marks and emoji joiners
+  during wrapping.
+- `wrapped_text(content, columns, ink, face, family)` builds a line per row
+  with an explicit SVG font stack. Use `ui.font_text` for a single line.
+  Available stacks are Mono, Sans, Serif and Emoji. The renderer and installed
+  fonts determine glyph appearance. Layout uses scalar cell widths.
+
+
 - `styled_line(runs)` combines styled text runs in one line.
 - `editor_view(state, theme, label, action, rows, columns, focused)` shows a clipped multiline editor with host-controlled editing and focus.
 

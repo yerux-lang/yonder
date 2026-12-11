@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add the Ytunes local music player with a virtual library, queue, playback controls and a headless audio test.
+
 - Add SVG replacement tiles for dirty rectangles and profile full versus partial paint on the 10,000-row benchmark.
 
 - Load and cache bounded PNG, JPEG and SVG assets with fit modes, accessible fallbacks and headless pixel coverage.

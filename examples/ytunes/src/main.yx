@@ -1,0 +1,80 @@
+import audio
+import jukebox
+import yonder as ui
+import yonder.painting
+import std.env
+import std.io
+
+fn capture(frame: view ui.Tree, svg: Bool) -> String {
+  let draw = painting.display(frame.render)
+  if svg { return painting.svg(draw) }
+  return painting.ascii(draw)
+}
+
+fn interactive(model: mut jukebox.Jukebox, nav: mut ui.Navigator, frame: mut ui.Tree, sound: mut audio.Audio) -> Result<Bool, String> {
+  while true {
+    let input = io.read_line().map_err(|error| error.show())?
+    match move input {
+      Some(command) => {
+        if command.eq("quit") { return Ok(true) }
+        if sound.ended(false)? {
+          let _ = model.next()
+          let _ = sound.sync(model)?
+          frame.rebuild(model.build(nav))
+        }
+        if command.eq("show") { let _ = io.write_stderr(capture(frame, false)) }
+        else if command.starts_with("press ") {
+          if !ui.press(model, nav, frame, command.slice(6, command.len()).trim()) { return Err("No such visible action") }
+          let _ = sound.sync(model)?
+        } else if !command.eq("tick") { return Err("Use press ACTION, show, tick or quit") }
+      }
+      None => { return Ok(true) }
+    }
+  }
+  return Ok(true)
+}
+
+fn run() -> Result<Bool, String> {
+  let args = env.args()
+  var library = String.new()
+  var live = false
+  var play_all = false
+  var svg = false
+  var i = 1
+  while i < args.len() {
+    let arg = args.at(i)
+    if arg.eq("--svg") { svg = true }
+    else if arg.eq("--interactive") { live = true }
+    else if arg.eq("--play") { play_all = true }
+    else if arg.eq("--library") && i + 1 < args.len() { i = i + 1; library = args.at(i).clone() }
+    else { return Err("Usage: ytunes [--library DIRECTORY] [--svg] [--interactive | --play]") }
+    i = i + 1
+  }
+  if (live || play_all) && library.is_empty() { return Err("Select a local library to play audio") }
+  if live && play_all { return Err("Choose one playback mode") }
+  var model = if library.is_empty() { jukebox.sample() } else { jukebox.scan(library)? }
+  var nav = ui.navigator("music")
+  var frame = jukebox.scene(model, nav)
+  var sound = audio.player(env.get("YONDER_PLAYER").unwrap_or("pw-play"))
+  if live {
+    let result = interactive(model, nav, frame, sound)
+    sound.stop()
+    let _ = (move result)?
+  }
+  if play_all {
+    while model.next() {
+      let _ = sound.sync(model)?
+      let _ = sound.ended(true)?
+    }
+    frame.rebuild(model.build(nav))
+  }
+  let _ = io.write_stdout(capture(frame, svg)).map_err(|error| error.show())?
+  return Ok(true)
+}
+
+fn main() {
+  match run() {
+    Ok(_) => {}
+    Err(error) => { let _ = io.write_stderr("{error}\n"); io.exit(1) }
+  }
+}

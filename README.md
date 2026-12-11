@@ -78,6 +78,7 @@ motion.Curve.EaseInOut)`), return `self.motion.tick()` from `tick`, read `value(
 | [examples/ycalc](examples/ycalc/) | calculator using a four-column grid |
 | [examples/ynotes](examples/ynotes/) | JSON-backed note editor with a virtual list |
 | [examples/yfinance](examples/yfinance/) | personal finances with category and cash-flow charts, validated entries, two themes and a persistent ledger |
+| [examples/ytunes](examples/ytunes/) | Local music library, queue and PipeWire playback |
 | [examples/ysettings](examples/ysettings/) | settings tabs, validation, modal navigation, table and light/dark captures |
 | [examples/yqueue](examples/yqueue/) | wrapping controls, keyboard toggle, a dragged viewport and a staged upload |
 | [examples/taskdesk](examples/taskdesk/) | GTK task manager with vector artwork, timed input, sliding screens, a pinned list and JSON persistence |

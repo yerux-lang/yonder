@@ -1,0 +1,16 @@
+import jukebox
+import yonder as ui
+import yonder.painting
+
+test "queue takes precedence over catalog and transport updates accessible labels" {
+  var player = jukebox.sample()
+  var nav = ui.navigator("music")
+  var frame = jukebox.scene(player, nav)
+  assert(ui.press(player, nav, frame, "next"))
+  assert(player.active == 1 && player.queue.len() == 1 && player.transport == jukebox.Transport.Playing)
+  assert(ui.press(player, nav, frame, "transport") && player.transport == jukebox.Transport.Paused)
+  assert(ui.press(player, nav, frame, "view"))
+  assert(painting.ascii(painting.display(frame.render)).contains("Up next (1)"))
+  assert(ui.press(player, nav, frame, "remove:0") && player.queue.is_empty())
+  assert(ui.press(player, nav, frame, "stop") && player.transport == jukebox.Transport.Stopped)
+}

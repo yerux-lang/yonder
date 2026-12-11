@@ -1,0 +1,150 @@
+import yonder as ui
+import yonder.adaptive
+import std.fs
+import std.math
+
+pub struct Track { title: String, path: String }
+pub enum Transport { Stopped, Playing, Paused }
+pub struct Jukebox {
+  library: List<Track>,
+  queue: List<Int>,
+  active: Int,
+  selection: Int,
+  first: Int,
+  transport: Transport,
+  queue_view: Bool,
+}
+
+pub fn player(library: List<Track>) -> Jukebox {
+  return Jukebox { library: move library, queue: List<Int>.new(), active: -1, selection: 0, first: 0, transport: Transport.Stopped, queue_view: false }
+}
+
+pub fn scan(path: view String) -> Result<Jukebox, String> {
+  let entries = fs.read_dir_entries_utf8(path).map_err(|error| error.show())?
+  var tracks = List<Track>.new()
+  for i in 0..entries.len() {
+    let file = entries.at(i)
+    let name = file.name.to_lower()
+    if file.kind == fs.FileKind.File && (name.ends_with(".wav") || name.ends_with(".flac") || name.ends_with(".ogg")) {
+      tracks.push(Track { title: file.name.clone(), path: "{path}/{file.name}" })
+    }
+  }
+  return Ok(player(move tracks))
+}
+
+pub fn sample() -> Jukebox {
+  var tracks = List<Track>.new()
+  tracks.push(Track { title: String.from("Dawn Chorus.wav"), path: String.from("Dawn Chorus.wav") })
+  tracks.push(Track { title: String.from("Night Train.flac"), path: String.from("Night Train.flac") })
+  tracks.push(Track { title: String.from("Orbit.ogg"), path: String.from("Orbit.ogg") })
+  var state = player(move tracks)
+  state.active = 0
+  state.queue.push(1)
+  state.queue.push(2)
+  return move state
+}
+
+impl Jukebox {
+  fn select(mut self, index: Int) -> Bool {
+    if index < 0 || index >= self.library.len() { return false }
+    self.active = index
+    self.selection = self.selection + 1
+    self.transport = Transport.Playing
+    return true
+  }
+
+  fn next(mut self) -> Bool {
+    if !self.queue.is_empty() { return self.select(self.queue.remove(0)) }
+    if self.select(self.active + 1) { return true }
+    self.transport = Transport.Stopped
+    return false
+  }
+
+  fn enqueue(mut self, index: Int) -> Bool {
+    if index < 0 || index >= self.library.len() || self.queue.len() >= 256 { return false }
+    self.queue.push(index)
+    return true
+  }
+}
+
+fn action_index(action: view String, prefix: view String) -> Int {
+  if !action.starts_with(prefix) { return -1 }
+  var index = -1
+  let _ = action.slice(prefix.len(), action.len()).parse_int(index)
+  return index
+}
+
+fn library_row(track: view Track, index: Int, theme: ui.Theme, active: Bool) -> ui.Widget {
+  var actions = List<ui.Widget>.new()
+  actions.push(ui.expanded(1, ui.choice(theme, track.title, track.title, "play:{index}", track.title, ui.Role.Button, active)))
+  actions.push(ui.labeled("Queue {track.title}", ui.elevated_button(theme, "Queue", "queue:{index}")))
+  return ui.keyed("track:{index}", ui.row(move actions, 1))
+}
+
+impl ui.StatefulWidget for Jukebox {
+  fn build(view self, _nav: view ui.Navigator) -> ui.Widget {
+    let theme = ui.material()
+    let header = adaptive.navigation_bar(adaptive.Style.Cupertino, theme, "Ytunes", "", "Library / Queue", "view")
+    let track = if self.active >= 0 { self.library.at(self.active).title.clone() } else { String.from("No track selected") }
+    let status = match self.transport {
+      Stopped => { "Stopped" }
+      Playing => { "Playing" }
+      Paused => { "Paused" }
+    }
+    var parts = List<ui.Widget>.new()
+    let title = "{status}  |  {track}"
+    parts.push(ui.semantic(ui.Role.Status, title, ui.text(title)))
+    var buttons = List<ui.Widget>.new()
+    buttons.push(ui.elevated_button(theme, "Previous", "prev"))
+    buttons.push(ui.elevated_button(theme, if self.transport == Transport.Playing { "Pause" } else { "Play" }, "transport"))
+    buttons.push(ui.elevated_button(theme, "Stop", "stop"))
+    buttons.push(ui.elevated_button(theme, "Next", "next"))
+    parts.push(ui.row(move buttons, 1))
+    let count = if self.queue_view { self.queue.len() } else { self.library.len() }
+    parts.push(ui.text(if self.queue_view { "Up next ({count})" } else { "Library ({count})  /  Queued {self.queue.len()}" }))
+    parts.push(ui.virtual_list(count, self.first, 7, 2, |i| {
+      if self.queue_view {
+        let queued = self.library.at(self.queue.at(i))
+        return adaptive.chip(theme, "Remove {queued.title}", "remove:{i}", false)
+      }
+      return library_row(self.library.at(i), i, theme, i == self.active)
+    }))
+    var pages = List<ui.Widget>.new()
+    if self.first > 0 { pages.push(ui.elevated_button(theme, "Up", "up")) }
+    if self.first + 7 < count { pages.push(ui.elevated_button(theme, "Down", "down")) }
+    parts.push(ui.row(move pages, 1))
+    return ui.scaffold(theme, ui.sized_box(68, 3, move header), ui.padding(1, ui.column(move parts, 1)))
+  }
+
+  fn set_state(mut self, event: view ui.Event, _nav: mut ui.Navigator) {
+    if event.action.eq("transport") {
+      if self.transport == Transport.Playing { self.transport = Transport.Paused }
+      else if self.active >= 0 { self.transport = Transport.Playing }
+      else { let _ = self.next() }
+      return
+    }
+    if event.action.eq("stop") { self.transport = Transport.Stopped; return }
+    if event.action.eq("next") { let _ = self.next(); return }
+    if event.action.eq("prev") { let _ = self.select(math.max(0, self.active - 1)); return }
+    if event.action.eq("view") { self.queue_view = !self.queue_view; self.first = 0; return }
+    if event.action.eq("up") { self.first = math.max(0, self.first - 7); return }
+    if event.action.eq("down") {
+      let count = if self.queue_view { self.queue.len() } else { self.library.len() }
+      if self.first + 7 < count { self.first = self.first + 7 }
+      return
+    }
+    let play = action_index(event.action, "play:")
+    if play >= 0 { let _ = self.select(play); return }
+    let queued = action_index(event.action, "queue:")
+    if queued >= 0 { let _ = self.enqueue(queued); return }
+    let remove = action_index(event.action, "remove:")
+    if remove >= 0 && remove < self.queue.len() {
+      let _ = self.queue.remove(remove)
+      if self.first >= self.queue.len() { self.first = math.max(0, self.first - 7) }
+    }
+  }
+}
+
+pub fn scene(state: view Jukebox, nav: view ui.Navigator) -> ui.Tree {
+  return ui.tree(state.build(nav), 68, 26)
+}

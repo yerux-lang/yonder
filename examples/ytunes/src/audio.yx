@@ -1,0 +1,70 @@
+// Linux playback driver. Arguments go directly to one child process.
+import jukebox
+import std.process
+
+pub struct Audio { program: String, child: Option<process.Child>, selection: Int, paused: Bool }
+
+pub fn player(program: view String) -> Audio {
+  return Audio { program: program.clone(), child: None, selection: -1, paused: false }
+}
+
+impl Audio {
+  fn stop(mut self) {
+    match mut self.child {
+      Some(child) => {
+        let _ = child.kill()
+        let _ = child.wait()
+      }
+      None => {}
+    }
+    self.child = None
+    self.selection = -1
+    self.paused = false
+  }
+
+  fn sync(mut self, state: view jukebox.Jukebox) -> Result<Bool, String> {
+    if state.transport == jukebox.Transport.Stopped || state.active < 0 {
+      self.stop()
+      return Ok(false)
+    }
+    if state.selection != self.selection {
+      self.stop()
+      var command = process.command(self.program)
+      command.arg("--")
+      command.arg(state.library.at(state.active).path)
+      let child = process.start(command).map_err(|error| error.show())?
+      self.child = Some(move child)
+      self.selection = state.selection
+    }
+    let pause = state.transport == jukebox.Transport.Paused
+    if pause != self.paused {
+      match mut self.child {
+        Some(child) => {
+          let _ = child.signal(if pause { 19 } else { 18 }).map_err(|error| error.show())?
+          self.paused = pause
+        }
+        None => {}
+      }
+    }
+    return Ok(true)
+  }
+
+  fn ended(mut self, blocking: Bool) -> Result<Bool, String> {
+    match mut self.child {
+      Some(child) => {
+        let status = if blocking { Some(child.wait().map_err(|error| error.show())?) }
+          else { child.try_wait().map_err(|error| error.show())? }
+        match status {
+          Some(result) => {
+            self.selection = -1
+            if result.code != 0 || result.signal != 0 { return Err("Playback process failed") }
+            return Ok(true)
+          }
+          None => {}
+        }
+      }
+      None => {}
+    }
+    return Ok(false)
+  }
+}

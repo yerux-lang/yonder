@@ -49,6 +49,9 @@ for manifest in examples/*/yerux.toml; do
         diff -u "$temp/inkpad.md" "$temp/saved.md"
         grep -Fq 'font-weight="bold"' "$temp/inkpad.svg"
         ;;
+      examples/ytunes)
+        python3 tests/playback.py "$temp/example"
+        ;;
       examples/yfinance)
         "$temp/example" --page transaction --svg > "$temp/entry.svg"
         diff -u golden/transaction.svg "$temp/entry.svg"

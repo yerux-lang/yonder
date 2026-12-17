@@ -11,7 +11,7 @@ Current package version is **1.0.0**. See the [API stability policy](docs/STABIL
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/yerux-lang/yerux/v2.3.0/install.sh | YERUX_VERSION=2.3.0 sh
+curl -fsSL https://raw.githubusercontent.com/yerux-lang/yerux/v3.0.0-rc1/install.sh | YERUX_VERSION=3.0.0-rc1 sh
 ```
 
 Then depend on this repository from your `yerux.toml`:

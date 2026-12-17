@@ -1,6 +1,6 @@
 # Feed reader
 
-Open a local JSON Feed file with Yerux 2.1.0.
+Open a local JSON Feed file with Yerux 3.0.0.
 
 ```sh
 yerux build --native src/main.yx -o ./feedreader

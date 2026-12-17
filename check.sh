@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export LC_ALL=C
-if [[ "$(yerux --version)" != 'yerux 3.0.0-rc1' ]]; then
-  printf 'check.sh requires Yerux 3.0.0-rc1 on PATH\n' >&2
+if [[ "$(yerux --version)" != 'yerux 3.0.0' ]]; then
+  printf 'check.sh requires Yerux 3.0.0 on PATH\n' >&2
   exit 2
 fi
 

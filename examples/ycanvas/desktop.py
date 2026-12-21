@@ -21,7 +21,7 @@ class Editor(Gtk.Window):
         tools = Gtk.Box(spacing=6)
         layout.pack_start(tools, False, False, 0)
         for label, command in (
-            ("Teal", "ink 0"), ("Rust", "ink 1"), ("Indigo", "ink 2"),
+            ("Teal", "ink 0"), ("Copper", "ink 1"), ("Indigo", "ink 2"),
             ("Undo", "undo"), ("Redo", "redo"), ("Clear", "clear"),
         ):
             button = Gtk.Button(label=label)

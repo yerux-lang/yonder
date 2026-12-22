@@ -1,9 +1,9 @@
 # Getting started
 
-Install Yerux 3.1.2, clone Yonder and run the smallest example.
+Install Yerux 3.2.4, clone Yonder and run the smallest example.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/yerux-lang/yerux/v3.1.2/install.sh | YERUX_VERSION=3.1.2 sh
+curl -fsSL https://raw.githubusercontent.com/yerux-lang/yerux/v3.2.4/install.sh | YERUX_VERSION=3.2.4 sh
 export PATH="$HOME/.local/bin:$PATH"
 git clone https://github.com/yerux-lang/yonder.git
 cd yonder/examples/hola

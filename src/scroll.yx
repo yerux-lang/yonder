@@ -1,0 +1,64 @@
+// A scroll controller for virtual lists: it keeps the first visible row inside the list and can bring a row into view.
+import yonder as ui
+import std.math
+
+pub struct Scroller { count: Int, visible: Int, first: Int }
+
+pub fn scroller(count: Int, visible: Int) -> Scroller {
+  return Scroller { count: math.max(0, count), visible: math.max(1, visible), first: 0 }
+}
+
+impl Scroller {
+  /// The highest first row that still fills the viewport.
+  fn last_first(view self) -> Int { return math.max(0, self.count - self.visible) }
+
+  fn at_start(view self) -> Bool { return self.first == 0 }
+
+  fn at_end(view self) -> Bool { return self.first >= self.last_first() }
+
+  /// Where the viewport is, from 0 to 1000 (1000 when everything fits).
+  fn permille(view self) -> Int {
+    let last = self.last_first()
+    if last == 0 { return 1000 }
+    return self.first * 1000 / last
+  }
+
+  /// Moves to a first row, clamped. Returns whether the offset changed.
+  fn jump_to(mut self, first: Int) -> Bool {
+    let next = math.clamp(first, 0, self.last_first())
+    let changed = next != self.first
+    self.first = next
+    return changed
+  }
+
+  fn scroll_by(mut self, rows: Int) -> Bool {
+    let limit = self.count + self.visible
+    return self.jump_to(self.first + math.clamp(rows, 0 - limit, limit))
+  }
+
+  /// Scrolls one viewport, keeping one row of context.
+  fn page(mut self, forward: Bool) -> Bool {
+    let step = math.max(1, self.visible - 1)
+    return self.scroll_by(if forward { step } else { 0 - step })
+  }
+
+  /// Scrolls the least that makes `index` visible. An index outside the list is ignored.
+  fn reveal(mut self, index: Int) -> Bool {
+    if index < 0 || index >= self.count { return false }
+    if index < self.first { return self.jump_to(index) }
+    if index >= self.first + self.visible { return self.jump_to(index - self.visible + 1) }
+    return false
+  }
+
+  /// Follows a changed row count and viewport height, keeping the offset valid.
+  fn resize(mut self, count: Int, visible: Int) {
+    self.count = math.max(0, count)
+    self.visible = math.max(1, visible)
+    let _ = self.jump_to(self.first)
+  }
+
+  /// A virtual list at the controller's offset.
+  fn list(view self, row_height: Int, build: view fn(Int) -> ui.Widget) -> ui.Widget {
+    return ui.virtual_list(self.count, self.first, self.visible, row_height, build)
+  }
+}

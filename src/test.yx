@@ -2,6 +2,7 @@
 import yonder as ui
 import painting
 import std.fs
+import shortcuts
 
 pub enum MatchBy { Label, Action, Value, Role }
 
@@ -79,6 +80,40 @@ impl SceneTester {
     }
     self.tree.pointer_down(x, y)
     return self.tree.pointer_up(x, y)
+  }
+
+  /// Types into the focused text field, as the host does after an edit or on Enter when `submit` is true.
+  fn enter_text(mut self, value: view String, submit: Bool) -> Option<ui.Event> {
+    return self.tree.edit(value, submit)
+  }
+
+  /// Moves keyboard focus to the single matching widget. False when none or several match.
+  fn focus(mut self, finder: view Finder) -> Bool {
+    let found = self.find(finder)
+    if found.len() != 1 { return false }
+    return self.tree.focus_id(found.at(0).id)
+  }
+
+  /// Scrolls the viewport under the single matching widget by `rows` (negative goes back).
+  fn scroll(mut self, finder: view Finder, rows: Int) -> Option<ui.Event> {
+    let found = self.find(finder)
+    if found.len() != 1 { return None }
+    let node = found.at(0)
+    return self.tree.wheel(node.bounds.x + node.bounds.width / 2, node.bounds.y + node.bounds.height / 2, rows)
+  }
+
+  /// Taps the widget bound to a chord such as "Ctrl+S". None when the chord is unbound or its widget is absent.
+  fn shortcut(mut self, bindings: view shortcuts.Shortcuts, spec: view String) -> Option<ui.Event> {
+    let bound = bindings.resolve(spec)
+    if bound.is_none() { return None }
+    return self.tap(action(bound.unwrap()))
+  }
+
+  /// True when the rendered frame contains the text.
+  fn shows(view self, needle: view String) -> Bool { return self.ascii().contains(needle) }
+
+  fn expect_shows(view self, needle: view String) {
+    if !self.shows(needle) { panic("Expected the frame to show '{needle}'") }
   }
 
   fn ascii(view self) -> String { return painting.ascii(painting.display(self.tree.render)) }

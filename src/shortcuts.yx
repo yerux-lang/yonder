@@ -1,0 +1,104 @@
+// Keyboard shortcuts: chords such as "Ctrl+Shift+S" bound to widget actions. The host reports the chord it saw;
+// the table says which action to press. Nothing here reads a keyboard.
+import yonder as ui
+
+pub struct Chord { key: String, ctrl: Bool, alt: Bool, shift: Bool }
+
+fn modifier(name: view String) -> Int {
+  if name.eq("ctrl") || name.eq("control") { return 1 }
+  if name.eq("alt") || name.eq("option") { return 2 }
+  if name.eq("shift") { return 3 }
+  return 0
+}
+
+/// Parses "Ctrl+Alt+Shift+Key". Modifiers and the key are case-insensitive and the key goes last.
+/// Use the names `Plus` and `Space` for those keys. Specifications longer than 40 bytes are refused.
+pub fn parse(spec: view String) -> Result<Chord, String> {
+  if spec.is_empty() || spec.len() > 40 { return Err("A shortcut needs 1 to 40 bytes") }
+  let parts = spec.to_lower().split("+")
+  var chord = Chord { key: String.new(), ctrl: false, alt: false, shift: false }
+  for i in 0..parts.len() {
+    let part = parts.at(i).trim()
+    if part.is_empty() { return Err("Empty shortcut part in '{spec}'") }
+    let which = modifier(part)
+    if i == parts.len() - 1 {
+      if which != 0 { return Err("A shortcut needs a key after its modifiers") }
+      if part.eq("plus") {
+        chord.key = String.from("+")
+      } else if part.eq("space") {
+        chord.key = String.from(" ")
+      } else {
+        chord.key = part.clone()
+      }
+      continue
+    }
+    if which == 0 { return Err("Unknown modifier '{part}'") }
+    if which == 1 {
+      if chord.ctrl { return Err("Repeated Ctrl") }
+      chord.ctrl = true
+    } else if which == 2 {
+      if chord.alt { return Err("Repeated Alt") }
+      chord.alt = true
+    } else {
+      if chord.shift { return Err("Repeated Shift") }
+      chord.shift = true
+    }
+  }
+  return Ok(move chord)
+}
+
+fn same(a: view Chord, b: view Chord) -> Bool {
+  return a.key.eq(b.key) && a.ctrl == b.ctrl && a.alt == b.alt && a.shift == b.shift
+}
+
+struct Binding { chord: Chord, action: String }
+
+/// A table of chords and the actions they press. A chord has at most one action and a table holds 256 chords.
+pub struct Shortcuts { bindings: List<Binding> }
+
+pub fn table() -> Shortcuts { return Shortcuts { bindings: List<Binding>.new() } }
+
+impl Shortcuts {
+  fn find(view self, chord: view Chord) -> Int {
+    for i in 0..self.bindings.len() {
+      if same(self.bindings.at(i).chord, chord) { return i }
+    }
+    return -1
+  }
+
+  /// Adds a binding. A repeated chord, an empty action or a malformed chord is an error; nothing changes.
+  fn bind(mut self, spec: view String, action: view String) -> Result<Bool, String> {
+    let chord = parse(spec)?
+    if action.is_empty() { return Err("A shortcut needs an action") }
+    if self.bindings.len() >= 256 { return Err("A shortcut table holds at most 256 chords") }
+    let at = self.find(chord)
+    if at >= 0 { return Err("'{spec}' is already bound to {self.bindings.at(at).action}") }
+    self.bindings.push(Binding { chord: move chord, action: action.clone() })
+    return Ok(true)
+  }
+
+  fn unbind(mut self, spec: view String) -> Bool {
+    let chord = parse(spec).unwrap_or(Chord { key: String.new(), ctrl: false, alt: false, shift: false })
+    if chord.key.is_empty() { return false }
+    let at = self.find(chord)
+    if at < 0 { return false }
+    let _ = self.bindings.remove(at)
+    return true
+  }
+
+  /// The action bound to the chord the host saw, if any.
+  fn resolve(view self, spec: view String) -> Option<String> {
+    let parsed = parse(spec)
+    if parsed.is_err() { return None }
+    let at = self.find(parsed.unwrap())
+    if at < 0 { return None }
+    return Some(self.bindings.at(at).action.clone())
+  }
+
+  /// Presses the bound button, tab or toggle. False when the chord is unbound or its widget is not on screen.
+  fn press<S: ui.StatefulWidget>(view self, state: mut S, nav: mut ui.Navigator, screen: mut ui.Tree, spec: view String) -> Bool {
+    let found = self.resolve(spec)
+    if found.is_none() { return false }
+    return ui.press(state, nav, screen, found.unwrap())
+  }
+}

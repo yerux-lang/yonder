@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Add `shortcuts`: parsed chords such as `Ctrl+Shift+S`, a conflict-checked table and `Shortcuts.press`.
+- Add `scroll.Scroller`: a clamped first-row controller for virtual lists with paging and `reveal(index)`.
+- Add `Scheduler.progress`, `completed` and `take_completed`, and `motion.blend` for integer tweens.
+- Add `SceneTester.enter_text`, `focus`, `scroll`, `shortcut`, `shows` and `expect_shows`.
+- Harden image loading: PNG headers and chunk lists are validated and padded or truncated files are refused; SVG
+  entities, scripts, embedded markup and references outside the document are refused.
+
 ## 1.0.0
 
 - Freeze the public Yerux API in CI. Document compatibility, the upgrade from 0.8 and current Flutter coverage.

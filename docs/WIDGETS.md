@@ -232,3 +232,26 @@ for the tree, input, form, renderer and state APIs.
   gates `ACTION:next` and `ACTION:finish` with its validity flag.
 - `controls.full_month` reserves all six calendar weeks. It shares selection
   and previous/next actions with `month_panel`.
+
+### Shortcuts, scrolling, animation status and test input
+
+- `shortcuts.table()` maps chords to actions. `bind("Ctrl+Shift+S", "save")` returns an error for a malformed
+  chord, an empty action or a chord that is already bound, so conflicts surface at startup. Modifiers are `Ctrl`,
+  `Alt` and `Shift`; the key goes last, and `Plus` and `Space` name those keys. A table holds 256 chords.
+  The host reports the chord it saw to `press(state, nav, screen, spec)`, which presses the bound widget and
+  returns false when the chord is unbound or the widget is not on screen.
+- `scroll.scroller(count, visible)` keeps the first visible row valid. `jump_to`, `scroll_by` and `page` clamp,
+  `reveal(index)` moves the least that shows a row, `resize` follows a changed count, and `list(row_height, build)`
+  builds the `virtual_list` at the current offset. `permille()` reports the position for a scrollbar.
+- `Scheduler.progress(name)` is 0 to 1000 across all cues (-1 when never started). `completed(name)` tells whether
+  an animation arrived; `take_completed()` returns each finished name once, so call it after `tick` to chain work.
+  `motion.blend(from, to, permille, curve)` tweens any integer property.
+- `SceneTester` accepts input: `enter_text(value, submit)` for the focused field, `focus(finder)`,
+  `scroll(finder, rows)` and `shortcut(table, spec)`. `shows(text)` and `expect_shows(text)` check the frame.
+
+### Safe image loading
+
+`raster.png` checks the header, bit depth and method fields, then walks every chunk: lengths must fit the file, image
+data must exist and the end chunk must close the file exactly. `raster.svg` refuses entities, scripts, `foreignObject`
+and any `href` or `url()` that is not an in-document id or an embedded image. All loaders cap files at 4 MiB and
+dimensions at 4096 pixels, and the cache holds at most eight images.

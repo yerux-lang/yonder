@@ -67,6 +67,33 @@ fn base64_bytes(bytes: view List<UInt8>) -> String {
   return move output
 }
 
+fn valid_depth(color: Int, depth: Int) -> Bool {
+  if color == 0 { return depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16 }
+  if color == 3 { return depth == 1 || depth == 2 || depth == 4 || depth == 8 }
+  if color == 2 || color == 4 || color == 6 { return depth == 8 || depth == 16 }
+  return false
+}
+
+// Walk the chunk list so a truncated or padded file is refused before any renderer sees it.
+fn png_chunks(bytes: view List<UInt8>) -> Result<Bool, String> {
+  var at = 33
+  var data_seen = false
+  while at + 12 <= bytes.len() {
+    let length = number(bytes, at, 4)
+    let kind = number(bytes, at + 4, 4)
+    if length > bytes.len() - at - 12 { return Err("PNG chunk exceeds the file") }
+    if kind == 0x49484452 { return Err("Repeated PNG image header") }
+    if kind == 0x49444154 { data_seen = true }
+    at = at + 12 + length
+    if kind == 0x49454e44 {
+      if !data_seen { return Err("PNG has no image data") }
+      if at != bytes.len() || length != 0 { return Err("PNG has bytes after its end chunk") }
+      return Ok(true)
+    }
+  }
+  return Err("PNG is truncated")
+}
+
 pub fn png(path: view String) -> Result<Image, String> {
   let bytes = binary(path)?
   if bytes.len() < 33 { return Err("Invalid PNG size") }
@@ -76,6 +103,11 @@ pub fn png(path: view String) -> Result<Image, String> {
   let width = number(bytes, 16, 4)
   let height = number(bytes, 20, 4)
   if !dimensions_ok(width, height) { return Err("PNG dimensions must be 1–4096 pixels") }
+  if !valid_depth(bytes.at(25).to_int(), bytes.at(24).to_int()) { return Err("Unsupported PNG color type or bit depth") }
+  if bytes.at(26).to_int() != 0 || bytes.at(27).to_int() != 0 || bytes.at(28).to_int() > 1 {
+    return Err("Unsupported PNG compression, filter or interlace method")
+  }
+  png_chunks(bytes)?
   return Ok(Image { width: width, height: height, encoded: base64_bytes(bytes) })
 }
 
@@ -113,8 +145,37 @@ fn pixel(value: view String) -> Int {
   return parsed.ceil_int()
 }
 
+// Refuse anything that makes a renderer read outside the document: entities, scripts, embedded HTML and
+// references other than in-document ids or embedded images.
+fn references_stay_inside(lower: view String, marker: view String, quoted: Bool) -> Bool {
+  var rest = lower.clone()
+  while true {
+    let found = rest.find(marker)
+    if found < 0 { return true }
+    rest = rest.slice(found + marker.len(), rest.len()).trim_start()
+    if rest.starts_with("\"") || rest.starts_with("'") {
+      rest = rest.slice(1, rest.len()).trim_start()
+    } else if quoted {
+      return false
+    }
+    if !rest.starts_with("#") && !rest.starts_with("data:image/") { return false }
+  }
+  return true
+}
+
+fn svg_safe(data: view String) -> Result<Bool, String> {
+  let lower = data.to_lower()
+  if lower.contains("<!entity") { return Err("SVG entities are not supported") }
+  if lower.contains("<script") || lower.contains("<foreignobject") { return Err("SVG scripts and embedded markup are not supported") }
+  if !references_stay_inside(lower, "href=", true) || !references_stay_inside(lower, "url(", false) {
+    return Err("SVG may only reference its own ids or embedded images")
+  }
+  return Ok(true)
+}
+
 pub fn svg(path: view String) -> Result<Media, String> {
   let data = fs.read_to_string_limit(path, 4194304).map_err(|error| error.show())?
+  svg_safe(data)?
   var root = data.trim_start()
   if !root.is_empty() && root.char_at(0) == '\u{feff}' { root = root.slice(3, root.len()).trim_start() }
   for section in 0..32 {

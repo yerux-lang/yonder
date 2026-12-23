@@ -1,0 +1,112 @@
+import motion
+import painting
+import scroll
+import shortcuts
+import test
+import yonder as ui
+
+struct Editor { saved: Int, text: String }
+
+impl ui.StatefulWidget for Editor {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let theme = ui.material()
+    var children = List<ui.Widget>.new()
+    children.push(ui.text("Saved {self.saved} [{self.text}]"))
+    children.push(ui.elevated_button(theme, "Save", "save"))
+    children.push(ui.text_field(theme, "name", self.text, "name"))
+    return ui.column(move children, 0)
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    if event.action.eq("save") { self.saved = self.saved + 1 }
+    if event.action.eq("name") { self.text = event.value.clone() }
+  }
+}
+
+test "shortcut chords parse, normalize and reject conflicts" {
+  let chord = shortcuts.parse("ctrl+SHIFT+s").unwrap()
+  assert(chord.ctrl && chord.shift && !chord.alt && chord.key.eq("s"))
+  assert(shortcuts.parse("Ctrl+").is_err() && shortcuts.parse("Ctrl+Shift").is_err())
+  assert(shortcuts.parse("Hyper+X").is_err() && shortcuts.parse("Ctrl+Ctrl+X").is_err())
+  assert(shortcuts.parse("").is_err() && shortcuts.parse("+").is_err())
+  assert(shortcuts.parse("Ctrl+Plus").unwrap().key.eq("+"))
+  var keys = shortcuts.table()
+  assert(keys.bind("Ctrl+S", "save").is_ok())
+  assert(keys.bind("ctrl+s", "other").is_err())
+  assert(keys.bind("Ctrl+Q", "").is_err() && keys.bind("Ctrl+", "x").is_err())
+  assert(keys.resolve("CTRL+S").unwrap().eq("save") && keys.resolve("Ctrl+Z").is_none())
+  assert(keys.unbind("Ctrl+S") && !keys.unbind("Ctrl+S") && keys.resolve("Ctrl+S").is_none())
+  var long = String.new()
+  for i in 0..60 { long.push_char('a') }
+  assert(shortcuts.parse(long).is_err())
+}
+
+test "a shortcut presses its widget and the scene tester drives text, focus and shortcuts" {
+  var state = Editor { saved: 0, text: String.new() }
+  var nav = ui.navigator("home")
+  var keys = shortcuts.table()
+  assert(keys.bind("Ctrl+S", "save").is_ok() && keys.bind("Ctrl+M", "missing").is_ok())
+  var scene = test.tester(30, 8)
+  scene.pump_widget(state.build(nav))
+  assert(keys.press(state, nav, scene.tree, "Ctrl+S"))
+  assert(state.saved == 1)
+  assert(!keys.press(state, nav, scene.tree, "Ctrl+M") && !keys.press(state, nav, scene.tree, "Ctrl+X"))
+  scene.pump_widget(state.build(nav))
+  scene.expect_shows("Saved 1")
+  let event = scene.shortcut(keys, "Ctrl+S")
+  assert(event.is_some() && event.unwrap().action.eq("save"))
+  assert(scene.shortcut(keys, "Ctrl+M").is_none())
+  assert(scene.focus(test.action("name")) && !scene.focus(test.action("nope")))
+  let typed = scene.enter_text("Ana", false)
+  assert(typed.is_some() && typed.unwrap().value.eq("Ana"))
+}
+
+test "scroller keeps offsets valid and reveals rows with the least movement" {
+  var rows = scroll.scroller(20, 5)
+  assert(rows.at_start() && !rows.at_end() && rows.permille() == 0)
+  assert(!rows.scroll_by(0 - 3) && rows.first == 0)
+  assert(rows.reveal(4) == false && rows.reveal(7) && rows.first == 3)
+  assert(rows.reveal(1) && rows.first == 1)
+  assert(!rows.reveal(99) && !rows.reveal(0 - 1) && rows.first == 1)
+  assert(rows.page(true) && rows.first == 5 && rows.page(false) && rows.first == 1)
+  assert(rows.scroll_by(9223372036854775807) && rows.at_end() && rows.first == 15 && rows.permille() == 1000)
+  assert(rows.scroll_by(0 - 9223372036854775807) && rows.first == 0)
+  let _ = rows.jump_to(15)
+  rows.resize(8, 5)
+  assert(rows.first == 3)
+  rows.resize(0, 0)
+  assert(rows.first == 0 && rows.at_end() && rows.permille() == 1000)
+  var bound = scroll.scroller(100, 3)
+  let _ = bound.jump_to(40)
+  let list = ui.tree(bound.list(1, |index| ui.text("Row {index}")), 10, 3)
+  let shown = painting.ascii(painting.display(list.render))
+  assert(shown.contains("Row 40") && !shown.contains("Row 39"))
+}
+
+test "animation completion is reported once and progress follows the whole path" {
+  var clock = motion.scheduler()
+  assert(clock.progress("slide") == -1 && !clock.completed("slide"))
+  var cues = List<motion.Cue>.new()
+  cues.push(motion.Cue { destination: 10, ticks: 2, curve: motion.Curve.Linear })
+  cues.push(motion.Cue { destination: 20, ticks: 2, curve: motion.Curve.Linear })
+  clock.start_cues("slide", 0, move cues)
+  assert(clock.progress("slide") == 0 && clock.take_completed().is_empty())
+  let _ = clock.tick()
+  assert(clock.progress("slide") == 250)
+  for i in 0..3 { let _ = clock.tick() }
+  assert(clock.completed("slide") && clock.progress("slide") == 1000)
+  let done = clock.take_completed()
+  assert(done.len() == 1 && done.at(0).eq("slide") && clock.take_completed().is_empty())
+  clock.start("pulse", 0, 5, 1, motion.Curve.Linear)
+  clock.repeat("pulse")
+  for i in 0..4 { let _ = clock.tick() }
+  assert(!clock.completed("pulse") && clock.take_completed().is_empty())
+}
+
+test "blend interpolates, clamps and honors curves" {
+  assert(motion.blend(0, 100, 500, motion.Curve.Linear) == 50)
+  assert(motion.blend(0, 100, 0 - 5, motion.Curve.Linear) == 0)
+  assert(motion.blend(0, 100, 5000, motion.Curve.EaseIn) == 100)
+  assert(motion.blend(100, 0, 500, motion.Curve.Linear) == 50)
+  assert(motion.blend(0, 100, 500, motion.Curve.EaseIn) < 50)
+}

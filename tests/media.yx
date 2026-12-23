@@ -38,3 +38,13 @@ test "media cache evicts the first insertion and refreshes after invalidate" {
   assert(images.invalidate("tests/fixtures/sample.jpg") && images.entries.is_empty())
   assert(images.get("tests/fixtures/absent.jpg").is_err() && images.entries.is_empty())
 }
+
+test "image loaders refuse truncated, padded and hostile files" {
+  assert(raster.png("tests/fixtures/truncated.png").is_err())
+  assert(raster.png("tests/fixtures/padded.png").is_err())
+  assert(raster.svg("tests/fixtures/entity.svg").is_err())
+  assert(raster.svg("tests/fixtures/script.svg").is_err())
+  assert(raster.svg("tests/fixtures/external.svg").is_err())
+  assert(raster.load("tests/fixtures/inside.svg").is_ok())
+  assert(raster.load("tests/fixtures/raster.png").is_ok())
+}

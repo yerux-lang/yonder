@@ -15,6 +15,7 @@ struct Animation {
   current: Int,
   elapsed: Int,
   repeats: Bool,
+  reported: Bool,
 }
 
 fn duration(cue: view Cue) -> Int { return if cue.ticks < 1 { 1 } else { cue.ticks } }
@@ -86,7 +87,7 @@ impl Scheduler {
 
   /// Starts a new path at `initial`. Each cue starts where the previous one ended.
   fn start_cues(mut self, name: view String, initial: Int, cues: List<Cue>) {
-    let animation = Animation { name: name.clone(), initial: initial, cues: move cues, current: 0, elapsed: 0, repeats: false }
+    let animation = Animation { name: name.clone(), initial: initial, cues: move cues, current: 0, elapsed: 0, repeats: false, reported: false }
     let at = self.find(name)
     if at < 0 { self.animations.push(move animation) } else { self.animations.set(at, move animation) }
   }
@@ -134,6 +135,48 @@ impl Scheduler {
     var from = a.initial
     if a.current > 0 { from = a.cues.at(a.current - 1).destination }
     return interpolate(from, cue.destination, eased(cue.curve, a.elapsed, duration(cue)))
+  }
+
+  /// How far `name` is from 0 to 1000 of the way through its whole path. -1 when it was never started.
+  fn progress(view self, name: view String) -> Int {
+    let at = self.find(name)
+    if at < 0 { return -1 }
+    let a = self.animations.at(at)
+    if a.cues.is_empty() || finished(a) { return 1000 }
+    var total = 0
+    var passed = 0
+    for i in 0..a.cues.len() {
+      let ticks = duration(a.cues.at(i))
+      total = total + ticks
+      if i < a.current {
+        passed = passed + ticks
+      } else if i == a.current {
+        passed = passed + math.min(a.elapsed, ticks)
+      }
+    }
+    return passed * 1000 / total
+  }
+
+  /// True once `name` has arrived at its last cue. A repeating animation never completes.
+  fn completed(view self, name: view String) -> Bool {
+    let at = self.find(name)
+    if at < 0 { return false }
+    return !self.animations.at(at).repeats && finished(self.animations.at(at))
+  }
+
+  /// Names of animations that completed since the last call, each reported once, oldest first.
+  /// Poll it after `tick` to chain work, like a status listener.
+  fn take_completed(mut self) -> List<String> {
+    var names = List<String>.new()
+    var marked = List<Int>.new()
+    for i in 0..self.animations.len() {
+      let a = self.animations.at(i)
+      if a.reported || a.repeats || !finished(a) { continue }
+      names.push(a.name.clone())
+      marked.push(i)
+    }
+    for i in 0..marked.len() { self.animations[marked.at(i)].reported = true }
+    return move names
   }
 
   fn running(view self) -> Bool {
@@ -313,4 +356,12 @@ impl Flight {
     }
     return ui.stack(move layers)
   }
+}
+
+/// A value between `from` and `to` at `permille` (0 to 1000) of the way along `curve`.
+/// Values outside the range stop at the ends. Use it to blend any whole-number property.
+pub fn blend(from: Int, to: Int, permille: Int, curve: Curve) -> Int {
+  let at = math.clamp(permille, 0, 1000)
+  if at == 1000 { return to }
+  return interpolate(from, to, eased(curve, at, 1000))
 }

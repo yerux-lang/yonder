@@ -163,6 +163,7 @@ locale: impl Catalog.fn rtl(view self) -> Bool
 locale: struct Catalog { language: Language, phrases: Map<String, String> }
 motion: enum Curve { Linear, EaseIn, EaseOut, EaseInOut, SmoothStep, StepEnd }
 motion: enum Playback { Resting, Forward, Reverse, Paused, AtStart, AtEnd }
+motion: fn blend(from: Int, to: Int, permille: Int, curve: Curve) -> Int
 motion: fn fading(percent: Int) -> Fade
 motion: fn flight(source: view ui.Tree, destination: view ui.Tree, tag: view String, ticks: Int, curve: Curve) -> Option<Flight>
 motion: fn morph(initial: Appearance) -> Morph
@@ -180,12 +181,15 @@ motion: impl Morph.fn current(view self) -> Appearance
 motion: impl Morph.fn target(mut self, next: Appearance, ticks: Int, curve: Curve)
 motion: impl Morph.fn tick(mut self) -> Bool
 motion: impl Morph.fn wrap(view self, child: ui.Widget) -> ui.Widget
+motion: impl Scheduler.fn completed(view self, name: view String) -> Bool
 motion: impl Scheduler.fn find(view self, name: view String) -> Int
+motion: impl Scheduler.fn progress(view self, name: view String) -> Int
 motion: impl Scheduler.fn repeat(mut self, name: view String)
 motion: impl Scheduler.fn running(view self) -> Bool
 motion: impl Scheduler.fn start(mut self, name: view String, from: Int, to: Int, ticks: Int, curve: Curve)
 motion: impl Scheduler.fn start_cues(mut self, name: view String, initial: Int, cues: List<Cue>)
 motion: impl Scheduler.fn stop(mut self, name: view String)
+motion: impl Scheduler.fn take_completed(mut self) -> List<String>
 motion: impl Scheduler.fn tick(mut self) -> Bool
 motion: impl Scheduler.fn value(view self, name: view String, otherwise: Int) -> Int
 motion: impl Timeline.fn advance(mut self, ticks: Int) -> Bool
@@ -233,6 +237,27 @@ raster: struct Cache { entries: List<Entry>, capacity: Int }
 raster: struct Image { width: Int, height: Int, encoded: String }
 raster: struct Media { width: Int, height: Int, format: Format, encoded: String }
 raster: struct Placement { width: Int, height: Int, format: Format, fit: Fit }
+scroll: fn scroller(count: Int, visible: Int) -> Scroller
+scroll: impl Scroller.fn at_end(view self) -> Bool
+scroll: impl Scroller.fn at_start(view self) -> Bool
+scroll: impl Scroller.fn jump_to(mut self, first: Int) -> Bool
+scroll: impl Scroller.fn last_first(view self) -> Int
+scroll: impl Scroller.fn list(view self, row_height: Int, build: view fn(Int) -> ui.Widget) -> ui.Widget
+scroll: impl Scroller.fn page(mut self, forward: Bool) -> Bool
+scroll: impl Scroller.fn permille(view self) -> Int
+scroll: impl Scroller.fn resize(mut self, count: Int, visible: Int)
+scroll: impl Scroller.fn reveal(mut self, index: Int) -> Bool
+scroll: impl Scroller.fn scroll_by(mut self, rows: Int) -> Bool
+scroll: struct Scroller { count: Int, visible: Int, first: Int }
+shortcuts: fn parse(spec: view String) -> Result<Chord, String>
+shortcuts: fn table() -> Shortcuts
+shortcuts: impl Shortcuts.fn bind(mut self, spec: view String, action: view String) -> Result<Bool, String>
+shortcuts: impl Shortcuts.fn find(view self, chord: view Chord) -> Int
+shortcuts: impl Shortcuts.fn press<S: ui.StatefulWidget>(view self, state: mut S, nav: mut ui.Navigator, screen: mut ui.Tree, spec: view String) -> Bool
+shortcuts: impl Shortcuts.fn resolve(view self, spec: view String) -> Option<String>
+shortcuts: impl Shortcuts.fn unbind(mut self, spec: view String) -> Bool
+shortcuts: struct Chord { key: String, ctrl: Bool, alt: Bool, shift: Bool }
+shortcuts: struct Shortcuts { bindings: List<Binding> }
 skin: fn banner(tokens: view Tokens, title: view String, lead_label: view String, lead_action: view String, end_label: view String, end_action: view String) -> ui.Widget
 skin: fn message() -> Message
 skin: fn notice(tokens: view Tokens, background: ui.Widget, state: view Message, label: view String, action: view String) -> ui.Widget
@@ -256,11 +281,17 @@ test: fn role(value: ui.Role) -> Finder
 test: fn tester(width: Int, height: Int) -> SceneTester
 test: fn value(value: view String) -> Finder
 test: impl SceneTester.fn ascii(view self) -> String
+test: impl SceneTester.fn enter_text(mut self, value: view String, submit: Bool) -> Option<ui.Event>
 test: impl SceneTester.fn expect(view self, finder: view Finder, count: Int)
+test: impl SceneTester.fn expect_shows(view self, needle: view String)
 test: impl SceneTester.fn find(view self, finder: view Finder) -> List<ui.SemanticNode>
+test: impl SceneTester.fn focus(mut self, finder: view Finder) -> Bool
 test: impl SceneTester.fn pump<S: ui.StatefulWidget>(mut self, state: mut S, nav: mut ui.Navigator, ticks: Int) -> Bool
 test: impl SceneTester.fn pump_widget(mut self, root: view ui.Widget)
 test: impl SceneTester.fn resize(mut self, root: view ui.Widget, width: Int, height: Int)
+test: impl SceneTester.fn scroll(mut self, finder: view Finder, rows: Int) -> Option<ui.Event>
+test: impl SceneTester.fn shortcut(mut self, bindings: view shortcuts.Shortcuts, spec: view String) -> Option<ui.Event>
+test: impl SceneTester.fn shows(view self, needle: view String) -> Bool
 test: impl SceneTester.fn svg(view self) -> String
 test: impl SceneTester.fn tap(mut self, finder: view Finder) -> Option<ui.Event>
 test: struct Finder { by: MatchBy, value: String, role: ui.Role }

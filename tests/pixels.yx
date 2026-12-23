@@ -1,0 +1,215 @@
+import painting
+import raster
+import typeface
+import vector
+import yonder as ui
+import yolk
+
+fn frame_of(widget: ui.Widget, width: Int, height: Int) -> painting.DisplayList {
+  return painting.display(ui.tree(widget, width, height).render)
+}
+
+fn pixel(drawn: view painting.Pixels, x: Int, y: Int) -> yolk.Color {
+  return drawn.surface.pixel(x, y).unwrap()
+}
+
+fn same(a: view yolk.Color, b: view yolk.Color) -> Bool { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a }
+
+test "a filled box is eight by sixteen pixels of the palette color and the rest stays transparent" {
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  let frame = frame_of(ui.align(ui.Alignment.Start, ui.Alignment.Start, ui.sized_box(2, 1, ui.container(ui.Ink.Primary, ui.text("")))), 4, 2)
+  let drawn = painting.pixels(frame, painting.light(), face, glyphs).unwrap()
+  assert(drawn.surface.width == 32 && drawn.surface.height == 32 && drawn.skipped == 0)
+  assert(same(pixel(drawn, 0, 0), yolk.rgb(0x24, 0x54, 0x63)))
+  assert(same(pixel(drawn, 15, 15), yolk.rgb(0x24, 0x54, 0x63)))
+  assert(pixel(drawn, 16, 0).a == 0 && pixel(drawn, 0, 16).a == 0)
+  let dark = painting.pixels(frame, painting.dark(), face, glyphs).unwrap()
+  assert(same(pixel(dark, 3, 3), yolk.rgb(0x7f, 0xd0, 0xe0)))
+}
+
+test "text is drawn in the free font, inside its cells, with a measure in pixels" {
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  let frame = frame_of(ui.text("Hello"), 8, 1)
+  let drawn = painting.pixels(frame, painting.light(), face, glyphs).unwrap()
+  var inked = 0
+  var outside = 0
+  for y in 0..16 {
+    for x in 0..64 {
+      if pixel(drawn, x, y).a > 0 {
+        if x < 40 { inked = inked + 1 } else { outside = outside + 1 }
+      }
+    }
+  }
+  assert(inked > 20 && outside == 0)
+  let wide = typeface.measure(face, "Hello", 13).unwrap()
+  assert(wide > 20 && wide <= 40)
+  assert(typeface.measure(face, "", 13).unwrap() == 0)
+  assert(typeface.measure(face, "Hello", 0).is_err())
+  assert(typeface.line_height(face, 13).unwrap() >= 13)
+  assert(glyphs.memory() > 0 && glyphs.memory() <= 4194304)
+}
+
+test "a run wider than its cells is made smaller instead of spilling" {
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  let frame = frame_of(ui.text("WWWWWW"), 8, 1)
+  let drawn = painting.pixels(frame, painting.light(), face, glyphs).unwrap()
+  for y in 0..16 { for x in 48..64 { assert(pixel(drawn, x, y).a == 0) } }
+  assert(typeface.measure(face, "WWWWWW", 13).unwrap() > 48)
+}
+
+test "opacity groups blend as layers and a tile equals the same area of the whole frame" {
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  var rows = List<ui.Widget>.new()
+  rows.push(ui.container(ui.Ink.OnSurface, ui.text("base row")))
+  rows.push(ui.fade(50, ui.container(ui.Ink.Primary, ui.text("faded row"))))
+  let frame = frame_of(ui.column(move rows, 0), 12, 2)
+  let whole = painting.pixels(frame, painting.light(), face, glyphs).unwrap()
+  let half = pixel(whole, 1, 17)
+  assert(half.a > 100 && half.a < 160)
+  let screen = ui.tree(ui.column(rows_again(), 0), 12, 2)
+  let patch = painting.display_region(screen.render, ui.Rect { x: 2, y: 0, width: 5, height: 2 }).unwrap()
+  let tile = painting.pixels_region(patch, painting.light(), face, glyphs).unwrap()
+  assert(tile.surface.width == 40 && tile.surface.height == 32)
+  for y in 0..32 {
+    for x in 0..40 { assert(same(pixel(tile, x, y), pixel(whole, x + 16, y))) }
+  }
+}
+
+fn rows_again() -> List<ui.Widget> {
+  var rows = List<ui.Widget>.new()
+  rows.push(ui.container(ui.Ink.OnSurface, ui.text("base row")))
+  rows.push(ui.fade(50, ui.container(ui.Ink.Primary, ui.text("faded row"))))
+  return move rows
+}
+
+fn ribbon(size: ui.Size) -> vector.Picture {
+  let end = size.width * 8
+  var mask = vector.trace()
+  mask.begin(0, 0)
+  mask.edge(end, 0)
+  mask.edge(end, 10)
+  mask.edge(0, 10)
+  mask.seal()
+  var line = vector.trace()
+  line.begin(0, 0)
+  line.edge(end, 0)
+  line.edge(end, 9)
+  line.bend(vector.Point { x: 40, y: 9 }, vector.Point { x: 20, y: 12 }, vector.Point { x: 0, y: 10 })
+  line.seal()
+  var stops = List<vector.Stop>.new()
+  stops.push(vector.Stop { percent: 0, rgb: 0xff0000 })
+  stops.push(vector.Stop { percent: 100, rgb: 0x0000ff })
+  var drawing = vector.picture()
+  drawing.clip_to(move mask)
+  drawing.draw(move line, vector.Pigment.Ramp(vector.Point { x: 0, y: 0 }, vector.Point { x: end, y: 0 }, move stops), vector.Pigment.Absent, 0)
+  return move drawing
+}
+
+test "a picture is clipped to its mask and filled with a gradient from one end to the other" {
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  let frame = frame_of(ui.painted_board(7, 2, ribbon), 7, 2)
+  let drawn = painting.pixels(frame, painting.light(), face, glyphs).unwrap()
+  assert(drawn.skipped == 0)
+  let left = pixel(drawn, 10, 3)
+  let right = pixel(drawn, 52, 3)
+  assert(left.a == 255)
+  assert(right.a == 255)
+  assert(left.r > left.b)
+  assert(right.b > right.r)
+  assert(pixel(drawn, 20, 14).a == 0)
+  assert(pixel(drawn, 20, 11).a == 0)
+}
+
+test "a PNG asset is decoded by Yolk and drawn with each fit" {
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  let media = raster.load("tests/fixtures/raster.png").unwrap()
+  for fit in [raster.Fit.Contain, raster.Fit.Cover, raster.Fit.Fill, raster.Fit.Down] {
+    let frame = frame_of(ui.media_board(media, 4, 2, "Picture", fit), 4, 2)
+    let drawn = painting.pixels(frame, painting.light(), face, glyphs).unwrap()
+    assert(drawn.skipped == 0)
+    var opaque = 0
+    for y in 0..32 { for x in 0..32 { if pixel(drawn, x, y).a == 255 { opaque = opaque + 1 } } }
+    assert(opaque > 100)
+  }
+  assert(raster.surface(media).unwrap().width == 16)
+  let photo = raster.load("tests/fixtures/sample.jpg").unwrap()
+  assert(raster.surface(photo).is_err())
+  let jpeg_frame = frame_of(ui.media_board(photo, 4, 2, "Photo", raster.Fit.Fill), 4, 2)
+  assert(painting.pixels(jpeg_frame, painting.light(), face, glyphs).unwrap().skipped == 0)
+}
+
+test "hostile input is refused or skipped without a panic" {
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  assert(painting.pixels(painting.DisplayList { width: 0, height: 4, commands: List<painting.Command>.new() }, painting.light(), face, glyphs).is_err())
+  assert(painting.pixels(painting.DisplayList { width: 1025, height: 4, commands: List<painting.Command>.new() }, painting.light(), face, glyphs).is_err())
+  assert(painting.pixels(painting.DisplayList { width: 4, height: 513, commands: List<painting.Command>.new() }, painting.light(), face, glyphs).is_err())
+  assert(raster.unpack("abc").is_err())
+  assert(raster.unpack("@@@@").is_err())
+  assert(raster.unpack("QUJD====").is_err())
+  var bad = raster.load("tests/fixtures/raster.png").unwrap()
+  bad.encoded = String.from("QUJDRA==")
+  let frame = frame_of(ui.media_board(bad, 4, 2, "Broken", raster.Fit.Fill), 4, 2)
+  let drawn = painting.pixels(frame, painting.light(), face, glyphs).unwrap()
+  assert(drawn.skipped == 1)
+  assert(typeface.font_bytes([1, 2, 3, 4]).is_err())
+  assert(typeface.font_from("tests/fixtures/missing.ttf").is_err())
+}
+
+test "a gradient with too many stops is skipped and the rest of the picture is drawn" {
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  let frame = frame_of(ui.painted_board(4, 2, crowded), 4, 2)
+  let drawn = painting.pixels(frame, painting.light(), face, glyphs).unwrap()
+  assert(drawn.skipped == 1)
+  assert(pixel(drawn, 20, 10).a == 255)
+}
+
+fn crowded(size: ui.Size) -> vector.Picture {
+  var square = vector.trace()
+  square.begin(0, 0)
+  square.edge(32, 0)
+  square.edge(32, 32)
+  square.edge(0, 32)
+  square.seal()
+  var stops = List<vector.Stop>.new()
+  for i in 0..65 { stops.push(vector.Stop { percent: i, rgb: 0x808080 }) }
+  var drawing = vector.picture()
+  drawing.draw(square.clone(), vector.Pigment.Ramp(vector.Point { x: 0, y: 0 }, vector.Point { x: 32, y: 0 }, move stops), vector.Pigment.Absent, 0)
+  drawing.draw(move square, vector.Pigment.Solid(0x00ff00), vector.Pigment.Absent, 0)
+  return move drawing
+}
+
+fn wedge(size: ui.Size) -> vector.Picture {
+  let end = size.width * 8
+  var mask = vector.trace()
+  mask.begin(0, 0)
+  mask.edge(end, 0)
+  mask.edge(end, 16)
+  mask.seal()
+  var square = vector.trace()
+  square.begin(0, 0)
+  square.edge(end, 0)
+  square.edge(end, 16)
+  square.edge(0, 16)
+  square.seal()
+  var drawing = vector.picture()
+  drawing.clip_to(move mask)
+  drawing.draw(move square, vector.Pigment.Solid(0x00aa00), vector.Pigment.Absent, 0)
+  return move drawing
+}
+
+test "a path mask keeps only the inside of its triangle" {
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  let drawn = painting.pixels(frame_of(ui.painted_board(4, 1, wedge), 4, 1), painting.light(), face, glyphs).unwrap()
+  assert(drawn.skipped == 0)
+  assert(pixel(drawn, 28, 2).a == 255)
+  assert(pixel(drawn, 3, 12).a == 0)
+}

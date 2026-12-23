@@ -1,4 +1,10 @@
-// Vector coordinates are local SVG pixels (8 by 16 per Yonder cell).
+// Vector coordinates are local SVG pixels (8 by 16 per Yonder cell). Trace and Pigment stay the public description of
+// a drawing; `Trace.path` and `Pigment.paint` adapt them to the Path and Shader of Yolk for the pixel renderer.
+import yolk
+import yolk.geom as geom
+import yolk.gradient as gradient
+import yolk.path as outline
+
 pub struct Point { x: Int, y: Int }
 
 pub enum Segment { Begin(Point), Edge(Point), Bend(Point, Point, Point), Seal }
@@ -43,5 +49,92 @@ impl Picture {
   fn clip_to(mut self, mask: Trace) { self.mask = Some(move mask) }
   fn draw(mut self, outline: Trace, fill: Pigment, stroke: Pigment, weight: Int) {
     self.shapes.push(Shape { trace: move outline, fill: move fill, stroke: move stroke, weight: weight })
+  }
+}
+
+/// Where local vector pixels land on the device: `left` and `top` are whole device pixels, and the scales are in
+/// 4096ths (4096 is one to one), as in `Command.scale_x` and `Command.scale_y` of the display list.
+pub struct Mapping { left: Int, top: Int, scale_x: Int, scale_y: Int }
+
+/// The scales are limited to 1..=1_048_576 (256 times larger) so that no product can overflow.
+pub fn mapping(left: Int, top: Int, scale_x: Int, scale_y: Int) -> Mapping {
+  return Mapping {
+    left: geom.clamp_coord(left),
+    top: geom.clamp_coord(top),
+    scale_x: if scale_x < 1 { 1 } else if scale_x > 1048576 { 1048576 } else { scale_x },
+    scale_y: if scale_y < 1 { 1 } else if scale_y > 1048576 { 1048576 } else { scale_y }
+  }
+}
+
+impl Mapping {
+  /// The device x of a local x in 24.8 fixed point (a local pixel times scale / 4096 times 256, rounded).
+  fn device_x(view self, x: Int) -> Int {
+    return self.left * 256 + geom.div_round(geom.clamp_coord(x) * self.scale_x, 16)
+  }
+
+  fn device_y(view self, y: Int) -> Int {
+    return self.top * 256 + geom.div_round(geom.clamp_coord(y) * self.scale_y, 16)
+  }
+
+  /// A length along x in 24.8 fixed point.
+  fn length_x(view self, length: Int) -> Int {
+    return geom.div_round(geom.clamp_coord(length) * self.scale_x, 16)
+  }
+}
+
+impl Trace {
+  /// The trace as a Yolk path in device pixels (24.8). Fails, drawing nothing, when the trace is malformed or
+  /// exceeds the path caps of Yolk.
+  fn path(view self, map: view Mapping) -> Result<yolk.Path, String> {
+    var builder = outline.builder()
+    for i in 0..self.segments.len() {
+      match self.segments.at(i) {
+        Segment.Begin(p) => { builder.move_to(map.device_x(p.x), map.device_y(p.y)) }
+        Segment.Edge(p) => { builder.line_to(map.device_x(p.x), map.device_y(p.y)) }
+        Segment.Bend(a, b, c) => {
+          builder.cubic_to(map.device_x(a.x), map.device_y(a.y), map.device_x(b.x), map.device_y(b.y), map.device_x(c.x), map.device_y(c.y))
+        }
+        Segment.Seal => { builder.close() }
+      }
+    }
+    return builder.finish()
+  }
+}
+
+fn color_of(rgb: Int) -> yolk.Color {
+  let packed = if rgb < 0 { 0 } else if rgb > 16777215 { 16777215 } else { rgb }
+  return yolk.rgb(packed / 65536, packed / 256 % 256, packed % 256)
+}
+
+// Offsets are percent, never decreasing and at most 100, as the SVG output writes them.
+fn yolk_stops(stops: view List<Stop>) -> List<yolk.Stop> {
+  var out = List<yolk.Stop>.new()
+  var offset = 0
+  for i in 0..stops.len() {
+    let stop = stops.at(i)
+    offset = if stop.percent < offset { offset } else if stop.percent > 100 { 100 } else { stop.percent }
+    out.push(yolk.stop(offset * 65536 / 100, color_of(stop.rgb)))
+  }
+  return move out
+}
+
+impl Pigment {
+  /// The Yolk paint of this pigment, or None for Absent and for the gradients the SVG output also leaves unpainted
+  /// (no stops, no radius). Fails for stops and points Yolk refuses (more than 64 stops, equal ends).
+  fn paint(view self, map: view Mapping) -> Result<Option<yolk.Paint>, String> {
+    match self {
+      Pigment.Absent => { return Ok(None) }
+      Pigment.Solid(value) => { return Ok(Some(yolk.paint(color_of(value)))) }
+      Pigment.Ramp(start, end, stops) => {
+        if stops.is_empty() { return Ok(None) }
+        let shader = yolk.linear_gradient(map.device_x(start.x), map.device_y(start.y), map.device_x(end.x), map.device_y(end.y), yolk_stops(stops), gradient.Extend.Clamp)?
+        return Ok(Some(yolk.shaded(shader)))
+      }
+      Pigment.Halo(center, radius, stops) => {
+        if stops.is_empty() || radius <= 0 { return Ok(None) }
+        let shader = yolk.radial_gradient(map.device_x(center.x), map.device_y(center.y), map.length_x(radius), yolk_stops(stops), gradient.Extend.Clamp)?
+        return Ok(Some(yolk.shaded(shader)))
+      }
+    }
   }
 }

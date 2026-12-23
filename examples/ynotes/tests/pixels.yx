@@ -1,0 +1,14 @@
+import yonder.painting as paint
+import yonder.typeface
+import ynotes
+import yonder as ui
+
+test "the notes screen drawn with Yolk matches its pixel golden" {
+  var editor = ynotes.initial()
+  var nav = ui.navigator("notes")
+  let display = paint.display(ynotes.demo(editor, nav).render)
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  assert(paint.compare_png(display, paint.light(), face, glyphs, "golden/demo.png").is_ok())
+  assert(paint.pixels(display, paint.light(), face, glyphs).unwrap().skipped == 0)
+}

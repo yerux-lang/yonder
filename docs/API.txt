@@ -103,6 +103,7 @@ focusgroups: impl Focus.fn next(view self, screen: mut ui.Tree, reverse: Bool) -
 focusgroups: impl Focus.fn reachable(view self, screen: mut ui.Tree, name: view String) -> List<String>
 focusgroups: impl Focus.fn release(mut self, screen: mut ui.Tree)
 focusgroups: struct Focus { groups: List<Group>, trapped: String, restore: Int }
+fontdata: fn text() -> String
 forms: enum Rule { Optional, Required, IntegerRange(Int, Int) }
 forms: fn checked(field: Input, validator: fn(view String) -> String) -> Input
 forms: fn field_error(name: view String, message: view String) -> FieldError
@@ -237,10 +238,14 @@ motion: struct Timeline { duration: Int, cursor: Int, direction: Int, status: Pl
 painting: enum ColorScheme { Light, Dark }
 painting: enum Drawing { Fill, Glyphs, Vector, OpenOpacity, CloseOpacity, Raster, RasterLabel }
 painting: fn ascii(frame: view DisplayList) -> String
+painting: fn compare_png(frame: view DisplayList, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache, path: view String) -> Result<String, String>
 painting: fn dark() -> Palette
 painting: fn display(root: view ui.RenderObject) -> DisplayList
 painting: fn display_region(root: view ui.RenderObject, dirty: ui.Rect) -> Option<Patch>
 painting: fn light() -> Palette
+painting: fn pixels(frame: view DisplayList, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Pixels, String>
+painting: fn pixels_region(patch: view Patch, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Pixels, String>
+painting: fn png(frame: view DisplayList, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<List<UInt8>, String>
 painting: fn svg(frame: view DisplayList) -> String
 painting: fn svg_focused(scene: view ui.Tree, palette: view Palette) -> String
 painting: fn svg_region(patch: view Patch, palette: view Palette) -> String
@@ -250,6 +255,7 @@ painting: struct Command { drawing: Drawing, bounds: ui.Rect, ink: ui.Ink, capti
 painting: struct DisplayList { width: Int, height: Int, commands: List<Command> }
 painting: struct Palette { surface: String, primary: String, on_primary: String, on_surface: String, outline: String, error: String }
 painting: struct Patch { bounds: ui.Rect, frame: DisplayList }
+painting: struct Pixels { surface: yolk.Surface, skipped: Int }
 raster: enum Fit { Contain, Cover, Fill, Down }
 raster: enum Format { Png, Jpeg, Svg }
 raster: fn cache(capacity: Int) -> Cache
@@ -257,7 +263,9 @@ raster: fn jpeg(path: view String) -> Result<Media, String>
 raster: fn load(path: view String) -> Result<Media, String>
 raster: fn mime(format: Format) -> String
 raster: fn png(path: view String) -> Result<Image, String>
+raster: fn surface(media: view Media) -> Result<yolk.Surface, String>
 raster: fn svg(path: view String) -> Result<Media, String>
+raster: fn unpack(encoded: view String) -> Result<List<UInt8>, String>
 raster: impl Cache.fn get(mut self, path: view String) -> Result<Media, String>
 raster: impl Cache.fn invalidate(mut self, path: view String) -> Bool
 raster: impl Clone for Media
@@ -382,6 +390,12 @@ touch: impl Surface.fn up(mut self, id: Int, ms: Int) -> Bool
 touch: struct Delta { x: Float, y: Float, zoom: Float, center_x: Float, center_y: Float }
 touch: struct ScrollMotion { units_per_step: Float, carry: Float }
 touch: struct Surface { contacts: List<Contact>, last_ms: Int, vx: Float, vy: Float, }
+typeface: fn font() -> Result<yolk.Font, String>
+typeface: fn font_bytes(data: view [UInt8]) -> Result<yolk.Font, String>
+typeface: fn font_from(path: view String) -> Result<yolk.Font, String>
+typeface: fn glyphs() -> Result<yolk.GlyphCache, String>
+typeface: fn line_height(face: view yolk.Font, pixels: Int) -> Result<Int, String>
+typeface: fn measure(face: view yolk.Font, text: view String, pixels: Int) -> Result<Int, String>
 vector: derive Clone for Picture
 vector: derive Clone for Pigment
 vector: derive Clone for Point
@@ -391,14 +405,21 @@ vector: derive Clone for Stop
 vector: derive Clone for Trace
 vector: enum Pigment { Absent, Solid(Int), Ramp(Point, Point, List<Stop>), Halo(Point, Int, List<Stop>) }
 vector: enum Segment { Begin(Point), Edge(Point), Bend(Point, Point, Point), Seal }
+vector: fn mapping(left: Int, top: Int, scale_x: Int, scale_y: Int) -> Mapping
 vector: fn picture() -> Picture
 vector: fn trace() -> Trace
+vector: impl Mapping.fn device_x(view self, x: Int) -> Int
+vector: impl Mapping.fn device_y(view self, y: Int) -> Int
+vector: impl Mapping.fn length_x(view self, length: Int) -> Int
 vector: impl Picture.fn clip_to(mut self, mask: Trace)
 vector: impl Picture.fn draw(mut self, outline: Trace, fill: Pigment, stroke: Pigment, weight: Int)
+vector: impl Pigment.fn paint(view self, map: view Mapping) -> Result<Option<yolk.Paint>, String>
 vector: impl Trace.fn begin(mut self, x: Int, y: Int)
 vector: impl Trace.fn bend(mut self, first: Point, second: Point, end: Point)
 vector: impl Trace.fn edge(mut self, x: Int, y: Int)
+vector: impl Trace.fn path(view self, map: view Mapping) -> Result<yolk.Path, String>
 vector: impl Trace.fn seal(mut self)
+vector: struct Mapping { left: Int, top: Int, scale_x: Int, scale_y: Int }
 vector: struct Picture { shapes: List<Shape>, mask: Option<Trace> }
 vector: struct Point { x: Int, y: Int }
 vector: struct Shape { trace: Trace, fill: Pigment, stroke: Pigment, weight: Int }

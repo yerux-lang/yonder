@@ -3,6 +3,12 @@ import std.text as text
 import std.math as math
 import vector
 import raster
+import typeface
+import yolk
+import yolk.stroke as strokes
+import yolk.path as outline
+import yolk.image as sampling
+import yolk.text as measuring
 
 pub enum Drawing { Fill, Glyphs, Vector, OpenOpacity, CloseOpacity, Raster, RasterLabel }
 
@@ -433,4 +439,236 @@ pub fn svg_focused(scene: view ui.Tree, palette: view Palette) -> String {
     }
     None => { return svg }
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Pixels. The same display list drawn with Yolk: 8 by 16 device pixels per cell, as the SVG output uses.
+
+/// A rendered frame and how many drawing steps (a shape, an image, a line of text) Yolk refused because they
+/// broke one of its caps. The rest of the frame is drawn.
+pub struct Pixels { surface: yolk.Surface, skipped: Int }
+
+fn hex_value(byte: Int) -> Int {
+  if byte >= 48 && byte <= 57 { return byte - 48 }
+  if byte >= 97 && byte <= 102 { return byte - 87 }
+  if byte >= 65 && byte <= 70 { return byte - 55 }
+  return 0
+}
+
+// "#rrggbb" as palette strings write it; anything else is black so that a broken palette stays visible.
+fn parse_color(value: view String) -> yolk.Color {
+  if value.len() != 7 || value.byte(0) != 35 { return yolk.black() }
+  var channels = List<Int>.new()
+  for i in 0..3 { channels.push(hex_value(value.byte(1 + i * 2)) * 16 + hex_value(value.byte(2 + i * 2))) }
+  return yolk.rgb(channels.at(0), channels.at(1), channels.at(2))
+}
+
+fn device_rect(r: ui.Rect, ox: Int, oy: Int) -> yolk.Rect {
+  return yolk.rect(r.x * 8 - ox, r.y * 16 - oy, (r.x + r.width) * 8 - ox, (r.y + r.height) * 16 - oy)
+}
+
+fn draw_shape(canvas: mut yolk.Canvas, shape: view vector.Shape, map: view vector.Mapping) -> Result<Int, String> {
+  let outline_path = shape.trace.path(map)?
+  match shape.fill.paint(map)? {
+    Some(fill) => { canvas.fill_path(outline_path, fill, outline.FillRule.NonZero)? }
+    None => {}
+  }
+  if shape.weight > 0 {
+    match shape.stroke.paint(map)? {
+      Some(ink) => {
+        let line = strokes.stroke(0).with_width_fixed(map.length_x(shape.weight))
+        canvas.stroke_path(outline_path, ink, line)?
+      }
+      None => {}
+    }
+  }
+  return Ok(0)
+}
+
+fn paint_picture(canvas: mut yolk.Canvas, command: view Command, picture: view vector.Picture, ox: Int, oy: Int) -> Int {
+  let map = vector.mapping(command.bounds.x * 8 - ox - command.local_x * 8, command.bounds.y * 16 - oy - command.local_y * 16, command.scale_x, command.scale_y)
+  if canvas.save().is_err() { return 1 }
+  var skipped = 0
+  canvas.clip_rect(device_rect(command.bounds, ox, oy))
+  match picture.mask {
+    Some(mask) => {
+      match mask.path(map) {
+        Ok(shape) => { if canvas.clip_path(shape, outline.FillRule.NonZero).is_err() { skipped = skipped + 1 } }
+        Err(_) => { skipped = skipped + 1 }
+      }
+    }
+    None => {}
+  }
+  for i in 0..picture.shapes.len() {
+    if draw_shape(canvas, picture.shapes.at(i), map).is_err() { skipped = skipped + 1 }
+  }
+  let _ = canvas.restore()
+  return skipped
+}
+
+fn paint_text(canvas: mut yolk.Canvas, face: view yolk.Font, glyphs: mut yolk.GlyphCache, command: view Command, ink: yolk.Color, ox: Int, oy: Int) -> Int {
+  let r = command.bounds
+  let width = r.width * 8
+  let natural = math.clamp(command.face.pixels, 6, 16)
+  var size = math.clamp(natural * math.clamp(command.scale_y, 1, 1048576) / 4096, 1, 512)
+  let base = if natural > 13 { 14 } else { 12 }
+  let baseline = math.min(r.height * 16, math.max(1, base * math.clamp(command.scale_y, 1, 1048576) / 4096))
+  // The layout reserves one cell per character, so a wide run is made smaller to fit its cells.
+  match typeface.measure(face, command.caption, size) {
+    Ok(measured) => { if measured > width && measured > 0 { size = math.max(1, size * width / measured) } }
+    Err(_) => { return 1 }
+  }
+  var style = yolk.text_style(size)
+  var x = r.x * 8 - ox
+  if command.rtl {
+    style = style.with_align(measuring.Align.Right)
+    x = x + width
+  }
+  let line = r.y * 16 - oy + baseline
+  let ink_paint = yolk.paint(ink)
+  if canvas.save().is_err() { return 1 }
+  canvas.clip_rect(device_rect(r, ox, oy))
+  var skipped = 0
+  if canvas.draw_text(face, glyphs, command.caption, x, line, style, ink_paint).is_err() { skipped = 1 }
+  // Bold is drawn twice, a pixel apart, because the font ships a single weight.
+  if command.face.bold && canvas.draw_text(face, glyphs, command.caption, x + 1, line, style, ink_paint).is_err() { skipped = 1 }
+  if command.face.underline {
+    let extent = math.min(width, typeface.measure(face, command.caption, size).unwrap_or(width))
+    let left = if command.rtl { x - extent } else { x }
+    canvas.draw_rect(yolk.rect(left, line + 2, left + extent, line + 2 + math.max(1, size / 12)), ink_paint)
+  }
+  let _ = canvas.restore()
+  return skipped
+}
+
+// Place an image of iw by ih in a box the way the SVG output does: Contain and Down keep the proportions inside
+// the box, Cover keeps them and overflows, Fill stretches, and Down keeps the natural size when it is smaller.
+fn image_target(placement: view raster.Placement, left: Int, top: Int, width: Int, height: Int) -> yolk.Rect {
+  let iw = math.max(1, placement.width)
+  let ih = math.max(1, placement.height)
+  if placement.fit == raster.Fit.Fill { return yolk.rect(left, top, left + width, top + height) }
+  if placement.fit == raster.Fit.Down && iw < width && ih < height {
+    let x = left + (width - iw) / 2
+    let y = top + (height - ih) / 2
+    return yolk.rect(x, y, x + iw, y + ih)
+  }
+  let fits_width = width * ih <= height * iw
+  let by_width = if placement.fit == raster.Fit.Cover { !fits_width } else { fits_width }
+  var w = 0
+  var h = 0
+  if by_width {
+    w = width
+    h = math.max(1, ih * width / iw)
+  } else {
+    h = height
+    w = math.max(1, iw * height / ih)
+  }
+  let x = left + (width - w) / 2
+  let y = top + (height - h) / 2
+  return yolk.rect(x, y, x + w, y + h)
+}
+
+fn paint_image(canvas: mut yolk.Canvas, command: view Command, ox: Int, oy: Int) -> Int {
+  let placement = match command.image {
+    Some(value) => { value }
+    None => { return 0 }
+  }
+  // JPEG and SVG media have no decoder in Yolk; the SVG output still shows them.
+  if placement.format != raster.Format.Png { return 0 }
+  let data = match raster.unpack(command.caption) {
+    Ok(value) => { move value }
+    Err(_) => { return 1 }
+  }
+  let source = match yolk.from_png(data) {
+    Ok(value) => { move value }
+    Err(_) => { return 1 }
+  }
+  let r = command.bounds
+  let left = r.x * 8 - ox - command.local_x * 8
+  let top = r.y * 16 - oy - command.local_y * 16
+  let target = image_target(placement, left, top, math.clamp(command.scale_x, 1, 1024) * 8, math.clamp(command.scale_y, 1, 512) * 16)
+  if canvas.save().is_err() { return 1 }
+  canvas.clip_rect(device_rect(r, ox, oy))
+  canvas.draw_image_rect(source, target, yolk.image_paint().with_sampling(sampling.Sampling.Bilinear))
+  let _ = canvas.restore()
+  return 0
+}
+
+/// Draw `frame` into pixels with `palette` and `face`: a transparent surface of 8 by 16 pixels per cell, the
+/// commands in paint order, opacity groups composited as layers (at most four deep, deeper ones draw straight
+/// onto their parent). Fails only for a frame larger than 8192 pixels on a side or empty. A step that breaks a
+/// cap of Yolk is skipped and counted in `Pixels.skipped`.
+pub fn pixels(frame: view DisplayList, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Pixels, String> {
+  return pixels_at(frame, palette, face, glyphs, 0, 0)
+}
+
+/// Draw one replacement tile of `display_region`: a surface the size of the tile, to blit at
+/// `patch.bounds.x * 8`, `patch.bounds.y * 16`.
+pub fn pixels_region(patch: view Patch, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Pixels, String> {
+  return pixels_at(patch.frame, palette, face, glyphs, patch.bounds.x * 8, patch.bounds.y * 16)
+}
+
+fn pixels_at(frame: view DisplayList, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache, ox: Int, oy: Int) -> Result<Pixels, String> {
+  if frame.width < 1 || frame.height < 1 || frame.width > 1024 || frame.height > 512 {
+    return Err("A frame must be 1 to 1024 cells wide and 1 to 512 cells high")
+  }
+  let width = frame.width * 8
+  let height = frame.height * 16
+  var current = yolk.canvas(yolk.new_surface(width, height)?)
+  var parents = List<yolk.Canvas>.new()
+  var layered = List<Bool>.new()
+  var skipped = 0
+  for i in 0..frame.commands.len() {
+    let command = frame.commands.at(i)
+    if command.drawing == Drawing.OpenOpacity {
+      var opened = false
+      if parents.len() < 4 {
+        match yolk.new_surface(width, height) {
+          Ok(layer) => {
+            parents.push(move current)
+            current = yolk.canvas(move layer)
+            opened = true
+          }
+          Err(_) => { skipped = skipped + 1 }
+        }
+      }
+      layered.push(opened)
+    } else if command.drawing == Drawing.CloseOpacity {
+      if !layered.is_empty() && layered.pop() {
+        let layer = current.into_surface()
+        current = parents.pop()
+        current.draw_image(layer, 0, 0, yolk.image_paint().with_opacity((command.opacity * 255 + 50) / 100))
+      }
+    } else if command.drawing == Drawing.Fill {
+      if command.ink != ui.Ink.Clear {
+        current.draw_rect(device_rect(command.bounds, ox, oy), yolk.paint(parse_color(color(palette, command.ink))))
+      }
+    } else if command.drawing == Drawing.Glyphs {
+      skipped = skipped + paint_text(current, face, glyphs, command, parse_color(color(palette, command.ink)), ox, oy)
+    } else if command.drawing == Drawing.Vector {
+      match command.picture {
+        Some(picture) => { skipped = skipped + paint_picture(current, command, picture, ox, oy) }
+        None => {}
+      }
+    } else if command.drawing == Drawing.Raster {
+      skipped = skipped + paint_image(current, command, ox, oy)
+    }
+  }
+  return Ok(Pixels { surface: current.into_surface(), skipped: skipped })
+}
+
+/// The frame as the bytes of a PNG file (8-bit RGBA, transparent where nothing is drawn).
+pub fn png(frame: view DisplayList, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<List<UInt8>, String> {
+  let drawn = pixels(frame, palette, face, glyphs)?
+  return yolk.to_png(drawn.surface)
+}
+
+/// Compare the frame with the PNG file `path` pixel for pixel (tolerance 0). Ok carries the report of a match;
+/// Err carries the report of a mismatch (size, count of differing pixels, first position) or the read error.
+pub fn compare_png(frame: view DisplayList, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache, path: view String) -> Result<String, String> {
+  let drawn = pixels(frame, palette, face, glyphs)?
+  let expected = yolk.load_png(path)?
+  let report = yolk.diff(drawn.surface, expected, 0)
+  if report.is_match() { return Ok(report.describe()) }
+  return Err(report.describe())
 }

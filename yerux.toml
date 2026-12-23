@@ -1,3 +1,6 @@
 [package]
 name = "yonder"
 version = "1.0.0"
+
+[dependencies]
+yolk = { path = "vendor/yolk" }

@@ -1,0 +1,39 @@
+import yonder as ui
+import painting
+import typeface
+import std.time
+
+fn screen(rows: Int) -> ui.Widget {
+  var items = List<ui.Widget>.new()
+  for i in 0..rows {
+    if i % 6 == 3 {
+      items.push(ui.fade(60, ui.elevated_button(ui.material(), "Equipment {i} on loan until Friday", "loan:{i}")))
+    } else {
+      items.push(ui.text("Equipment {i}: tripod, charger and carrying case for the studio"))
+    }
+  }
+  return ui.column(move items, 0)
+}
+
+fn main() {
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  let scene = ui.tree(screen(24), 80, 24)
+  let frame = painting.display(scene.render)
+  var begin = time.monotonic_ns()
+  let first = painting.pixels(frame, painting.light(), face, glyphs).unwrap()
+  let cold = time.monotonic_ns() - begin
+  assert(first.surface.width == 640 && first.surface.height == 384 && first.skipped == 0)
+  let rounds = 20
+  begin = time.monotonic_ns()
+  for _ in 0..rounds { assert(painting.pixels(frame, painting.light(), face, glyphs).unwrap().skipped == 0) }
+  let warm = (time.monotonic_ns() - begin) / rounds
+  let patch = painting.display_region(scene.render, ui.Rect { x: 0, y: 9, width: 80, height: 3 }).unwrap()
+  begin = time.monotonic_ns()
+  for _ in 0..rounds { assert(painting.pixels_region(patch, painting.light(), face, glyphs).unwrap().skipped == 0) }
+  let tile = (time.monotonic_ns() - begin) / rounds
+  begin = time.monotonic_ns()
+  let bytes = painting.png(frame, painting.light(), face, glyphs).unwrap()
+  let encoding = time.monotonic_ns() - begin
+  print("80 x 24 cells (640 x 384 px) | first frame {cold / 1000000} ms | warm frame {warm / 1000000} ms | 80 x 3 tile {tile / 1000000} ms | PNG {bytes.len()} bytes in {encoding / 1000000} ms | glyph cache {glyphs.memory()} bytes")
+}

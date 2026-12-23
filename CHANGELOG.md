@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Add the pixel renderer, built on the Yolk drawing engine: `painting.pixels`, `painting.pixels_region` (dirty-region
+  tiles), `painting.png` and `painting.compare_png` draw a display list into RGBA pixels (8 by 16 per cell) with fills,
+  anti-aliased paths and strokes, linear and radial gradients, path clips, scaled PNG images, opacity groups as
+  layers, and TrueType text measured and drawn in pixels. The text and SVG outputs are byte for byte unchanged.
+- Add `typeface`: the embedded free font (a Liberation Sans subset under the SIL Open Font License 1.1), `font_from`
+  for other TrueType files, a glyph cache capped at 4 MiB and `measure` / `line_height` in pixels.
+- Depend on Yolk by path: `vendor/yolk` is a copy of revision `ad88a4a` managed by `tools/sync_yolk.sh` with a
+  SHA-256 manifest checked by `check.sh`; `tools/font_data.py` regenerates `src/fontdata.yx`.
+- `vector.Trace.path` and `vector.Pigment.paint` adapt the public vector types to Yolk paths and shaders
+  (`vector.mapping` places local pixels on the device). `raster.png` now validates headers with Yolk's PNG reader, which
+  also checks the header checksum, and `raster.surface` decodes a PNG medium; `raster.unpack` decodes base64 within the
+  4 MiB cap. Interlaced PNG files, which Yolk does not decode, are now refused.
+- Add PNG goldens for the Gallery pages and the Notes screen, compared at tolerance 0, `bench/pixels.yx`, and the
+  `galeria PAGE png OUT [dark]` and `ynotes --png OUT` commands.
 - Add `themes`: named component styles with hovered, focused, selected, pressed and disabled looks, inherited through nested scopes.
 - Add `links`: bounded deep-link patterns with path parameters and query pairs; hostile escapes, separators and encodings are refused.
 - Add `focusgroups`: named groups of actions with Tab trapping that restores the opener.

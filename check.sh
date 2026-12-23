@@ -11,6 +11,8 @@ fi
 temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
 diff -u docs/API.txt <(bash tools/api.sh)
+bash tools/sync_yolk.sh --check
+python3 -I tools/font_data.py --check
 yerux lock --locked
 yerux test --native tests
 python3 tools/dev_smoke.py
@@ -19,6 +21,8 @@ yerux build --native bench/list.yx -o "$temp/list-bench"
 timeout 15s "$temp/list-bench"
 yerux build --native bench/reconcile.yx -o "$temp/reconcile-bench"
 timeout 15s "$temp/reconcile-bench"
+yerux build --native bench/pixels.yx -o "$temp/pixels-bench"
+timeout 30s "$temp/pixels-bench"
 for manifest in examples/*/yerux.toml; do
   (
     cd "${manifest%/yerux.toml}"
@@ -31,6 +35,14 @@ for manifest in examples/*/yerux.toml; do
       diff -u golden/demo.ascii "$temp/demo.ascii"
       "$temp/example" --svg > "$temp/demo.svg"
       diff -u golden/demo.svg "$temp/demo.svg"
+    fi
+    if [[ "${manifest%/yerux.toml}" == "examples/galeria" ]]; then
+      "$temp/example" todos png "$temp/todos.png"
+      cmp golden/todos.png "$temp/todos.png"
+    fi
+    if [[ "${manifest%/yerux.toml}" == "examples/ynotes" ]]; then
+      "$temp/example" --png "$temp/notes.png"
+      cmp golden/demo.png "$temp/notes.png"
     fi
     if [[ -f golden/dark.svg ]]; then
       "$temp/example" --svg --dark > "$temp/dark.svg"

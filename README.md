@@ -145,14 +145,15 @@ date range selection.
 | `yonder.a11y` | WCAG sRGB contrast calculation and audit for unlabeled actions |
 | `yonder.locale` | scoped translation catalogs, fixed-point numbers, Gregorian date patterns and RTL scenes |
 | `yonder.components` | `ledger`, `tree_view`, `steps`, `tab_deck`, `bottom_panel`, `hint` and `context_panel` |
-| `yonder.raster` | size-bounded PNG loading for `image_board` |
-| `yonder.vector` | build paths and pictures with solid fills, linear ramps, radial gradients, strokes and a path clip |
+| `yonder.raster` | size-bounded PNG, JPEG and SVG loading for `image_board` and `media_board`; PNG headers are checked by Yolk and `raster.surface` decodes a PNG medium into pixels |
+| `yonder.vector` | build paths and pictures with solid fills, linear ramps, radial gradients, strokes and a path clip; `Trace.path` and `Pigment.paint` adapt them to Yolk paths and shaders |
 | `yonder.gestures` | route pointer events with configurable hold and double-tap intervals and group-matched drag and drop |
 | `yonder.touch` | `surface()` for two-contact focal pinch, pan and inertial motion |
 | `yonder.controls` | `picker_menu`, `check_mark`, `pick_one`, `month_panel` and `suggestions` |
 | `yonder.textwork` | `editor`, `editor_view`, `run` and `styled_line` |
 | `yonder.skin` | `standard` tokens, `banner`, `side_sheet`, `tile`, `message`/`notice` and `quick_action` |
-| `yonder.painting` | `display(tree.render)`, `ascii`, `svg`, `svg_with(frame, palette)`, `svg_scheme(frame, ColorScheme.Light/Dark)` |
+| `yonder.painting` | `display(tree.render)`, `ascii`, `svg`, `svg_with(frame, palette)`, `svg_scheme(frame, ColorScheme.Light/Dark)`, and the Yolk consumers `pixels`, `pixels_region`, `png` and `compare_png` |
+| `yonder.typeface` | the embedded free font, `font_from(path)` for another TrueType file, a capped glyph cache and `measure(font, text, pixels)` |
 | `yonder.forms` | controlled forms and fields with built-in rules, custom validators, multiline editors, event handling, reset and error focus |
 
 ## How layout works
@@ -327,6 +328,67 @@ modal. The context menu takes an anchor in cells, so the host chooses a
 position that fits its viewport. `hint` displays a tooltip below the control
 when its host receives focus or hover and requests the hint.
 
+## Architecture
+
+Yonder builds a widget tree from your state, lays it out in cells, and turns the result into a display list of
+fills, text runs, vector pictures, images and opacity groups. Three consumers read that one list:
+
+```
+widgets -> layout (cells) -> RenderObject -> DisplayList -> painting.ascii   text, for terminals and tests
+                                                         -> painting.svg     static SVG, for hosts and web export
+                                                         -> painting.pixels  RGBA pixels drawn by Yolk, PNG on demand
+```
+
+The display list, the dirty region (`display_region`) and the two text outputs belong to Yonder and did not change.
+The pixel consumer draws with [Yolk](https://github.com/yerux-lang/yolk), the drawing engine of the Yerux
+ecosystem: a CPU rasterizer in integer arithmetic, so the same frame gives the same bytes on every machine.
+
+| Yonder | Yolk |
+| --- | --- |
+| `vector.Trace`, `vector.Pigment` (public API unchanged) | `Path` and `Shader`, through `Trace.path(mapping)` and `Pigment.paint(mapping)` |
+| `raster.png`, `raster.Media`, `Fit`, cache and 4 MiB / 4096 px limits (unchanged) | PNG header validation and decoding (`raster.surface`) |
+| `painting.pixels(frame, palette, font, glyphs)` | `Surface`, `Canvas`: fills, anti-aliased paths and strokes, gradients, path clips, scaled images, layers for opacity, TrueType text |
+| `typeface.measure(font, text, pixels)` | text layout and glyph cache |
+
+A cell is 8 by 16 device pixels, as in the SVG output, so `pixels` gives a surface of `width * 8` by `height * 16`
+pixels, and `pixels_region` draws a `display_region` tile to blit at `bounds.x * 8, bounds.y * 16`. Text is drawn
+in the embedded font (see below), on the same baseline and size rules as the SVG text; a run wider than its cells is
+shrunk to fit, bold is drawn twice a pixel apart, underline is a rule, and italic is not drawn because the font has
+one upright weight. JPEG and SVG media stay in the SVG output only (Yolk decodes PNG), and Yolk never gets a draw
+call that exceeds its caps: a shape, image or text that Yolk refuses is skipped and counted in `Pixels.skipped`
+while the rest of the frame is drawn. Frames larger than 1024 by 512 cells are refused.
+
+```yerux
+import yonder as ui
+import yonder.painting
+import yonder.typeface
+import std.fs
+
+fn main() {
+  let frame = painting.display(ui.tree(ui.text("Hello"), 20, 2).render)
+  let font = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  let bytes = painting.png(frame, painting.light(), font, glyphs).unwrap()
+  let _ = fs.write_bytes("hello.png", bytes)
+}
+```
+
+Yolk is a dependency by path. Yerux 3.2.7 resolves a git dependency only from a tag and Yolk has none yet, so
+`vendor/yolk` holds a copy of one fixed revision (`ad88a4afb8f7d5082ef7901c8954e4da8f3c43df`) and `yerux.toml`
+declares `yolk = { path = "vendor/yolk" }`. Only `tools/sync_yolk.sh` changes that copy: it checks out the pinned
+revision, copies the sources and licences, and writes `vendor/yolk/MANIFEST.sha256`; `bash tools/sync_yolk.sh --check`
+(run by `check.sh`) fails if any file differs from the manifest. To update Yolk, change `rev` in the script, run it
+against a checkout and commit the result. When Yolk publishes a tag, switch to a `git` dependency and delete the copy.
+
+The embedded font is a subset of Liberation Sans Regular (ASCII, Latin-1 and common punctuation) under the SIL Open
+Font License 1.1; its licence text and origin are in `vendor/yolk/fonts/OFL.txt`, and `src/fontdata.yx` holds it as
+base64 (regenerated by `tools/font_data.py`, checked by `check.sh`). Characters it lacks are left blank; use
+`typeface.font_from(path)` for another TrueType file.
+
+On the benchmark machine a full 80 by 24 cell frame (640 by 384 pixels, mixed text, buttons and a fade) takes about
+54 ms to draw, an 80 by 3 cell tile about 3 ms, and PNG encoding of the full frame about 145 ms
+(`bench/pixels.yx`; see [docs/PERFORMANCE.md](docs/PERFORMANCE.md)).
+
 ## Platforms and golden tests
 
 | Target | Verified behavior | Limits |
@@ -334,7 +396,7 @@ when its host receives focus or hover and requests the hint.
 | Linux GTK 3 | Task Desk gets SVG frames and native text entry. Tests cover the subprocess protocol, persistence, GTK drawing and accessibility names and activation. | The GTK adapter lives in Task Desk. |
 | Web and SVG | Example SVG documents include clipping, styled text, vector artwork and embedded PNGs. The scene API supplies semantic labels to hosts. CI checks SVG captures and rasterizes Lightbox. | Exported SVG is static. Browser input, DOM accessibility and browser automation remain pending. |
 | Terminal | Native examples print ASCII frames and can accept terminal input. CI checks exact text captures. | A terminal host supplies keyboard input and any terminal accessibility integration. |
-| Headless PNG | GdkPixbuf and librsvg rasterize SVG on Linux with no window. CI checks decoded pixel goldens on a font-free fixture. | Pin fonts and renderer versions where text or antialiasing affects a snapshot. |
+| Headless PNG | `painting.png` draws a frame with Yolk with no window, display server or system library, and the Gallery and Notes screens are checked against PNG goldens at tolerance 0. GdkPixbuf and librsvg still rasterize SVG on Linux for the older font-free fixtures. | The Yolk output is exact for the embedded font only; the librsvg path depends on the host fonts and renderer version. |
 
 ```sh
 /usr/bin/python3 tools/svg_png.py scene.svg scene.png
@@ -345,7 +407,9 @@ The optional platform checks use `python3-gi`, `gir1.2-gtk-3.0`,
 `librsvg2-common`, and a display for GTK itself. Without Xvfb, run the second
 command on an active graphical session without the `xvfb-run -a` prefix.
 `golden_test(scene, path)` compares SVG exactly. `golden_png(actual, expected)`
-compares the bytes of two already rasterized PNGs. Both report file I/O errors.
+compares the bytes of two already rasterized PNGs. Both report file I/O errors. `painting.compare_png(frame, palette, font, glyphs, path)`
+draws a frame with Yolk and compares it pixel for pixel with a golden PNG; `examples/galeria` and `examples/ynotes`
+hold such goldens (`galeria PAGE png OUT.png [dark]` and `ynotes --png OUT.png` regenerate them).
 
 ## Lazy list benchmark
 
@@ -374,7 +438,7 @@ and `docs` directories. The framework, tools and examples at that revision were 
 | Reference area | Covered (cubierto) | Pending (pendiente) |
 | --- | --- | --- |
 | Widgets | Declarative tree, keys, explicit application state and typed lexical providers, named route stack with tick-based push/pop slides, modal panels, configurable focus traversal, hierarchical semantics, chord shortcuts with conflict checks, a clamped scroll controller with reveal and edge/overscroll notifications, bounded deep-link patterns with path parameters and query pairs, trapped focus groups that restore the opener, cross-field validation and controlled form editing, UTF-8 scalar selection and editing in a scrollable multiline view, styled spans, rows/columns/flow/grid/table, controlled and virtual lists, fixed-height lazy rows with one pinned header. | Lifecycle-integrated dependency tracking and notifications, automatic route transition matching, restoration, overlays and multiwindow, system-wide shortcuts, inline widget spans, wrapped/rich editing, clipboard and IME outside GTK, async builders, platform views and textures, reusable system accessibility bridge, composable sliver geometry, variable-height lazy rows and bidirectional viewports. |
-| Rendering | Constraints, cell measurements, positioned stacks, aligned horizontal wrapping, weighted widget tables, aspect and bounds constraints, fitted scaling, host safe insets, responsive branches, clipping, hit testing, display lists, ASCII and SVG, palette-based fills, soft-wrapped SVG text and font stacks, RTL placement, cached PNG/JPEG/SVG embedding with validated PNG chunks and sandboxed SVG references, image fitting and fallbacks, dirty-region SVG tiles, headless PNG export through librsvg, custom SVG painting with line/cubic paths, solid fills and strokes, linear/radial gradients and path clipping. | Vertical flow, wrap cross-axis alignment, intrinsic sizing and baselines, independent layout/paint invalidation, composited layers, arbitrary transforms, layout-aware painting callbacks, integrated raster engine, text shaping in the cell renderer, mixed-direction layout, grapheme metrics, animated image formats and filters, accelerated output, and general-purpose sliver geometry. |
+| Rendering | Constraints, cell measurements, positioned stacks, aligned horizontal wrapping, weighted widget tables, aspect and bounds constraints, fitted scaling, host safe insets, responsive branches, clipping, hit testing, display lists, ASCII and SVG, palette-based fills, soft-wrapped SVG text and font stacks, RTL placement, cached PNG/JPEG/SVG embedding with validated PNG chunks and sandboxed SVG references, image fitting and fallbacks, dirty-region SVG tiles, headless PNG export through librsvg, pixel frames and PNG export drawn by Yolk with an embedded free font (text, fills, paths, gradients, clips, PNG images, opacity groups and dirty-region tiles), custom SVG painting with line/cubic paths, solid fills and strokes, linear/radial gradients and path clipping. | Vertical flow, wrap cross-axis alignment, intrinsic sizing and baselines, independent layout/paint invalidation, composited layers in the cell tree, arbitrary transforms, layout-aware painting callbacks, JPEG and SVG images and italic or bold weights in the pixel output, a window that shows the pixels, text shaping in the cell renderer, mixed-direction layout, grapheme metrics, animated image formats and filters, accelerated output, and general-purpose sliver geometry. |
 | Animation | Integer animations with named cues, six curves, progress and one-shot completion reports, integer blending, controller playback with pause/reverse/seek/repeat, retargetable size and opacity, and explicit shared transitions by tag. | Host clock/vsync, value listeners, cancellation futures, typed interpolation and composition, physics, continuous color transitions and automatic route observers. |
 | Gestures | Coordinate hit tests, single-pointer tap/hold/double tap, cancellation, drop targets matched by group, vertical drag and wheel scrolling, modal input blocking, two-contact focal zoom/pan with GDK touch sequences, touch-drag list scrolling with post-release inertia, reorder handles, swipe dismissal and a controlled carousel. | Recognizer arbitration and teams, pointer routing and device signals, hover and pointer signal arbitration, device-specific slop and velocity estimation, overscroll and trackpad phase integration, device testing for native touch, rotation and larger contact groups, and drag previews and enter/leave notifications. |
 | Material | Color/type/spacing tokens, named component themes inherited through scopes with hovered, focused, selected, pressed and disabled looks, light/dark SVG palettes, app bars, scaffold, buttons, fields, progress, dialogs, tabs, tables, toggles, dropdowns, discrete sliders and interval controls, checkboxes/radios, full month selection and keyboard-controlled autocomplete, modal drawers, cards, snackbars, floating actions, editable, sortable and paginated tables with selection, expandable trees, horizontal steps, paired tabs and content, bottom panels, tooltips, context menus, chips, search bars, date ranges, skeleton loaders and expansion panels. | Automatic component localization, floating hover overlays, other sheet/navigation variants and visual effects. |
@@ -385,7 +449,7 @@ and `docs` directories. The framework, tools and examples at that revision were 
 
 ## Limits
 
-Yonder renders headless frames. Native windows and IME are provided by the
+Yonder renders headless frames as text, SVG or pixels. Native windows and IME are provided by the
 host, as in Task Desk. Text uses one cell per Unicode scalar and can be soft-wrapped. SVG supports
 renderer font stacks and emoji. The GTK entry keeps IME preedit local until commit. The host
 supplies the gesture clock, keyboard and contact events, and animation ticks.

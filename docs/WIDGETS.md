@@ -194,11 +194,33 @@ for the tree, input, form, renderer and state APIs.
 | `adaptive.loader`, `adaptive.skeleton` | Provide a labeled determinate or tick-driven loader and fixed-space placeholders. |
 | `controls.date_range_picker` | Display the selected inclusive range. The base action selects a day, and `{action}:month` selects the visible month. |
 
+## Pixels
+
+- `painting.pixels(frame, palette, font, glyphs) -> Result<Pixels, String>` draws a display list into a Yolk surface
+  of `frame.width * 8` by `frame.height * 16` pixels, transparent where nothing is drawn. `Pixels.skipped` counts
+  steps (a shape, an image, a text run) that broke a Yolk cap; the rest of the frame is drawn. Frames must be
+  1 to 1024 cells wide and 1 to 512 cells high.
+- `painting.pixels_region(patch, palette, font, glyphs)` draws a `display_region` tile; blit it at
+  `patch.bounds.x * 8, patch.bounds.y * 16`.
+- `painting.png(frame, palette, font, glyphs)` returns the bytes of an RGBA PNG.
+  `painting.compare_png(frame, palette, font, glyphs, path)` compares with a golden at tolerance 0: Ok carries the
+  report of a match, Err the mismatch (size, differing pixels, first position) or the read error.
+- `typeface.font()` is the embedded font (Liberation Sans Regular subset, SIL Open Font License 1.1; Latin-1 only),
+  `typeface.font_from(path)` and `typeface.font_bytes(data)` read another TrueType file, `typeface.glyphs()` makes a
+  glyph cache capped at 4 MiB to reuse across frames, and `typeface.measure(font, text, pixels)` and
+  `typeface.line_height(font, pixels)` measure in pixels.
+- Text uses the SVG size and baseline rules, is shrunk when wider than its cells, is right-aligned for RTL runs,
+  bold is drawn twice a pixel apart and underline is a rule; italic and glyphs missing from the font are not drawn.
+- `vector.mapping(left, top, scale_x, scale_y)`, `Trace.path(mapping)` and `Pigment.paint(mapping)` adapt vector
+  artwork to Yolk paths and paints, with scales in 4096ths limited to 1 to 1,048,576.
+- Pixel output draws PNG media only; JPEG and SVG media appear in the SVG output.
+
 ## Images
 
 - `raster.load(path)` dispatches by .png, .jpg, .jpeg or .svg. Choose local,
   trusted assets. The loader bounds encoded files to 4 MiB and intrinsic
-  dimensions to 4096 pixels, and delegates decoding to the SVG renderer.
+  dimensions to 4096 pixels. The SVG output embeds the file; `raster.surface` decodes a PNG medium with Yolk
+  for the pixel output.
   SVG files need a root `svg` element and pixel dimensions or a viewBox.
 - `raster.cache(capacity)` caches up to eight successful loads by path.
   Invalidate a path explicitly after replacing it. Oldest insertions are
@@ -279,7 +301,7 @@ for the tree, input, form, renderer and state APIs.
 
 ### Safe image loading
 
-`raster.png` checks the header, bit depth and method fields, then walks every chunk: lengths must fit the file, image
+`raster.png` has Yolk validate the signature, the header and its checksum, the color type, bit depth and method fields (interlaced files are refused), then walks every chunk: lengths must fit the file, image
 data must exist and the end chunk must close the file exactly. `raster.svg` refuses entities, scripts, `foreignObject`
 and any `href` or `url()` that is not an in-document id or an embedded image. All loaders cap files at 4 MiB and
 dimensions at 4096 pixels, and the cache holds at most eight images.

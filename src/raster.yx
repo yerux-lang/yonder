@@ -1,8 +1,10 @@
-// Load bounded local image assets. The SVG renderer decodes the embedded payload.
+// Load bounded local image assets. The SVG output embeds the payload; the pixel renderer decodes it with Yolk.
 import std.base64
 import std.fs
 import std.math
 import std.text
+import yolk
+import yolk.codec_png as codec
 
 pub struct Image { width: Int, height: Int, encoded: String }
 pub enum Format { Png, Jpeg, Svg }
@@ -67,13 +69,6 @@ fn base64_bytes(bytes: view List<UInt8>) -> String {
   return move output
 }
 
-fn valid_depth(color: Int, depth: Int) -> Bool {
-  if color == 0 { return depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16 }
-  if color == 3 { return depth == 1 || depth == 2 || depth == 4 || depth == 8 }
-  if color == 2 || color == 4 || color == 6 { return depth == 8 || depth == 16 }
-  return false
-}
-
 // Walk the chunk list so a truncated or padded file is refused before any renderer sees it.
 fn png_chunks(bytes: view List<UInt8>) -> Result<Bool, String> {
   var at = 33
@@ -96,19 +91,11 @@ fn png_chunks(bytes: view List<UInt8>) -> Result<Bool, String> {
 
 pub fn png(path: view String) -> Result<Image, String> {
   let bytes = binary(path)?
-  if bytes.len() < 33 { return Err("Invalid PNG size") }
-  let signature = [137, 80, 78, 71, 13, 10, 26, 10]
-  for i in 0..8 { if bytes.at(i).to_int() != signature[i] { return Err("Invalid PNG signature") } }
-  if number(bytes, 8, 4) != 13 || number(bytes, 12, 4) != 0x49484452 { return Err("Missing PNG image header") }
-  let width = number(bytes, 16, 4)
-  let height = number(bytes, 20, 4)
-  if !dimensions_ok(width, height) { return Err("PNG dimensions must be 1–4096 pixels") }
-  if !valid_depth(bytes.at(25).to_int(), bytes.at(24).to_int()) { return Err("Unsupported PNG color type or bit depth") }
-  if bytes.at(26).to_int() != 0 || bytes.at(27).to_int() != 0 || bytes.at(28).to_int() > 1 {
-    return Err("Unsupported PNG compression, filter or interlace method")
-  }
+  // Yolk checks the signature, the header checksum, the depth and color type, and its own size caps.
+  let info = codec.info(bytes)?
+  if !dimensions_ok(info.width, info.height) { return Err("PNG dimensions must be 1–4096 pixels") }
   png_chunks(bytes)?
-  return Ok(Image { width: width, height: height, encoded: base64_bytes(bytes) })
+  return Ok(Image { width: info.width, height: info.height, encoded: base64_bytes(bytes) })
 }
 
 pub fn jpeg(path: view String) -> Result<Media, String> {
@@ -266,4 +253,24 @@ impl Cache {
     }
     return false
   }
+}
+
+/// Decode the base64 text of `Media.encoded` (or of an embedded asset) back to bytes. The result never exceeds
+/// the 4 MiB cap of the loaders.
+pub fn unpack(encoded: view String) -> Result<List<UInt8>, String> {
+  if encoded.len() / 4 * 3 > 4194304 + 2 { return Err("Base64 payload exceeds 4 MiB") }
+  let data = match base64.decode_bytes(encoded) {
+    Ok(value) => { move value }
+    Err(_) => { return Err("Invalid base64 payload") }
+  }
+  if data.len() > 4194304 { return Err("Base64 payload exceeds 4 MiB") }
+  return Ok(move data)
+}
+
+/// Decode a PNG medium into a Yolk surface for the pixel renderer. JPEG and SVG media are not drawn by Yolk
+/// and give an error; decode failures never panic.
+pub fn surface(media: view Media) -> Result<yolk.Surface, String> {
+  if media.format != Format.Png { return Err("Only PNG media can be drawn into pixels") }
+  let data = unpack(media.encoded)?
+  return codec.decode(data)
 }

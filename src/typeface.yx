@@ -1,0 +1,34 @@
+// The font of the pixel renderer: a parsed TrueType font, and the cache of glyph masks that Yolk draws with. They are
+// two values because Yolk borrows the font and the cache in the same call.
+import yolk
+import yolk.text as measuring
+import fontdata
+import raster
+
+/// The font that ships with Yonder: a subset of Liberation Sans Regular (ASCII, Latin-1 and common punctuation)
+/// under the SIL Open Font License 1.1. Glyphs it lacks are left blank.
+pub fn font() -> Result<yolk.Font, String> {
+  let data = raster.unpack(fontdata.text())?
+  return yolk.parse_font(data)
+}
+
+/// A font read from a TrueType file; Yolk validates it and refuses corrupt or oversized files.
+pub fn font_from(path: view String) -> Result<yolk.Font, String> { return yolk.load_font(path) }
+
+/// A font parsed from the bytes of a TrueType file.
+pub fn font_bytes(data: view [UInt8]) -> Result<yolk.Font, String> { return yolk.parse_font(data) }
+
+/// A cache of glyph masks with a hard cap of four MiB; Yolk evicts the least recently used. Four MiB holds
+/// hundreds of glyphs at several sizes. Reuse one cache across frames.
+pub fn glyphs() -> Result<yolk.GlyphCache, String> { return yolk.glyph_cache(4194304) }
+
+/// The width in whole pixels (rounded up) of the widest line of `text` at `pixels` per em, kerning included.
+pub fn measure(face: view yolk.Font, text: view String, pixels: Int) -> Result<Int, String> {
+  let size = measuring.measure(face, text, yolk.text_style(pixels))?
+  return Ok((size.width + 255) / 256)
+}
+
+/// The distance in pixels between the baselines of two lines at `pixels` per em.
+pub fn line_height(face: view yolk.Font, pixels: Int) -> Result<Int, String> {
+  return Ok(measuring.font_metrics(face, pixels)?.line_height)
+}

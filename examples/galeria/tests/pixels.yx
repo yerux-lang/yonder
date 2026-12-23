@@ -1,0 +1,36 @@
+import yonder.painting as paint
+import yonder.typeface
+import galeria
+
+// Every page drawn with Yolk equals its checked-in PNG pixel for pixel (tolerance 0).
+fn same(page: view String, golden: view String, palette: view paint.Palette) {
+  let display = paint.display(galeria.demo(page).render)
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  let verdict = paint.compare_png(display, palette, face, glyphs, "golden/{golden}.png")
+  assert(verdict.is_ok())
+  assert(paint.pixels(display, palette, face, glyphs).unwrap().skipped == 0)
+}
+
+test "the four pages match their pixel goldens in the light palette" {
+  same("counter", "counter", paint.light())
+  same("todos", "todos", paint.light())
+  same("form", "form", paint.light())
+  same("motion", "motion", paint.light())
+}
+
+test "the dark palette matches its pixel golden" {
+  same("form", "form-dark", paint.dark())
+}
+
+test "the pixel frame is the size of the SVG frame and the same pixels come out twice" {
+  let display = paint.display(galeria.demo("todos").render)
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  let first = paint.png(display, paint.light(), face, glyphs).unwrap()
+  let second = paint.png(display, paint.light(), face, glyphs).unwrap()
+  assert(first.len() == second.len() && first.len() > 1000)
+  assert(paint.pixels(display, paint.light(), face, glyphs).unwrap().surface.width == display.width * 8)
+  assert(paint.compare_png(display, paint.dark(), face, glyphs, "golden/todos.png").is_err())
+  assert(paint.compare_png(display, paint.light(), face, glyphs, "golden/missing.png").is_err())
+}

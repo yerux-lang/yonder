@@ -34,6 +34,22 @@ The host supplies the rectangle. Layout and reconciliation still run for the
 whole visible tree. Repaint the whole viewport when scrolling, resizing or
 switching palette unless the host can compute correct damage for the change.
 
+## Pixel frames
+
+`bench/pixels.yx` draws a mixed 80 by 24 cell screen (24 rows of text, with buttons and a fade) with Yolk. On Linux
+x86-64 (AMD Ryzen 5 4600H), Yerux 3.2.7 native backend, three runs agreed within 2 ms:
+
+| Work | Time |
+| --- | ---: |
+| Full frame, 640 by 384 pixels (first and warm) | 54 ms |
+| Replacement tile of 80 by 3 cells (`pixels_region`) | 3 ms |
+| PNG encoding of the full frame (131,077 bytes) | 145 ms |
+| Glyph cache after the frame | 15,420 bytes (cap 4,194,304) |
+
+The dirty-region tile is the cheap path: `display_region` followed by `pixels_region` stays well under the 16 ms
+budget, and the full frame is under 100 ms. Drawing cost grows with the number of covered pixels and text runs;
+every Yolk cap still applies (see `vendor/yolk`'s limits), and a draw step that exceeds one is skipped and counted.
+
 ## 1.0.0 measurements
 
 On Linux x86-64 (AMD Ryzen 5 4600H), using Yerux 2.1.2 with the native backend, the table reports medians

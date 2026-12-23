@@ -2,4 +2,11 @@
 format = 1
 name = "yonder"
 version = "1.0.0"
+dependencies = ["yolk"]
+
+[[package]]
+name = "yolk"
+version = "0.1.0"
+kind = "path"
+source = "vendor/yolk"
 dependencies = []

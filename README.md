@@ -11,7 +11,7 @@ Current package version is **1.0.0**. See the [API stability policy](docs/STABIL
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/yerux-lang/yerux/v3.2.4/install.sh | YERUX_VERSION=3.2.4 sh
+curl -fsSL https://raw.githubusercontent.com/yerux-lang/yerux/v3.2.7/install.sh | YERUX_VERSION=3.2.7 sh
 ```
 
 Then depend on this repository from your `yerux.toml`:
@@ -100,7 +100,7 @@ validated checkout, a virtual inventory, local JSON storage and reproducible ASC
 | [examples/filecab](examples/filecab/) | directory navigation, file metadata, folder creation and a sortable, paginated table |
 | [examples/lightbox](examples/lightbox/) | embedded PNG/JPEG/SVG assets, image navigation and tick-driven slideshow playback |
 
-Run `bash check.sh` with Yerux 3.2.4 to verify lockfiles, run tests and reproduce the SVG and
+Run `bash check.sh` with Yerux 3.2.7 to verify lockfiles, run tests and reproduce the SVG and
 ASCII captures. The Task Desk protocol test uses Python 3 and the GNU `timeout` command. CI uploads the captures as `yonder-captures`.
 
 ## Reference

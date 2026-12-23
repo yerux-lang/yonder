@@ -8,6 +8,8 @@ derive Show for Kind
 
 pub enum Ink { Clear, Surface, Primary, OnPrimary, OnSurface, Outline, Error }
 
+derive Clone for Ink
+
 pub enum Alignment { Start, Center, End }
 
 pub enum Role { None, Text, Button, TextField, TabList, Tab, Dialog, List, Table, ColumnHeader, Toggle, Check, Radio, OptionItem, Range, Group, Tree, TreeItem, Steps, Status, Image }
@@ -64,6 +66,8 @@ pub fn right_to_left(child: Widget) -> Widget { return single(Kind.Directional, 
 pub enum FontFamily { Mono, Sans, Serif, Emoji }
 
 pub struct Face { pixels: Int, bold: Bool, italic: Bool, underline: Bool }
+
+derive Clone for Face
 
 pub fn body_face() -> Face { return Face { pixels: 13, bold: false, italic: false, underline: false } }
 

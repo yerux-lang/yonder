@@ -1,0 +1,65 @@
+import links
+import yonder as ui
+
+fn sample() -> links.Router {
+  var router = links.router()
+  assert(router.add("/notes", "list").is_ok())
+  assert(router.add("/notes/:id", "note").is_ok())
+  assert(router.add("/notes/new", "compose").is_ok())
+  assert(router.add("/users/:name/notes/:id", "user-note").is_ok())
+  return router
+}
+
+test "patterns match literal paths, parameters, queries and full links" {
+  let router = sample()
+  let list = router.resolve("/notes").unwrap()
+  assert(list.route.eq("list") && list.params.is_empty())
+  let note = router.resolve("app://notes.example/notes/42?mode=edit&tag=a+b#top").unwrap()
+  assert(note.route.eq("note") && note.param("id").unwrap().eq("42"))
+  assert(note.query_value("mode").unwrap().eq("edit") && note.query_value("tag").unwrap().eq("a b"))
+  assert(note.query_value("none").is_none() && note.param("none").is_none())
+  assert(router.resolve("/notes/new").unwrap().route.eq("compose"))
+  let both = router.resolve("/users/Ana%20Ruiz/notes/%C3%B1").unwrap()
+  assert(both.param("name").unwrap().eq("Ana Ruiz") && both.param("id").unwrap().eq("ñ"))
+  assert(router.resolve("/notes/").unwrap().route.eq("list"))
+  assert(router.resolve("/missing").is_err() && router.resolve("notes").is_err() && router.resolve("").is_err())
+}
+
+test "hostile links are refused before they reach the application" {
+  let router = sample()
+  assert(router.resolve("/notes/..").is_err() && router.resolve("/notes/%2e%2E").is_err())
+  assert(router.resolve("/notes/a%2Fb").is_err() && router.resolve("/notes/a%5Cb").is_err())
+  assert(router.resolve("/notes/%00").is_err() && router.resolve("/notes/%0a").is_err())
+  assert(router.resolve("/notes/%").is_err() && router.resolve("/notes/%4").is_err() && router.resolve("/notes/%zz").is_err())
+  assert(router.resolve("/notes/%C3").is_err() && router.resolve("/notes/%C0%80").is_err() && router.resolve("/notes/%ED%A0%80").is_err())
+  assert(router.resolve("/notes/1?x=%00").is_err())
+  var long = String.from("/notes/")
+  for i in 0..300 { long.push_char('a') }
+  assert(router.resolve(long).is_err())
+  var huge = String.from("/notes?")
+  for i in 0..2100 { huge.push_char('a') }
+  assert(router.resolve(huge).is_err())
+  var deep = String.new()
+  for i in 0..20 { deep.push_str("/a") }
+  assert(router.resolve(deep).is_err())
+  var many = String.from("/notes?")
+  for i in 0..40 { many.push_str("k{i}=1&") }
+  assert(router.resolve(many).is_err())
+}
+
+test "pattern registration rejects ambiguity and bad names" {
+  var router = sample()
+  assert(router.add("/notes/:other", "again").is_err())
+  assert(router.add("/x/:a/:a", "x").is_err() && router.add("/x/:", "x").is_err() && router.add("/x/:a-b", "x").is_err())
+  assert(router.add("x", "x").is_err() && router.add("/x", "").is_err())
+}
+
+test "opening a link pushes a registered route" {
+  let router = sample()
+  var nav = ui.navigator("home")
+  assert(router.open(nav, "/notes/7").is_err())
+  nav.register("note")
+  let opened = router.open(nav, "/notes/7")
+  assert(opened.is_ok() && nav.current().eq("note") && nav.depth() == 2)
+  assert(router.open(nav, "/nowhere").is_err() && nav.depth() == 2)
+}

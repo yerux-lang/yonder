@@ -1,0 +1,45 @@
+import themes
+import yonder as ui
+
+test "state styles resolve by precedence and fall back to the base look" {
+  var button = themes.style(themes.look(ui.Ink.Primary, ui.Ink.OnPrimary))
+  button.when_hovered(themes.look(ui.Ink.Surface, ui.Ink.OnSurface))
+  button.when_disabled(themes.look(ui.Ink.Outline, ui.Ink.Surface))
+  var states = themes.idle()
+  let l1 = button.resolve(states)
+  assert(l1.fill == ui.Ink.Primary)
+  states.hovered = true
+  let l2 = button.resolve(states)
+  assert(l2.fill == ui.Ink.Surface)
+  states.focused = true
+  let l3 = button.resolve(states)
+  assert(l3.fill == ui.Ink.Surface)
+  states.disabled = true
+  let l4 = button.resolve(states)
+  assert(l4.fill == ui.Ink.Outline)
+}
+
+test "nested scopes shadow styles without changing their parent" {
+  let root = themes.standard()
+  let child = root.with("button", themes.style(themes.look(ui.Ink.Error, ui.Ink.Surface)))
+  let l5 = child.resolve("button", themes.idle())
+  assert(l5.fill == ui.Ink.Error)
+  let l6 = root.resolve("button", themes.idle())
+  assert(l6.fill == ui.Ink.Primary)
+  let l7 = root.resolve("unknown", themes.idle())
+  assert(l7.fill == ui.Ink.Primary)
+}
+
+test "a disabled themed button is not focusable or pressable" {
+  let root = themes.standard()
+  var states = themes.idle()
+  var screen = ui.tree(root.button("Save", "save", states), 20, 3)
+  assert(screen.locate("save").is_some())
+  states.disabled = true
+  screen = ui.tree(root.button("Save", "save", states), 20, 3)
+  assert(screen.locate("save").is_none() && !screen.focus_next(false))
+  states = themes.idle()
+  states.pressed = true
+  let l8 = root.resolve("button", states)
+  assert(l8.fill == ui.Ink.OnPrimary)
+}

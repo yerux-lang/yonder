@@ -94,6 +94,15 @@ devtools: impl Frames.fn fps(view self) -> Int
 devtools: impl Frames.fn overlay(view self, content: ui.Widget) -> ui.Widget
 devtools: impl Frames.fn record(mut self, presented_at: Int, work_ns: Int)
 devtools: struct Frames { times: List<Int>, previous: Int, frame_ns: Int, }
+focusgroups: fn focus() -> Focus
+focusgroups: impl Focus.fn active(view self) -> String
+focusgroups: impl Focus.fn define(mut self, name: view String, actions: List<String>) -> Result<Bool, String>
+focusgroups: impl Focus.fn enter(mut self, screen: mut ui.Tree, name: view String) -> Bool
+focusgroups: impl Focus.fn find(view self, name: view String) -> Int
+focusgroups: impl Focus.fn next(view self, screen: mut ui.Tree, reverse: Bool) -> Bool
+focusgroups: impl Focus.fn reachable(view self, screen: mut ui.Tree, name: view String) -> List<String>
+focusgroups: impl Focus.fn release(mut self, screen: mut ui.Tree)
+focusgroups: struct Focus { groups: List<Group>, trapped: String, restore: Int }
 forms: enum Rule { Optional, Required, IntegerRange(Int, Int) }
 forms: fn checked(field: Input, validator: fn(view String) -> String) -> Input
 forms: fn field_error(name: view String, message: view String) -> FieldError
@@ -152,14 +161,33 @@ interactions: impl Swipe.fn down(mut self, x: Int, y: Int)
 interactions: impl Swipe.fn up(mut self, x: Int, y: Int) -> Option<Direction>
 interactions: struct Pages { index: Int, count: Int }
 interactions: struct Swipe { start: Option<Start>, minimum: Int }
+links: fn decode(text: view String, query: Bool) -> Result<String, String>
+links: fn router() -> Router
+links: impl Match.fn param(view self, name: view String) -> Option<String>
+links: impl Match.fn query_value(view self, name: view String) -> Option<String>
+links: impl Router.fn add(mut self, pattern: view String, route: view String) -> Result<Bool, String>
+links: impl Router.fn open(view self, nav: mut ui.Navigator, link: view String) -> Result<Match, String>
+links: impl Router.fn resolve(view self, link: view String) -> Result<Match, String>
+links: struct Match { route: String, params: List<Param>, query: List<Param> }
+links: struct Param { name: String, value: String }
+links: struct Router { patterns: List<Pattern> }
 locale: enum Language { English, Spanish, Arabic }
+locale: fn bundle() -> Bundle
 locale: fn catalog(tag: view String) -> Catalog
+locale: fn interpolate(template: view String, names: view List<String>, values: view List<String>) -> String
+locale: fn plural_category(language: Language, count: Int) -> String
+locale: impl Bundle.fn add(mut self, catalog: Catalog) -> Bool
+locale: impl Bundle.fn counted(view self, key: view String, count: Int, fallback: view String) -> String
+locale: impl Bundle.fn message(view self, key: view String, fallback: view String) -> String
+locale: impl Catalog.fn counted(view self, key: view String, count: Int, fallback: view String) -> String
 locale: impl Catalog.fn date(view self, date: controls.Date) -> String
+locale: impl Catalog.fn has(view self, key: view String) -> Bool
 locale: impl Catalog.fn message(view self, key: view String, fallback: view String) -> String
 locale: impl Catalog.fn number(view self, amount: Int, decimals: Int) -> String
 locale: impl Catalog.fn put(mut self, key: view String, translation: view String)
 locale: impl Catalog.fn render(view self, build: view fn(view Catalog) -> ui.Widget) -> ui.Widget
 locale: impl Catalog.fn rtl(view self) -> Bool
+locale: struct Bundle { catalogs: List<Catalog> }
 locale: struct Catalog { language: Language, phrases: Map<String, String> }
 motion: enum Curve { Linear, EaseIn, EaseOut, EaseInOut, SmoothStep, StepEnd }
 motion: enum Playback { Resting, Forward, Reverse, Paused, AtStart, AtEnd }
@@ -243,12 +271,14 @@ scroll: impl Scroller.fn at_start(view self) -> Bool
 scroll: impl Scroller.fn jump_to(mut self, first: Int) -> Bool
 scroll: impl Scroller.fn last_first(view self) -> Int
 scroll: impl Scroller.fn list(view self, row_height: Int, build: view fn(Int) -> ui.Widget) -> ui.Widget
+scroll: impl Scroller.fn note(mut self, name: view String)
 scroll: impl Scroller.fn page(mut self, forward: Bool) -> Bool
 scroll: impl Scroller.fn permille(view self) -> Int
 scroll: impl Scroller.fn resize(mut self, count: Int, visible: Int)
 scroll: impl Scroller.fn reveal(mut self, index: Int) -> Bool
 scroll: impl Scroller.fn scroll_by(mut self, rows: Int) -> Bool
-scroll: struct Scroller { count: Int, visible: Int, first: Int }
+scroll: impl Scroller.fn take_notifications(mut self) -> List<String>
+scroll: struct Scroller { count: Int, visible: Int, first: Int, notes: List<String> }
 shortcuts: fn parse(spec: view String) -> Result<Chord, String>
 shortcuts: fn table() -> Shortcuts
 shortcuts: impl Shortcuts.fn bind(mut self, spec: view String, action: view String) -> Result<Bool, String>
@@ -319,6 +349,26 @@ textwork: impl Editor.fn text(view self) -> String
 textwork: struct Cursor { row: Int, column: Int }
 textwork: struct Editor { content: String, caret: Int, anchor: Int, top: Int, left: Int, preferred_column: Int, }
 textwork: struct Run { content: String, ink: ui.Ink, face: ui.Face }
+themes: derive Clone for Look
+themes: derive Clone for StateStyle
+themes: fn idle() -> States
+themes: fn look(fill: ui.Ink, text: ui.Ink) -> Look
+themes: fn standard() -> Themes
+themes: fn style(base: Look) -> StateStyle
+themes: impl StateStyle.fn resolve(view self, states: view States) -> Look
+themes: impl StateStyle.fn when_disabled(mut self, value: Look)
+themes: impl StateStyle.fn when_focused(mut self, value: Look)
+themes: impl StateStyle.fn when_hovered(mut self, value: Look)
+themes: impl StateStyle.fn when_pressed(mut self, value: Look)
+themes: impl StateStyle.fn when_selected(mut self, value: Look)
+themes: impl Themes.fn button(view self, caption: view String, action: view String, states: view States) -> ui.Widget
+themes: impl Themes.fn lookup(view self, name: view String) -> StateStyle
+themes: impl Themes.fn resolve(view self, name: view String, states: view States) -> Look
+themes: impl Themes.fn with(view self, name: view String, value: StateStyle) -> Themes
+themes: struct Look { fill: ui.Ink, text: ui.Ink, face: ui.Face }
+themes: struct StateStyle { base: Look, hovered: Option<Look>, focused: Option<Look>, selected: Option<Look>, pressed: Option<Look>, disabled: Option<Look>, }
+themes: struct States { hovered: Bool, focused: Bool, selected: Bool, pressed: Bool, disabled: Bool }
+themes: struct Themes { inherited: bindings.Scope<StateStyle> }
 touch: fn scroll_motion(units_per_step: Float) -> ScrollMotion
 touch: fn surface() -> Surface
 touch: impl ScrollMotion.fn pan(mut self, delta: Delta) -> Int
@@ -354,6 +404,8 @@ vector: struct Point { x: Int, y: Int }
 vector: struct Shape { trace: Trace, fill: Pigment, stroke: Pigment, weight: Int }
 vector: struct Stop { percent: Int, rgb: Int }
 vector: struct Trace { segments: List<Segment> }
+yonder: derive Clone for Face
+yonder: derive Clone for Ink
 yonder: derive Show for Kind
 yonder: enum Alignment { Start, Center, End }
 yonder: enum EventKind { Tap, Change, Submit, Scroll, Hold, DoubleTap, Drop }

@@ -1,0 +1,39 @@
+import locale
+
+test "templates fill named values in one pass and keep unknown names" {
+  var names = List<String>.new()
+  var values = List<String>.new()
+  names.push(String.from("who"))
+  values.push(String.from("{{who}} {{x}}"))
+  assert(locale.interpolate("Hi {{who}}, {{nobody}} {{", names, values).eq("Hi {{who}} {{x}}, {{nobody}} {{"))
+  assert(locale.interpolate("{{}}{{who", names, values).eq("{{}}{{who"))
+  var long = String.new()
+  for i in 0..5000 { long.push_char('a') }
+  assert(locale.interpolate(long, names, values).len() <= 4096)
+}
+
+test "plural categories follow each language" {
+  assert(locale.plural_category(locale.Language.English, 1).eq("one") && locale.plural_category(locale.Language.English, 0).eq("other"))
+  assert(locale.plural_category(locale.Language.Spanish, 2).eq("other"))
+  let arabic = locale.Language.Arabic
+  assert(locale.plural_category(arabic, 0).eq("zero") && locale.plural_category(arabic, 2).eq("two"))
+  assert(locale.plural_category(arabic, 7).eq("few") && locale.plural_category(arabic, 25).eq("many") && locale.plural_category(arabic, 100).eq("other"))
+}
+
+test "counted phrases and fallback bundles" {
+  var en = locale.catalog("en")
+  en.put("items.one", "{{count}} item")
+  en.put("items.other", "{{count}} items")
+  en.put("save", "Save")
+  var es = locale.catalog("es-MX")
+  es.put("items.one", "{{count}} artículo")
+  assert(es.counted("items", 1, "?").eq("1 artículo"))
+  assert(es.counted("items", 3, "?").eq("?"))
+  assert(en.counted("items", 1200, "?").eq("1,200 items"))
+  var chain = locale.bundle()
+  assert(chain.add(move es))
+  assert(chain.add(move en))
+  assert(chain.message("save", "x").eq("Save") && chain.message("none", "x").eq("x"))
+  assert(chain.counted("items", 3, "?").eq("3 items") && chain.counted("items", 1, "?").eq("1 artículo"))
+  assert(locale.bundle().counted("items", 1, "none").eq("none"))
+}

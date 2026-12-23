@@ -110,3 +110,26 @@ test "blend interpolates, clamps and honors curves" {
   assert(motion.blend(100, 0, 500, motion.Curve.Linear) == 50)
   assert(motion.blend(0, 100, 500, motion.Curve.EaseIn) < 50)
 }
+
+test "scroll notifications report movement, edges and overscroll" {
+  var rows = scroll.scroller(10, 4)
+  assert(rows.take_notifications().is_empty())
+  assert(!rows.scroll_by(0 - 2))
+  let first = rows.take_notifications()
+  assert(first.len() == 1 && first.at(0).eq("overscroll-start"))
+  assert(rows.scroll_by(2))
+  let moved = rows.take_notifications()
+  assert(moved.len() == 1 && moved.at(0).eq("scroll"))
+  assert(rows.scroll_by(99))
+  let reached = rows.take_notifications()
+  assert(reached.len() == 2 && reached.at(0).eq("scroll") && reached.at(1).eq("end"))
+  assert(!rows.scroll_by(1))
+  let over = rows.take_notifications()
+  assert(over.len() == 1 && over.at(0).eq("overscroll-end"))
+  for i in 0..40 {
+    let _ = rows.scroll_by(0 - 1)
+    let _ = rows.scroll_by(1)
+  }
+  let many = rows.take_notifications()
+  assert(many.len() <= 16 && rows.take_notifications().is_empty())
+}

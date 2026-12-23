@@ -1,0 +1,55 @@
+import focusgroups
+import yonder as ui
+
+fn scene() -> ui.Widget {
+  let theme = ui.material()
+  var children = List<ui.Widget>.new()
+  for name in ["open", "ok", "cancel", "help"] { children.push(ui.elevated_button(theme, name, name)) }
+  return ui.column(move children, 0)
+}
+
+fn focused_action(screen: view ui.Tree) -> String {
+  let nodes = screen.accessibility()
+  for i in 0..nodes.len() { if nodes.at(i).focused { return nodes.at(i).action.clone() } }
+  return String.new()
+}
+
+test "a trapped group wraps focus in both directions and restores the opener" {
+  var screen = ui.tree(scene(), 20, 8)
+  var groups = focusgroups.focus()
+  var dialog = List<String>.new()
+  dialog.push(String.from("ok"))
+  dialog.push(String.from("missing"))
+  dialog.push(String.from("cancel"))
+  assert(groups.define("dialog", move dialog).is_ok())
+  assert(screen.focus_action("open"))
+  assert(!groups.enter(screen, "nothing"))
+  assert(groups.enter(screen, "dialog") && groups.active().eq("dialog"))
+  assert(focused_action(screen).eq("ok"))
+  assert(groups.next(screen, false) && focused_action(screen).eq("cancel"))
+  assert(groups.next(screen, false) && focused_action(screen).eq("ok"))
+  assert(groups.next(screen, true) && focused_action(screen).eq("cancel"))
+  groups.release(screen)
+  assert(groups.active().is_empty() && focused_action(screen).eq("open"))
+  assert(groups.next(screen, false) && focused_action(screen).eq("ok"))
+}
+
+test "group definitions are bounded and replaceable" {
+  var groups = focusgroups.focus()
+  assert(groups.define("", List<String>.new()).is_err())
+  var empty_action = List<String>.new()
+  empty_action.push(String.new())
+  assert(groups.define("g", move empty_action).is_err())
+  var one = List<String>.new()
+  one.push(String.from("a"))
+  assert(groups.define("g", move one).is_ok())
+  var two = List<String>.new()
+  two.push(String.from("b"))
+  assert(groups.define("g", move two).is_ok() && groups.groups.len() == 1)
+  for i in 0..40 {
+    var list = List<String>.new()
+    list.push(String.from("x"))
+    let result = groups.define("n{i}", move list)
+    assert(result.is_ok() == (i < 31))
+  }
+}

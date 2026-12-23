@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `themes`: named component styles with hovered, focused, selected, pressed and disabled looks, inherited through nested scopes.
+- Add `links`: bounded deep-link patterns with path parameters and query pairs; hostile escapes, separators and encodings are refused.
+- Add `focusgroups`: named groups of actions with Tab trapping that restores the opener.
+- Add `Scroller.take_notifications` for scroll, edge and overscroll events.
+- Bound example file reads to 4 MiB and make Ynotes report unreadable or corrupt files with exit status 1 instead of panicking.
+- Add counted phrases (`Catalog.counted`), single-pass `locale.interpolate` and ordered fallback `locale.bundle`.
 - Add `shortcuts`: parsed chords such as `Ctrl+Shift+S`, a conflict-checked table and `Shortcuts.press`.
 - Add `scroll.Scroller`: a clamped first-row controller for virtual lists with paging and `reveal(index)`.
 - Add `Scheduler.progress`, `completed` and `take_completed`, and `motion.blend` for integer tweens.

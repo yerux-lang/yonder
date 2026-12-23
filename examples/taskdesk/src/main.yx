@@ -10,7 +10,7 @@ import std.json
 
 fn load(path: view String) -> Result<taskdesk.Desk, String> {
   if !fs.exists(path) { return Ok(taskdesk.initial()) }
-  let data = fs.read_to_string(path).map_err(|err| err.show())?
+  let data = fs.read_to_string_limit(path, 4194304).map_err(|err| err.show())?
   return taskdesk.decode(data)
 }
 

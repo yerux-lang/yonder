@@ -249,6 +249,34 @@ for the tree, input, form, renderer and state APIs.
 - `SceneTester` accepts input: `enter_text(value, submit)` for the focused field, `focus(finder)`,
   `scroll(finder, rows)` and `shortcut(table, spec)`. `shows(text)` and `expect_shows(text)` check the frame.
 
+### Themes, deep links, focus groups, scroll notifications and localization
+
+- `themes.standard()` holds component styles by name. A `StateStyle` gives a `Look` (fill ink, text ink, face) for
+  the base state and optional overrides added with `when_hovered`, `when_focused`, `when_selected`, `when_pressed`
+  and `when_disabled`. Precedence is disabled, pressed, selected, focused, hovered, base. `with(name, style)` returns a
+  child scope that shadows its parent, so a screen can restyle one component without touching the rest.
+  `Themes.button(caption, action, states)` draws a button from the "button" style; a disabled button keeps its
+  caption but loses its action, so it cannot be focused or pressed.
+- `links.router()` maps patterns such as `/notes/:id` to route names. `add` rejects repeated or malformed parameter
+  names and patterns with the same shape. `resolve(link)` accepts a path or `app://host/path?x=1#part`, prefers literal
+  segments over parameters and returns the route, `param(name)` and `query_value(name)`. `open(nav, link)` pushes the
+  route when the navigator knows it. Links are untrusted: more than 2048 bytes, 16 segments, 32 query pairs or a
+  256-byte value is refused, as are malformed or truncated `%XX` escapes, control bytes, invalid UTF-8 (overlong
+  forms and surrogates included), `.` and `..` segments and encoded `/` or `\`. A matched value is data, never a path:
+  join it to a directory only after your own check.
+- `focusgroups.focus()` names lists of actions. `enter(screen, "dialog")` traps Tab inside the group and focuses its
+  first control that is on screen; `next(screen, reverse)` wraps within the group (outside a trap it is the normal
+  scene order); `release(screen)` returns focus to the control that opened the group. A group holds up to 256 actions and
+  a table up to 32 groups.
+- `Scroller.take_notifications()` returns what happened since the last call: `scroll`, `start`, `end`,
+  `overscroll-start` and `overscroll-end`. Sixteen are kept and a repeat of the newest is dropped. Use them to
+  load more rows at the end or to show a "back to top" button.
+- `Catalog.counted("items", n, fallback)` picks `items.one`, `items.other` (and for Arabic `zero`, `two`, `few`,
+  `many`) and fills `{count}` with the localized number. `locale.interpolate(template, names, values)` fills `{name}`
+  in one pass, so a value containing braces is never expanded again; output is cut at 4096 bytes.
+  `locale.bundle()` orders catalogs from specific to general (`es-MX`, `es`, `en`) and reads each key from the first
+  catalog that has it.
+
 ### Safe image loading
 
 `raster.png` checks the header, bit depth and method fields, then walks every chunk: lengths must fit the file, image

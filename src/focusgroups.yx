@@ -1,0 +1,83 @@
+// Focus groups: named lists of actions that Tab visits together. A trapped group keeps keyboard focus inside a
+// dialog or a menu and gives focus back to the control that opened it when released.
+import yonder as ui
+
+struct Group { name: String, actions: List<String> }
+
+pub struct Focus { groups: List<Group>, trapped: String, restore: Int }
+
+pub fn focus() -> Focus { return Focus { groups: List<Group>.new(), trapped: String.new(), restore: 0 } }
+
+impl Focus {
+  /// Defines or replaces a group. At most 32 groups of 256 actions; empty names and actions are refused.
+  fn define(mut self, name: view String, actions: List<String>) -> Result<Bool, String> {
+    if name.is_empty() || name.len() > 64 { return Err("A group name needs 1 to 64 bytes") }
+    if actions.is_empty() || actions.len() > 256 { return Err("A group holds 1 to 256 actions") }
+    for i in 0..actions.len() { if actions.at(i).is_empty() { return Err("A group cannot hold an empty action") } }
+    for i in 0..self.groups.len() {
+      if self.groups.at(i).name.eq(name) { self.groups.at(i).actions = move actions; return Ok(true) }
+    }
+    if self.groups.len() >= 32 { return Err("At most 32 focus groups") }
+    self.groups.push(Group { name: name.clone(), actions: move actions })
+    return Ok(true)
+  }
+
+  fn find(view self, name: view String) -> Int {
+    for i in 0..self.groups.len() { if self.groups.at(i).name.eq(name) { return i } }
+    return -1
+  }
+
+  /// The name of the trapping group, or an empty string.
+  fn active(view self) -> String { return self.trapped.clone() }
+
+  /// Actions of `name` that are focusable on the current screen, in group order.
+  fn reachable(view self, screen: mut ui.Tree, name: view String) -> List<String> {
+    var found = List<String>.new()
+    let at = self.find(name)
+    if at < 0 { return found }
+    let saved = screen.focus
+    let group = self.groups.at(at)
+    for i in 0..group.actions.len() { if screen.focus_action(group.actions.at(i)) { found.push(group.actions.at(i).clone()) } }
+    screen.focus = saved
+    return found
+  }
+
+  /// Traps Tab inside the group and moves focus to its first reachable control. False (and no trap) when the
+  /// group is unknown or none of its controls is on screen.
+  fn enter(mut self, screen: mut ui.Tree, name: view String) -> Bool {
+    let reachable = self.reachable(screen, name)
+    if reachable.is_empty() { return false }
+    if self.trapped.is_empty() { self.restore = screen.focus }
+    self.trapped = name.clone()
+    return screen.focus_action(reachable.at(0))
+  }
+
+  /// Ends the trap and returns focus to where it was before `enter`, when that control still exists.
+  fn release(mut self, screen: mut ui.Tree) {
+    if self.trapped.is_empty() { return }
+    self.trapped = String.new()
+    if !screen.focus_id(self.restore) { screen.focus = 0 }
+    self.restore = 0
+  }
+
+  /// Tab or Shift+Tab. Inside a trap focus wraps within the group; outside it follows the scene order.
+  fn next(view self, screen: mut ui.Tree, reverse: Bool) -> Bool {
+    if self.trapped.is_empty() { return screen.focus_next(reverse) }
+    let reachable = self.reachable(screen, self.trapped)
+    if reachable.is_empty() { return false }
+    var current = -1
+    let nodes = screen.accessibility()
+    for i in 0..nodes.len() {
+      if nodes.at(i).focused {
+        for j in 0..reachable.len() { if reachable.at(j).eq(nodes.at(i).action) { current = j } }
+      }
+    }
+    var target = 0
+    if reverse {
+      target = if current <= 0 { reachable.len() - 1 } else { current - 1 }
+    } else {
+      target = (current + 1) % reachable.len()
+    }
+    return screen.focus_action(reachable.at(target))
+  }
+}

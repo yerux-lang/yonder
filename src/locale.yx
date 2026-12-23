@@ -24,6 +24,23 @@ impl Catalog {
     return collections.map_with(self.phrases, key, |item: view String| item.clone()).unwrap_or(fallback.clone())
   }
 
+  /// True when the catalog holds the key.
+  fn has(view self, key: view String) -> Bool {
+    return collections.map_with(self.phrases, key, |item: view String| true).unwrap_or(false)
+  }
+
+  /// A counted phrase. The catalog holds `key.one`, `key.other` and, for Arabic, `key.zero`, `key.two`, `key.few`
+  /// and `key.many`; a missing category falls back to `key.other`, then to `fallback`. `{count}` is filled in.
+  fn counted(view self, key: view String, count: Int, fallback: view String) -> String {
+    var chosen = "{key}.{plural_category(self.language, count)}"
+    if !self.has(chosen) { chosen = "{key}.other" }
+    var names = List<String>.new()
+    var values = List<String>.new()
+    names.push(String.from("count"))
+    values.push(self.number(count, 0))
+    return interpolate(self.message(chosen, fallback), names, values)
+  }
+
   fn render(view self, build: view fn(view Catalog) -> ui.Widget) -> ui.Widget {
     let result = build(self)
     if self.rtl() { return ui.right_to_left(move result) }
@@ -65,7 +82,78 @@ impl Catalog {
   }
 }
 
+/// Replaces `{name}` in a template with the value at the same position in `values`. One pass: braces inside a
+/// value are never expanded again, unknown names stay as written and the result is cut at 4096 bytes.
+pub fn interpolate(template: view String, names: view List<String>, values: view List<String>) -> String {
+  var result = String.new()
+  var i = 0
+  while i < template.len() && result.len() < 4096 {
+    if template.byte(i).to_int() == 123 {
+      let close = template.slice(i, template.len()).find("}}")
+      if close > 1 {
+        let name = template.slice(i + 1, i + close)
+        var at = -1
+        for k in 0..math.min(names.len(), values.len()) { if names.at(k).eq(name) { at = k; break } }
+        if at >= 0 {
+          result.push_str(values.at(at))
+          i = i + close + 1
+          continue
+        }
+      }
+    }
+    result.push_byte(template.byte(i).to_int())
+    i = i + 1
+  }
+  if result.len() > 4096 { return result.slice(0, 4096) }
+  return move result
+}
+
+/// The plural category of a count: zero, one, two, few, many or other.
+pub fn plural_category(language: Language, count: Int) -> String {
+  let n = if count < 0 { 0 - count } else { count }
+  if language == Language.Arabic {
+    if n == 0 { return String.from("zero") }
+    if n == 1 { return String.from("one") }
+    if n == 2 { return String.from("two") }
+    let part = n % 100
+    if part >= 3 && part <= 10 { return String.from("few") }
+    if part >= 11 { return String.from("many") }
+    return String.from("other")
+  }
+  if n == 1 { return String.from("one") }
+  return String.from("other")
+}
+
 fn arabic_digit(digit: Char, enabled: Bool) -> Char {
   if !enabled || digit < '0' || digit > '9' { return digit }
   return Char.from_int('٠'.to_int() + digit.to_int() - '0'.to_int())
+}
+
+/// Catalogs ordered from the most specific to the most general, such as es-MX, es and en. A key is read from the
+/// first catalog that has it, so a regional catalog only lists what differs.
+pub struct Bundle { catalogs: List<Catalog> }
+
+pub fn bundle() -> Bundle { return Bundle { catalogs: List<Catalog>.new() } }
+
+impl Bundle {
+  /// Appends a catalog after the ones already added. At most 8 catalogs.
+  fn add(mut self, catalog: Catalog) -> Bool {
+    if self.catalogs.len() >= 8 { return false }
+    self.catalogs.push(move catalog)
+    return true
+  }
+
+  fn message(view self, key: view String, fallback: view String) -> String {
+    for i in 0..self.catalogs.len() { if self.catalogs.at(i).has(key) { return self.catalogs.at(i).message(key, fallback) } }
+    return fallback.clone()
+  }
+
+  /// Counted phrase from the first catalog that defines `key.other` or the exact category.
+  fn counted(view self, key: view String, count: Int, fallback: view String) -> String {
+    for i in 0..self.catalogs.len() {
+      let c = self.catalogs.at(i)
+      if c.has("{key}.{plural_category(c.language, count)}") || c.has("{key}.other") { return c.counted(key, count, fallback) }
+    }
+    return fallback.clone()
+  }
 }

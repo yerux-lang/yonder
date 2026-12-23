@@ -12,6 +12,11 @@ then choose an output host. The same state and tests can run headlessly.
 | `Row`, `Column`, `Flex`, `Expanded`, `Stack` | `row`, `column`, `flex`, `expanded`, `stack` | Sizes use integer cells. Constraints go down and sizes come back up. |
 | `LayoutBuilder`, `SafeArea`, `GridView` | `by_width`, `inset_area`, `grid` or `matrix` | Supply breakpoints and safe insets from your app or host. |
 | `ListView.builder`, pinned header, `ScrollController` | `virtual_list`, `pinned_feed`, `scroll.Scroller` | Keep a controlled offset and fixed row height. Use `reveal` where Flutter uses `ensureVisible`. |
+| `ThemeData`, `WidgetState`, `Theme.of` | `themes`: `StateStyle`, `States`, `Themes.with` | Name each component style, override only the states that differ and shadow it in a child scope. |
+| `onGenerateRoute`, deep links | `links.router`, `Router.open` | Register patterns such as `/notes/:id`; the application reads the validated parameters. |
+| `FocusScope`, `FocusTraversalGroup` | `focusgroups` | Trap Tab inside a dialog with `enter` and restore the opener with `release`. |
+| `ScrollNotification`, `OverscrollNotification` | `Scroller.take_notifications` | Poll after each scroll to load more rows or show a back-to-top button. |
+| `Intl.plural`, `Localizations` fallback | `Catalog.counted`, `locale.bundle` | Put `key.one` and `key.other` in each catalog and list catalogs from specific to general. |
 | `Shortcuts`, `Actions` | `shortcuts.table`, `Shortcuts.press` | Bind chords to widget actions; the host reports the chord. |
 | `ReorderableListView`, `Dismissible`, `PageView` | `interactions` | Bind reorder handles, forward captured swipe events and keep the selected page in state. |
 | `CupertinoSwitch`, `CupertinoPicker`, `CupertinoActionSheet`, `CupertinoNavigationBar` | `adaptive` | Choose Cupertino or Material style when building the widget. Keep selection and visibility in app state. |

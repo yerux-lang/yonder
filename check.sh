@@ -109,6 +109,12 @@ for manifest in examples/*/yerux.toml; do
       "$temp/example" --write "$temp/notes.json"
       "$temp/example" --open "$temp/notes.json" > "$temp/reopened.ascii"
       grep -Fq 'Bring a notebook & charger' "$temp/reopened.ascii"
+      printf 'not json' > "$temp/corrupt.json"
+      if "$temp/example" --open "$temp/corrupt.json" > /dev/null 2> "$temp/corrupt.err"; then
+        printf 'corrupt notes unexpectedly opened\n' >&2
+        exit 1
+      fi
+      grep -Fq 'Invalid notes file' "$temp/corrupt.err"
     fi
   )
 done

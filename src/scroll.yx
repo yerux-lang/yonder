@@ -2,10 +2,10 @@
 import yonder as ui
 import std.math
 
-pub struct Scroller { count: Int, visible: Int, first: Int }
+pub struct Scroller { count: Int, visible: Int, first: Int, notes: List<String> }
 
 pub fn scroller(count: Int, visible: Int) -> Scroller {
-  return Scroller { count: math.max(0, count), visible: math.max(1, visible), first: 0 }
+  return Scroller { count: math.max(0, count), visible: math.max(1, visible), first: 0, notes: List<String>.new() }
 }
 
 impl Scroller {
@@ -23,11 +23,33 @@ impl Scroller {
     return self.first * 1000 / last
   }
 
+  fn note(mut self, name: view String) {
+    if self.notes.len() > 0 && self.notes.at(self.notes.len() - 1).eq(name) { return }
+    if self.notes.len() >= 16 { let _ = self.notes.remove(0) }
+    self.notes.push(name.clone())
+  }
+
+  /// Notifications since the last call, oldest first: `scroll` when the offset moved, `start` or `end` when it
+  /// reached an edge, `overscroll-start` or `overscroll-end` when a move was clamped at an edge. At most 16 are
+  /// kept and a repeat of the newest one is dropped.
+  fn take_notifications(mut self) -> List<String> {
+    let taken = self.notes.clone()
+    self.notes = List<String>.new()
+    return taken
+  }
+
   /// Moves to a first row, clamped. Returns whether the offset changed.
   fn jump_to(mut self, first: Int) -> Bool {
     let next = math.clamp(first, 0, self.last_first())
     let changed = next != self.first
+    if !changed && first < 0 { self.note("overscroll-start") }
+    if !changed && first > self.last_first() { self.note("overscroll-end") }
     self.first = next
+    if changed {
+      self.note("scroll")
+      if next == 0 { self.note("start") }
+      if next == self.last_first() { self.note("end") }
+    }
     return changed
   }
 

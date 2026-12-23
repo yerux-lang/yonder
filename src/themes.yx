@@ -1,0 +1,94 @@
+// Component themes with interactive state styles. A style says how a component looks when idle and when it is
+// hovered, focused, selected, pressed or disabled. Styles are inherited by name: a nested scope shadows its parent.
+import yonder as ui
+import bindings
+
+/// The interaction flags the host or the application knows about one component.
+pub struct States { hovered: Bool, focused: Bool, selected: Bool, pressed: Bool, disabled: Bool }
+
+pub fn idle() -> States { return States { hovered: false, focused: false, selected: false, pressed: false, disabled: false } }
+
+pub struct Look { fill: ui.Ink, text: ui.Ink, face: ui.Face }
+
+derive Clone for Look
+
+pub fn look(fill: ui.Ink, text: ui.Ink) -> Look { return Look { fill: fill, text: text, face: ui.body_face() } }
+
+/// How one component looks in each state. A state without an override falls back to `base`.
+pub struct StateStyle {
+  base: Look,
+  hovered: Option<Look>,
+  focused: Option<Look>,
+  selected: Option<Look>,
+  pressed: Option<Look>,
+  disabled: Option<Look>,
+}
+
+derive Clone for StateStyle
+
+pub fn style(base: Look) -> StateStyle {
+  return StateStyle { base: base, hovered: None, focused: None, selected: None, pressed: None, disabled: None }
+}
+
+impl StateStyle {
+  fn when_hovered(mut self, value: Look) { self.hovered = Some(value) }
+  fn when_focused(mut self, value: Look) { self.focused = Some(value) }
+  fn when_selected(mut self, value: Look) { self.selected = Some(value) }
+  fn when_pressed(mut self, value: Look) { self.pressed = Some(value) }
+  fn when_disabled(mut self, value: Look) { self.disabled = Some(value) }
+
+  /// Precedence: disabled, pressed, selected, focused, hovered, then the base look.
+  fn resolve(view self, states: view States) -> Look {
+    if states.disabled && self.disabled.is_some() { return self.disabled.unwrap() }
+    if states.pressed && self.pressed.is_some() { return self.pressed.unwrap() }
+    if states.selected && self.selected.is_some() { return self.selected.unwrap() }
+    if states.focused && self.focused.is_some() { return self.focused.unwrap() }
+    if states.hovered && self.hovered.is_some() { return self.hovered.unwrap() }
+    return self.base
+  }
+}
+
+/// A scope of component styles. Names are short component names such as "button" or "chip".
+pub struct Themes { inherited: bindings.Scope<StateStyle> }
+
+/// Defaults: buttons dim when disabled, invert while pressed and underline when focused.
+pub fn standard() -> Themes {
+  let base = look(ui.Ink.Primary, ui.Ink.OnPrimary)
+  let focus_face = ui.Face { pixels: 13, bold: true, italic: false, underline: true }
+  var button = style(base)
+  button.when_pressed(look(ui.Ink.OnPrimary, ui.Ink.Primary))
+  button.when_disabled(look(ui.Ink.Outline, ui.Ink.Surface))
+  button.when_focused(Look { fill: ui.Ink.Primary, text: ui.Ink.OnPrimary, face: focus_face })
+  var themes = Themes { inherited: bindings.environment<StateStyle>() }
+  themes = themes.with("button", button)
+  return move themes
+}
+
+impl Themes {
+  /// A child scope that shadows `name`. The receiver is unchanged.
+  fn with(view self, name: view String, value: StateStyle) -> Themes {
+    return Themes { inherited: self.inherited.extend(name, move value) }
+  }
+
+  /// The nearest style for `name`, or a plain primary look when none was provided.
+  fn lookup(view self, name: view String) -> StateStyle {
+    return self.inherited.read(name).unwrap_or(style(look(ui.Ink.Primary, ui.Ink.OnPrimary)))
+  }
+
+  fn resolve(view self, name: view String, states: view States) -> Look {
+    return self.lookup(name).resolve(states)
+  }
+
+  /// A button drawn with the style of the "button" component for the given states.
+  /// A disabled button keeps its caption but has no action, so it is neither focusable nor pressable.
+  fn button(view self, caption: view String, action: view String, states: view States) -> ui.Widget {
+    let chosen = self.resolve("button", states)
+    var colors = ui.material()
+    colors.primary = chosen.fill
+    colors.on_primary = chosen.text
+    var result = ui.elevated_button(colors, caption, if states.disabled { String.new() } else { action.clone() })
+    result.face = chosen.face
+    if states.disabled { result.role = ui.Role.Text }
+    return move result
+  }
+}

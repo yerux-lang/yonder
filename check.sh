@@ -11,8 +11,6 @@ fi
 temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
 diff -u docs/API.txt <(bash tools/api.sh)
-bash tools/sync_yolk.sh --check
-python3 -I tools/font_data.py --check
 yerux lock --locked
 yerux test --native tests
 python3 tools/dev_smoke.py

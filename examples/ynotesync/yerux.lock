@@ -19,8 +19,10 @@ dependencies = []
 [[package]]
 name = "yolk"
 version = "0.1.0"
-kind = "path"
-source = "../../vendor/yolk"
+kind = "git"
+source = "https://github.com/yerux-lang/yolk.git"
+tag = "v0.1.0"
+rev = "c33a406fe010c31b13462b16a290b44e0b7391f7"
 dependencies = []
 
 [[package]]

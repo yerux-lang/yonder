@@ -48,7 +48,7 @@ x86-64 (AMD Ryzen 5 4600H), Yerux 3.2.7 native backend, three runs agreed within
 
 The dirty-region tile is the cheap path: `display_region` followed by `pixels_region` stays well under the 16 ms
 budget, and the full frame is under 100 ms. Drawing cost grows with the number of covered pixels and text runs;
-every Yolk cap still applies (see `vendor/yolk`'s limits), and a draw step that exceeds one is skipped and counted.
+every Yolk cap still applies (see the Yolk package's limits), and a draw step that exceeds one is skipped and counted.
 
 ## 1.0.0 measurements
 

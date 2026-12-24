@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `ui.flex_aligned` with `MainAxis` (Start, Center, End, Between, Around, Evenly) and `CrossAxis` (Start, Center, End,
+  Stretch) for rows and columns; `row`, `column` and `flex` are unchanged.
+- Add `kit`: `spacer`, `center`, `visibility`, `stack_aligned`, `divider`, `vertical_divider`, `separated`, `card`, `badge`,
+  `avatar`, `list_tile`, `switch_tile`, `outlined_button`, `text_button`, `icon_button`, `segmented`, `slider_field` and
+  `spinner`, with layout tests and a pixel golden (`tests/golden/kit.png`; set `YONDER_UPDATE_GOLDEN=1` to rewrite it).
 - Add the pixel renderer, built on the Yolk drawing engine: `painting.pixels`, `painting.pixels_region` (dirty-region
   tiles), `painting.png` and `painting.compare_png` draw a display list into RGBA pixels (8 by 16 per cell) with fills,
   anti-aliased paths and strokes, linear and radial gradients, path clips, scaled PNG images, opacity groups as

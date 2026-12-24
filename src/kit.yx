@@ -1,0 +1,147 @@
+import yonder as ui
+import std.math
+
+/// Flexible empty space inside a row or column.
+pub fn spacer(weight: Int) -> ui.Widget {
+  return ui.expanded(weight, ui.sized_box(0, 0, ui.text("")))
+}
+
+/// Place a child in the middle of the space it is given.
+pub fn center(child: ui.Widget) -> ui.Widget {
+  return ui.align(ui.Alignment.Center, ui.Alignment.Center, move child)
+}
+
+/// A thin horizontal rule `length` cells long in the outline color.
+pub fn divider(theme: ui.Theme, length: Int) -> ui.Widget {
+  return ui.sized_box(length, 1, ui.container(theme.outline, ui.text("")))
+}
+
+/// A thin vertical rule `length` cells tall in the outline color.
+pub fn vertical_divider(theme: ui.Theme, length: Int) -> ui.Widget {
+  return ui.sized_box(1, length, ui.container(theme.outline, ui.text("")))
+}
+
+/// Put a divider of `length` cells between neighboring children of a column.
+pub fn separated(theme: ui.Theme, children: List<ui.Widget>, length: Int) -> ui.Widget {
+  var all = List<ui.Widget>.new()
+  var first = true
+  for child in move children {
+    if !first { all.push(divider(theme, length)) }
+    first = false
+    all.push(move child)
+  }
+  return ui.column(move all, 0)
+}
+
+/// A padded surface with an outline border drawn by a one-cell frame.
+pub fn card(theme: ui.Theme, child: ui.Widget) -> ui.Widget {
+  let inner = ui.container(theme.surface, ui.padding(1, move child))
+  return ui.container(theme.outline, ui.padding(1, move inner))
+}
+
+/// A small count or status marker next to a child.
+pub fn badge(theme: ui.Theme, child: ui.Widget, count: Int) -> ui.Widget {
+  var parts = List<ui.Widget>.new()
+  parts.push(move child)
+  if count > 0 {
+    var shown = "{count}"
+    if count > 99 { shown = String.from("99+") }
+    parts.push(ui.container(theme.primary, ui.colored_text(" {shown} ", theme.on_primary)))
+  }
+  return ui.row(move parts, 1)
+}
+
+/// A circle-like avatar showing up to two initials.
+pub fn avatar(theme: ui.Theme, label: view String) -> ui.Widget {
+  let initials = ui.container(theme.primary, ui.colored_text("({ui_initials(label)})", theme.on_primary))
+  return ui.semantic(ui.Role.Image, label, move initials)
+}
+
+fn ui_initials(label: view String) -> String {
+  var result = String.new()
+  var take = true
+  for part in label.split(" ") {
+    if part.is_empty() { continue }
+    if result.len() < 2 && take { result = "{result}{part.slice(0, 1)}" }
+  }
+  return result
+}
+
+/// A list row with optional leading and trailing widgets and a subtitle. An empty action makes it inert.
+pub fn list_tile(theme: ui.Theme, title: view String, subtitle: view String, leading: ui.Widget, trailing: ui.Widget, action: view String) -> ui.Widget {
+  var middle = List<ui.Widget>.new()
+  if action.is_empty() { middle.push(ui.text(title)) } else { middle.push(ui.choice(theme, title, title, action, title, ui.Role.Button, false)) }
+  if !subtitle.is_empty() { middle.push(ui.colored_text(subtitle, theme.outline)) }
+  var parts = List<ui.Widget>.new()
+  parts.push(move leading)
+  parts.push(ui.expanded(1, ui.column(move middle, 0)))
+  parts.push(move trailing)
+  return ui.row(move parts, 1)
+}
+
+/// A list row that toggles a boolean setting.
+pub fn switch_tile(theme: ui.Theme, title: view String, subtitle: view String, action: view String, on: Bool) -> ui.Widget {
+  return list_tile(theme, title, subtitle, ui.text(""), ui.setting_toggle(theme, title, action, on), "")
+}
+
+/// A button with an outline fill instead of the primary fill.
+pub fn outlined_button(theme: ui.Theme, caption: view String, action: view String) -> ui.Widget {
+  var result = ui.elevated_button(theme, caption, action)
+  result.fill = theme.outline
+  return move result
+}
+
+/// A button without a filled background.
+pub fn text_button(theme: ui.Theme, caption: view String, action: view String) -> ui.Widget {
+  var result = ui.elevated_button(theme, caption, action)
+  result.fill = ui.Ink.Clear
+  result.ink = theme.on_surface
+  return move result
+}
+
+/// A one-glyph button whose accessible name is `label`.
+pub fn icon_button(theme: ui.Theme, glyph: view String, label: view String, action: view String) -> ui.Widget {
+  return ui.labeled(label, text_button(theme, "[{glyph}]", action))
+}
+
+/// A row of mutually exclusive buttons. Each item's action is its value.
+pub fn segmented(theme: ui.Theme, items: view List<ui.Tab>, selected: view String) -> ui.Widget {
+  var parts = List<ui.Widget>.new()
+  for i in 0..items.len() {
+    let item = items.at(i)
+    let on = item.action.eq(selected)
+    let caption = if on { "[{item.label}]" } else { " {item.label} " }
+    parts.push(ui.keyed(item.action, ui.choice(theme, caption, item.label, item.action, item.action, ui.Role.Radio, on)))
+  }
+  return ui.row(move parts, 0)
+}
+
+/// A discrete slider with its current value written beside it.
+pub fn slider_field(theme: ui.Theme, label: view String, action: view String, width: Int, steps: Int, value: Int) -> ui.Widget {
+  let shown = math.clamp(value, 0, steps)
+  var parts = List<ui.Widget>.new()
+  parts.push(ui.text(label))
+  parts.push(ui.range_track(theme, label, action, width, steps, value))
+  parts.push(ui.text("{shown}/{steps}"))
+  return ui.row(move parts, 1)
+}
+
+/// Keep the child mounted and measured only while visible. A hidden child takes no space.
+pub fn visibility(visible: Bool, child: ui.Widget) -> ui.Widget {
+  if visible { return child }
+  return ui.sized_box(0, 0, ui.text(""))
+}
+
+/// A busy marker that advances with a host tick.
+pub fn spinner(theme: ui.Theme, label: view String, tick: Int) -> ui.Widget {
+  let frames = ["|", "/", "-", "\\"]
+  let phase = math.max(0, tick) % frames.len()
+  return ui.semantic(ui.Role.Status, label, ui.colored_text(frames[phase], theme.primary))
+}
+
+/// Align each child inside the same space. Later children paint on top. Needs a bounded parent.
+pub fn stack_aligned(horizontal: ui.Alignment, vertical: ui.Alignment, children: List<ui.Widget>) -> ui.Widget {
+  var layers = List<ui.Widget>.new()
+  for child in move children { layers.push(ui.align(horizontal, vertical, move child)) }
+  return ui.stack(move layers)
+}

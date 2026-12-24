@@ -37,6 +37,9 @@ for the tree, input, form, renderer and state APIs.
   Lay children out left to right with a gap between them.
 - `column(children: List<Widget>, gap: Int) -> Widget`
   Lay children out from top to bottom.
+- `flex_aligned(horizontal: Bool, children: List<Widget>, gap: Int, main: MainAxis, cross: CrossAxis) -> Widget`
+  Choose how free space is shared along the main axis (Start, Center, End, Between, Around, Evenly; any value other
+  than Start fills a bounded extent) and where children sit across it (Start, Center, End, Stretch).
 - `flex(horizontal: Bool, children: List<Widget>, gap: Int) -> Widget`
   Choose the main axis at runtime and distribute surplus space to expanded children.
 - `painted_board(width: Int, height: Int, paint: view fn(Size) -> vector.Picture) -> Widget`
@@ -105,6 +108,17 @@ for the tree, input, form, renderer and state APIs.
   Lay out a bar above a body on a themed surface.
 - `route_view(nav: view Navigator, screen: Widget) -> Widget`
   Wrap the current screen in the navigator’s transition region.
+
+## `kit`
+
+- `spacer(weight)`, `center(child)`, `visibility(visible, child)` and `stack_aligned(horizontal, vertical, children)`
+  fill, center, hide or align children. A hidden child takes no space.
+- `divider(theme, length)`, `vertical_divider(theme, length)` and `separated(theme, children, length)` draw outline rules.
+- `card(theme, child)`, `badge(theme, child, count)` (shows `99+` above 99) and `avatar(theme, label)` (two initials).
+- `list_tile(theme, title, subtitle, leading, trailing, action)` and `switch_tile(theme, title, subtitle, action, on)`.
+- `outlined_button`, `text_button`, `icon_button(theme, glyph, label, action)` and `segmented(theme, items, selected)`.
+- `slider_field(theme, label, action, width, steps, value)` writes the value beside a discrete track;
+  `spinner(theme, label, tick)` advances with a host tick.
 
 ## `controls`
 

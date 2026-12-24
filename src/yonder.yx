@@ -286,6 +286,27 @@ pub fn row(children: List<Widget>, gap: Int) -> Widget { return flex(true, move 
 
 pub fn column(children: List<Widget>, gap: Int) -> Widget { return flex(false, move children, gap) }
 
+/// Distribution of free space along a row or column that has no expanded child.
+pub enum MainAxis { Start, Center, End, Between, Around, Evenly }
+
+/// Placement across a row or column. Stretch gives every child the greatest cross size.
+pub enum CrossAxis { Start, Center, End, Stretch }
+
+/// A row or column with main-axis distribution and cross-axis placement. A main axis other than Start
+/// takes the whole available extent when it is bounded.
+pub fn flex_aligned(horizontal: Bool, children: List<Widget>, gap: Int, main: MainAxis, cross: CrossAxis) -> Widget {
+  var result = flex(horizontal, move children, gap)
+  if main == MainAxis.Center { result.offset = 1 }
+  if main == MainAxis.End { result.offset = 2 }
+  if main == MainAxis.Between { result.offset = 3 }
+  if main == MainAxis.Around { result.offset = 4 }
+  if main == MainAxis.Evenly { result.offset = 5 }
+  if cross == CrossAxis.Center { result.horizontal = Alignment.Center }
+  if cross == CrossAxis.End { result.horizontal = Alignment.End }
+  if cross == CrossAxis.Stretch { result.height = 1 }
+  return move result
+}
+
 pub fn flex(horizontal: Bool, children: List<Widget>, gap: Int) -> Widget {
   var kind = Kind.Column
   if horizontal { kind = Kind.Row }
@@ -847,6 +868,50 @@ fn layout_flex(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObje
   let extent = math.max(0, cursor - w.amount)
   var size = fit(c, greatest_cross, extent)
   if horizontal { size = fit(c, extent, greatest_cross) }
+  if w.height == 1 {
+    // Stretch: lay every child out again at the greatest cross size.
+    var again = List<RenderObject>.new()
+    for i in 0..children.len() {
+      let main = main_extent(children.at(i).bounds, horizontal)
+      var cc = constraints(size.width, size.width, main, main)
+      if horizontal { cc = constraints(main, main, size.height, size.height) }
+      var rendered = layout(w.children.at(i), e.children.at(i), cc)
+      if horizontal { rendered.bounds.x = children.at(i).bounds.x } else { rendered.bounds.y = children.at(i).bounds.y }
+      again.push(move rendered)
+    }
+    children = move again
+  }
+  if w.horizontal != Alignment.Start {
+    for i in 0..children.len() {
+      if horizontal {
+        children[i].bounds.y = aligned(w.horizontal, size.height - children.at(i).bounds.height)
+      } else {
+        children[i].bounds.x = aligned(w.horizontal, size.width - children.at(i).bounds.width)
+      }
+    }
+  }
+  if w.offset != 0 && available < 4096 {
+    let count = children.len()
+    let free = math.max(0, available - extent)
+    var lead = 0
+    var between = 0
+    if w.offset == 1 { lead = free / 2 }
+    if w.offset == 2 { lead = free }
+    if w.offset == 3 && count > 1 { between = free / (count - 1) }
+    if w.offset == 4 && count > 0 {
+      between = free / count
+      lead = between / 2
+    }
+    if w.offset == 5 {
+      between = free / (count + 1)
+      lead = between
+    }
+    for i in 0..count {
+      let shift = lead + i * between
+      if horizontal { children[i].bounds.x = children.at(i).bounds.x + shift } else { children[i].bounds.y = children.at(i).bounds.y + shift }
+    }
+    if horizontal { size = fit(c, available, size.height) } else { size = fit(c, size.width, available) }
+  }
   return render_box(w, e.id, size, move children)
 }
 

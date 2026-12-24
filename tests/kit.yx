@@ -1,0 +1,183 @@
+import kit
+import test as harness
+import painting
+import typeface
+import yonder as ui
+import std.env
+import std.fs
+
+fn item(label: view String, action: view String) -> ui.Tab {
+  return ui.Tab { label: String.from(label), action: String.from(action) }
+}
+
+fn small(label: view String) -> ui.Widget { return ui.sized_box(label.len(), 1, ui.container(ui.Ink.Primary, ui.text(label))) }
+
+fn one(widget: ui.Widget) -> List<ui.Widget> {
+  var list = List<ui.Widget>.new()
+  list.push(move widget)
+  return move list
+}
+
+fn three() -> List<ui.Widget> {
+  var list = List<ui.Widget>.new()
+  list.push(small("aa"))
+  list.push(ui.sized_box(2, 3, ui.container(ui.Ink.Outline, ui.text(""))))
+  list.push(small("c"))
+  return move list
+}
+
+fn x_of(frame: view ui.Tree, index: Int) -> Int { return frame.render.children.at(0).children.at(index).bounds.x }
+
+fn y_of(frame: view ui.Tree, index: Int) -> Int { return frame.render.children.at(0).children.at(index).bounds.y }
+
+test "main axis distribution spreads free space in a row" {
+  let start = ui.tree(ui.sized_box(20, 3, ui.flex_aligned(true, three(), 0, ui.MainAxis.Start, ui.CrossAxis.Start)), 20, 3)
+  assert(x_of(start, 0) == 0 && x_of(start, 1) == 2 && x_of(start, 2) == 4)
+  let end = ui.tree(ui.sized_box(20, 3, ui.flex_aligned(true, three(), 0, ui.MainAxis.End, ui.CrossAxis.Start)), 20, 3)
+  assert(x_of(end, 0) == 15 && x_of(end, 2) == 19)
+  let middle = ui.tree(ui.sized_box(20, 3, ui.flex_aligned(true, three(), 0, ui.MainAxis.Center, ui.CrossAxis.Start)), 20, 3)
+  assert(x_of(middle, 0) == 7 && x_of(middle, 2) == 11)
+  let between = ui.tree(ui.sized_box(20, 3, ui.flex_aligned(true, three(), 0, ui.MainAxis.Between, ui.CrossAxis.Start)), 20, 3)
+  assert(x_of(between, 0) == 0 && x_of(between, 1) == 9 && x_of(between, 2) == 18)
+  let evenly = ui.tree(ui.sized_box(20, 3, ui.flex_aligned(true, three(), 0, ui.MainAxis.Evenly, ui.CrossAxis.Start)), 20, 3)
+  assert(x_of(evenly, 0) == 3 && x_of(evenly, 1) == 8 && x_of(evenly, 2) == 13)
+  let around = ui.tree(ui.sized_box(20, 3, ui.flex_aligned(true, three(), 0, ui.MainAxis.Around, ui.CrossAxis.Start)), 20, 3)
+  assert(x_of(around, 0) == 2 && x_of(around, 1) == 9 && x_of(around, 2) == 16)
+}
+
+test "cross axis placement centers, ends and stretches children" {
+  let centered = ui.tree(ui.sized_box(20, 3, ui.flex_aligned(true, three(), 0, ui.MainAxis.Start, ui.CrossAxis.Center)), 20, 3)
+  assert(y_of(centered, 0) == 1 && y_of(centered, 1) == 0)
+  let ended = ui.tree(ui.sized_box(20, 3, ui.flex_aligned(true, three(), 0, ui.MainAxis.Start, ui.CrossAxis.End)), 20, 3)
+  assert(y_of(ended, 0) == 2 && y_of(ended, 2) == 2)
+  let stretched = ui.tree(ui.sized_box(20, 3, ui.flex_aligned(true, three(), 0, ui.MainAxis.Start, ui.CrossAxis.Stretch)), 20, 3)
+  assert(stretched.render.children.at(0).children.at(0).bounds.height == 3)
+  assert(stretched.render.children.at(0).children.at(2).bounds.height == 3)
+  assert(x_of(stretched, 2) == 4)
+  let column = ui.tree(ui.sized_box(10, 9, ui.flex_aligned(false, three(), 1, ui.MainAxis.Center, ui.CrossAxis.End)), 10, 9)
+  assert(y_of(column, 0) == 1 && y_of(column, 1) == 3 && y_of(column, 2) == 7)
+  assert(x_of(column, 0) == 8 && x_of(column, 1) == 8 && x_of(column, 2) == 9)
+}
+
+test "the default row and column are unchanged by the new options" {
+  let plain = ui.tree(ui.row(three(), 1), 20, 3)
+  assert(plain.render.children.at(1).bounds.x == 3 && plain.render.children.at(2).bounds.x == 6 && plain.render.children.at(0).bounds.y == 0)
+}
+
+test "spacer pushes siblings apart and divider has the requested size" {
+  let theme = ui.material()
+  var parts = List<ui.Widget>.new()
+  parts.push(small("L"))
+  parts.push(kit.spacer(1))
+  parts.push(small("R"))
+  let frame = ui.tree(ui.sized_box(12, 1, ui.row(move parts, 0)), 12, 1)
+  assert(x_of(frame, 0) == 0 && x_of(frame, 2) == 11)
+  let rule = ui.tree(ui.align(ui.Alignment.Start, ui.Alignment.Start, kit.divider(theme, 7)), 12, 3)
+  assert(rule.render.children.at(0).bounds.width == 7 && rule.render.children.at(0).bounds.height == 1)
+  let tall = ui.tree(ui.align(ui.Alignment.Start, ui.Alignment.Start, kit.vertical_divider(theme, 5)), 12, 8)
+  assert(tall.render.children.at(0).bounds.width == 1 && tall.render.children.at(0).bounds.height == 5)
+}
+
+test "separated inserts one divider between neighbors" {
+  let theme = ui.material()
+  let frame = ui.tree(kit.separated(theme, three(), 6), 20, 20)
+  assert(frame.render.children.len() == 5)
+  assert(frame.render.children.at(1).bounds.width == 6 && frame.render.children.at(1).bounds.y == 1)
+  assert(frame.render.children.at(3).bounds.y == 5)
+  assert(kit.separated(theme, List<ui.Widget>.new(), 4).children.is_empty())
+}
+
+test "center, card and visibility size their content" {
+  let theme = ui.material()
+  let middle = ui.tree(kit.center(small("abcd")), 10, 5)
+  assert(middle.render.children.at(0).bounds.x == 3 && middle.render.children.at(0).bounds.y == 2)
+  let boxed = ui.tree(ui.align(ui.Alignment.Start, ui.Alignment.Start, kit.card(theme, small("abcd"))), 20, 10)
+  assert(boxed.render.children.at(0).bounds.width == 8 && boxed.render.children.at(0).bounds.height == 5)
+  let hidden = ui.tree(ui.row(one(kit.visibility(false, small("zz"))), 0), 10, 2)
+  assert(hidden.render.children.at(0).bounds.width == 0)
+  let shown = ui.tree(ui.row(one(kit.visibility(true, small("zz"))), 0), 10, 2)
+  assert(shown.render.children.at(0).bounds.width == 2)
+}
+
+test "list tiles, segmented buttons and sliders are reachable by label and action" {
+  let theme = ui.material()
+  var scene = harness_scene(30, 8)
+  var rows = List<ui.Widget>.new()
+  rows.push(kit.list_tile(theme, "Inbox", "3 unread", kit.avatar(theme, "Ada Lovelace"), kit.badge(theme, ui.text(""), 120), "open"))
+  rows.push(kit.switch_tile(theme, "Sync", "", "sync", true))
+  var tabs = List<ui.Tab>.new()
+  tabs.push(item("Day", "day"))
+  tabs.push(item("Week", "week"))
+  rows.push(kit.segmented(theme, tabs, "week"))
+  rows.push(kit.slider_field(theme, "Vol", "vol", 10, 4, 9))
+  scene.pump_widget(ui.column(move rows, 0))
+  assert(scene.tree.locate("open").is_some() && scene.tree.locate("sync").is_some())
+  assert(scene.tree.locate("day").is_some() && scene.tree.locate("week").is_some() && scene.tree.locate("vol").is_some())
+  assert(scene.shows("3 unread") && scene.shows("(AL)") && scene.shows("99+") && scene.shows("4/4"))
+  assert(scene.shows("[Week]") && !scene.shows("[Day]"))
+}
+
+test "inert tiles, buttons and spinner phases" {
+  let theme = ui.material()
+  let tile = ui.tree(kit.list_tile(theme, "Static", "", ui.text(""), ui.text(""), ""), 20, 2)
+  assert(tile.locate("").is_none() || tile.locate("open").is_none())
+  var scene = harness_scene(20, 2)
+  scene.pump_widget(kit.spinner(theme, "Loading", 5))
+  assert(scene.shows("/"))
+  scene.pump_widget(kit.spinner(theme, "Loading", -3))
+  assert(scene.shows("|"))
+  scene.pump_widget(kit.icon_button(theme, "x", "Close", "close"))
+  assert(scene.shows("[x]") && scene.tree.locate("close").is_some())
+}
+
+fn showcase() -> ui.Widget {
+  let theme = ui.material()
+  var parts = List<ui.Widget>.new()
+  parts.push(ui.flex_aligned(true, header(theme), 1, ui.MainAxis.Between, ui.CrossAxis.Center))
+  parts.push(kit.divider(theme, 38))
+  parts.push(kit.card(theme, ui.column(body(theme), 0)))
+  parts.push(kit.slider_field(theme, "Vol", "vol", 14, 4, 3))
+  var tabs = List<ui.Tab>.new()
+  tabs.push(item("Day", "day"))
+  tabs.push(item("Week", "week"))
+  parts.push(kit.segmented(theme, tabs, "week"))
+  parts.push(ui.flex_aligned(true, buttons(theme), 1, ui.MainAxis.End, ui.CrossAxis.Stretch))
+  return ui.container(theme.surface, ui.column(move parts, 1))
+}
+
+fn header(theme: ui.Theme) -> List<ui.Widget> {
+  var list = List<ui.Widget>.new()
+  list.push(kit.avatar(theme, "Ada Lovelace"))
+  list.push(ui.text("Inbox"))
+  list.push(kit.badge(theme, ui.text("Mail"), 7))
+  return move list
+}
+
+fn body(theme: ui.Theme) -> List<ui.Widget> {
+  var list = List<ui.Widget>.new()
+  list.push(kit.list_tile(theme, "Notes", "12 items", ui.text("#"), ui.text(">"), "notes"))
+  list.push(kit.switch_tile(theme, "Sync", "", "sync", true))
+  return move list
+}
+
+fn buttons(theme: ui.Theme) -> List<ui.Widget> {
+  var list = List<ui.Widget>.new()
+  list.push(kit.text_button(theme, "Cancel", "cancel"))
+  list.push(kit.outlined_button(theme, "Later", "later"))
+  list.push(ui.elevated_button(theme, "Save", "save"))
+  return move list
+}
+
+fn harness_scene(width: Int, height: Int) -> harness.SceneTester { return harness.tester(width, height) }
+
+test "the kit showcase matches its pixel golden" {
+  let display = painting.display(ui.tree(showcase(), 40, 20).render)
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  if env.get("YONDER_UPDATE_GOLDEN").is_some() {
+    let bytes = painting.png(display, painting.light(), face, glyphs).unwrap()
+    let _ = fs.write_bytes("tests/golden/kit.png", bytes)
+  }
+  assert(painting.compare_png(display, painting.light(), face, glyphs, "tests/golden/kit.png").is_ok())
+  assert(painting.pixels(display, painting.light(), face, glyphs).unwrap().skipped == 0)
+}

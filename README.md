@@ -374,7 +374,7 @@ fn main() {
 ```
 
 Yolk is a git dependency pinned to a tag: `yerux.toml` declares
-`yolk = { git = "https://github.com/yerux-lang/yolk.git", tag = "v0.1.0" }` and `yerux.lock` records the resolved
+`yolk = { git = "https://github.com/yerux-lang/yolk.git", tag = "v0.2.0" }` and `yerux.lock` records the resolved
 revision (`yerux lock --locked` in `check.sh` fails if they disagree). To update Yolk, run
 `yerux add yolk --git https://github.com/yerux-lang/yolk.git --tag <new tag>` and commit both files.
 

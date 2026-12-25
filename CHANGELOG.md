@@ -13,7 +13,7 @@
   layers, and TrueType text measured and drawn in pixels. The text and SVG outputs are byte for byte unchanged.
 - Add `typeface`: the embedded free font (a Liberation Sans subset under the SIL Open Font License 1.1), `font_from`
   for other TrueType files, a glyph cache capped at 4 MiB and `measure` / `line_height` in pixels.
-- Depend on Yolk as a git dependency pinned to tag `v0.2.0` in `yerux.toml`; the embedded font text lives in
+- Depend on Yolk as a git dependency pinned to tag `v0.2.1` in `yerux.toml`; the embedded font text lives in
   `src/fontdata.yx` with its licence in `licenses/OFL.txt`.
 - `vector.Trace.path` and `vector.Pigment.paint` adapt the public vector types to Yolk paths and shaders
   (`vector.mapping` places local pixels on the device). `raster.png` now validates headers with Yolk's PNG reader, which

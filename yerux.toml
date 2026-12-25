@@ -3,4 +3,4 @@ name = "yonder"
 version = "1.0.0"
 
 [dependencies]
-yolk = { git = "https://github.com/yerux-lang/yolk.git", tag = "v0.2.0" }
+yolk = { git = "https://github.com/yerux-lang/yolk.git", tag = "v0.2.1" }

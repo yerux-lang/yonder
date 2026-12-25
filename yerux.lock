@@ -6,9 +6,9 @@ dependencies = ["yolk"]
 
 [[package]]
 name = "yolk"
-version = "0.2.0"
+version = "0.2.1"
 kind = "git"
 source = "https://github.com/yerux-lang/yolk.git"
-tag = "v0.2.0"
-rev = "01f88b3f134e1a71e383434cea31bf3f5d8c4372"
+tag = "v0.2.1"
+rev = "62ece9f8e736582ac317a6eb7d1ada25fcecb05e"
 dependencies = []

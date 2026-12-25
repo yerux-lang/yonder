@@ -356,25 +356,35 @@ textwork: enum Direction { Left, Right, Up, Down, Start, End }
 textwork: fn editing(initial: view String) -> Editor
 textwork: fn editor(content: view String) -> Editor
 textwork: fn editor_view(state: view Editor, theme: ui.Theme, label: view String, action: view String, rows: Int, columns: Int, focused: Bool) -> ui.Widget
+textwork: fn line_view(state: view Editor, theme: ui.Theme, label: view String, action: view String, columns: Int, focused: Bool) -> ui.Widget
+textwork: fn memory_clipboard() -> MemoryClipboard
 textwork: fn run(content: view String, ink: ui.Ink, face: ui.Face) -> Run
 textwork: fn soft_lines(content: view String, columns: Int) -> List<String>
 textwork: fn styled_line(runs: view List<Run>) -> ui.Widget
 textwork: fn wrapped_text(content: view String, columns: Int, ink: ui.Ink, face: ui.Face, family: ui.FontFamily) -> ui.Widget
+textwork: impl Clipboard for MemoryClipboard
 textwork: impl Editor.fn backspace(mut self)
+textwork: impl Editor.fn copy_to<C: Clipboard>(view self, board: mut C) -> Bool
 textwork: impl Editor.fn cursor(view self) -> Cursor
+textwork: impl Editor.fn cut_to<C: Clipboard>(mut self, board: mut C) -> Bool
 textwork: impl Editor.fn delete_forward(mut self)
 textwork: impl Editor.fn navigate(mut self, direction: Direction, extend: Bool)
+textwork: impl Editor.fn paste_from<C: Clipboard>(mut self, board: view C) -> Bool
+textwork: impl Editor.fn paste_line_from<C: Clipboard>(mut self, board: view C) -> Bool
 textwork: impl Editor.fn place(mut self, row: Int, column: Int, extend: Bool)
 textwork: impl Editor.fn replace(mut self, replacement: view String)
 textwork: impl Editor.fn reveal(mut self, rows: Int, columns: Int)
 textwork: impl Editor.fn scroll(mut self, rows: Int, columns: Int)
 textwork: impl Editor.fn select(mut self, anchor: Int, caret: Int)
+textwork: impl Editor.fn select_all(mut self)
 textwork: impl Editor.fn selected(view self) -> String
 textwork: impl Editor.fn set_text(mut self, content: view String)
 textwork: impl Editor.fn text(view self) -> String
 textwork: struct Cursor { row: Int, column: Int }
 textwork: struct Editor { content: String, caret: Int, anchor: Int, top: Int, left: Int, preferred_column: Int, }
+textwork: struct MemoryClipboard { held: String }
 textwork: struct Run { content: String, ink: ui.Ink, face: ui.Face }
+textwork: trait Clipboard { fn read(view self) -> String fn write(mut self, content: view String) }
 themes: derive Clone for Look
 themes: derive Clone for StateStyle
 themes: fn idle() -> States
@@ -517,12 +527,14 @@ yonder: fn sized_box(width: Int, height: Int, child: Widget) -> Widget
 yonder: fn stack(children: List<Widget>) -> Widget
 yonder: fn styled_text(caption: view String, ink: Ink, face: Face) -> Widget
 yonder: fn table(headers: view List<String>, rows: view List<List<String>>) -> Widget
+yonder: fn table_sized(headers: view List<String>, rows: view List<List<String>>, widths: view List<Int>) -> Widget
 yonder: fn tabs(theme: Theme, items: view List<Tab>, selected: view String) -> Widget
 yonder: fn tap<S: StatefulWidget>(state: mut S, nav: mut Navigator, ui: mut Tree, x: Int, y: Int) -> Bool
 yonder: fn text(caption: view String) -> Widget
 yonder: fn text_field(theme: Theme, key: view String, caption: view String, action: view String) -> Widget
 yonder: fn tree(root: view Widget, width: Int, height: Int) -> Tree
 yonder: fn virtual_list(count: Int, first: Int, visible_rows: Int, row_height: Int, build: view fn(Int) -> Widget) -> Widget
+yonder: fn wrap_aligned(items: List<Widget>, column_gap: Int, line_gap: Int, alignment: Alignment, cross: CrossAxis) -> Widget
 yonder: fn wrap_lines(items: List<Widget>, column_gap: Int, line_gap: Int, alignment: Alignment) -> Widget
 yonder: impl Navigator.fn current(view self) -> String
 yonder: impl Navigator.fn depth(view self) -> Int

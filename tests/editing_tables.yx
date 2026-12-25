@@ -1,0 +1,70 @@
+// mode: run
+import textwork
+import yonder as ui
+
+test "the selection goes through a clipboard" {
+  var board = textwork.memory_clipboard()
+  var field = textwork.editing("hola mundo")
+  field.select(0, 0)
+  assert(!field.copy_to(board) && !field.paste_from(board))
+  field.select(0, 4)
+  assert(field.cut_to(board))
+  assert(field.text().eq(" mundo"))
+  field.select(6, 6)
+  assert(field.paste_from(board))
+  assert(field.text().eq(" mundohola"))
+  field.select_all()
+  assert(field.copy_to(board))
+  var other = textwork.editing("")
+  assert(other.paste_line_from(board))
+  assert(other.text().eq(" mundohola"))
+  var lines = textwork.memory_clipboard()
+  var two = textwork.editing("a\nb")
+  two.select_all()
+  assert(two.copy_to(lines))
+  var one = textwork.editing("")
+  assert(one.paste_line_from(lines))
+  assert(one.text().eq("a b"))
+}
+
+fn blocks() -> List<ui.Widget> {
+  var items = List<ui.Widget>.new()
+  items.push(ui.sized_box(4, 3, ui.text("aa")))
+  items.push(ui.sized_box(4, 1, ui.text("bb")))
+  items.push(ui.text("cc"))
+  return move items
+}
+
+fn placed(cross: ui.CrossAxis) -> (Int, Int) {
+  let screen = ui.tree(ui.align(ui.Alignment.Start, ui.Alignment.Start, ui.wrap_aligned(blocks(), 1, 0, ui.Alignment.Start, cross)), 20, 8)
+  let line = screen.render.children.at(0)
+  return (line.children.at(2).bounds.y, line.children.at(2).bounds.height)
+}
+
+test "wrapped items are placed across their line" {
+  assert(placed(ui.CrossAxis.Start).0 == 0)
+  assert(placed(ui.CrossAxis.Center).0 == 1)
+  assert(placed(ui.CrossAxis.End).0 == 2)
+  let stretched = placed(ui.CrossAxis.Stretch)
+  assert(stretched.0 == 0 && stretched.1 == 3)
+}
+
+test "table columns take their shares of the width" {
+  var headers = List<String>.new()
+  headers.push(String.from("id"))
+  headers.push(String.from("name"))
+  var row = List<String>.new()
+  row.push(String.from("1"))
+  row.push(String.from("Ana"))
+  var rows = List<List<String>>.new()
+  rows.push(move row)
+  var widths = List<Int>.new()
+  widths.push(1)
+  widths.push(3)
+  let screen = ui.tree(ui.table_sized(headers, rows, widths), 41, 6)
+  let cells = screen.render.children.len()
+  assert(cells == 4)
+  assert(screen.render.children.at(0).bounds.width == 10)
+  assert(screen.render.children.at(1).bounds.width == 30)
+  assert(screen.render.children.at(3).bounds.x == 11)
+}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `textwork.Clipboard` and `memory_clipboard`; `Editor.select_all`, `copy_to`, `cut_to`, `paste_from` and
+  `paste_line_from`; `textwork.line_view`, a single-line field with visible selection.
+- `ui.wrap_aligned`: wrapping rows with their items placed or stretched across each line.
+- `ui.table_sized`: a table with proportional column widths.
 - Add `ui.flex_aligned` with `MainAxis` (Start, Center, End, Between, Around, Evenly) and `CrossAxis` (Start, Center, End,
   Stretch) for rows and columns; `row`, `column` and `flex` are unchanged.
 - Add `kit`: `spacer`, `center`, `visibility`, `stack_aligned`, `divider`, `vertical_divider`, `separated`, `card`, `badge`,

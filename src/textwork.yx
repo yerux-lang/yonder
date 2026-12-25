@@ -193,6 +193,57 @@ impl Editor {
   }
 }
 
+/// Where copied text goes. A host backs it with the system clipboard; `MemoryClipboard` keeps it in the program.
+pub trait Clipboard {
+  fn read(view self) -> String
+  fn write(mut self, content: view String)
+}
+
+pub struct MemoryClipboard { held: String }
+
+pub fn memory_clipboard() -> MemoryClipboard { return MemoryClipboard { held: String.new() } }
+
+impl Clipboard for MemoryClipboard {
+  fn read(view self) -> String { return self.held.clone() }
+
+  fn write(mut self, content: view String) { self.held = content.clone() }
+}
+
+impl Editor {
+  fn select_all(mut self) { self.select(0, self.content.len()) }
+
+  /// Copy the selection; false, leaving the clipboard alone, when nothing is selected.
+  fn copy_to<C: Clipboard>(view self, board: mut C) -> Bool {
+    if self.anchor == self.caret { return false }
+    let chosen = self.selected()
+    board.write(chosen)
+    return true
+  }
+
+  fn cut_to<C: Clipboard>(mut self, board: mut C) -> Bool {
+    if !self.copy_to(board) { return false }
+    self.replace("")
+    return true
+  }
+
+  /// Replace the selection with the clipboard; false when it is empty.
+  fn paste_from<C: Clipboard>(mut self, board: view C) -> Bool {
+    let held = board.read()
+    if held.is_empty() { return false }
+    self.replace(held)
+    return true
+  }
+
+  /// `paste_from` for a single-line field: line breaks become spaces.
+  fn paste_line_from<C: Clipboard>(mut self, board: view C) -> Bool {
+    let held = board.read()
+    if held.is_empty() { return false }
+    let joined = held.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+    self.replace(joined)
+    return true
+  }
+}
+
 fn selection_part(widget: ui.Widget, fill: ui.Ink) -> ui.Widget {
   return ui.container(fill, move widget)
 }
@@ -244,6 +295,11 @@ pub fn editor_view(state: view Editor, theme: ui.Theme, label: view String, acti
   }
   let content = ui.sized_box(width, height, ui.column(move lines, 0))
   return ui.entry_pane(label, action, ui.container(theme.surface, move content))
+}
+
+/// A single-line text field with visible caret and selection. Call `reveal(1, columns)` after moving the caret.
+pub fn line_view(state: view Editor, theme: ui.Theme, label: view String, action: view String, columns: Int, focused: Bool) -> ui.Widget {
+  return editor_view(state, theme, label, action, 1, columns, focused)
 }
 
 /// Own a controlled text value with a caret and selection.

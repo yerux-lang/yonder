@@ -365,6 +365,17 @@ pub fn flow(items: List<Widget>, column_gap: Int, line_gap: Int) -> Widget {
   return move result
 }
 
+/// A `flow` with each line aligned in the available width and its items placed across the line: at the top, the
+/// middle or the bottom, or stretched to the height of the line.
+pub fn wrap_aligned(items: List<Widget>, column_gap: Int, line_gap: Int, alignment: Alignment, cross: CrossAxis) -> Widget {
+  var result = flow(move items, column_gap, line_gap)
+  result.horizontal = alignment
+  if cross == CrossAxis.Center { result.vertical = Alignment.Center }
+  if cross == CrossAxis.End { result.vertical = Alignment.End }
+  if cross == CrossAxis.Stretch { result.height = 1 }
+  return move result
+}
+
 /// A vertical viewport that reports the requested offset in scroll events.
 /// Align every flow row inside the available width.
 pub fn wrap_lines(items: List<Widget>, column_gap: Int, line_gap: Int, alignment: Alignment) -> Widget {
@@ -461,6 +472,25 @@ pub fn tabs(theme: Theme, items: view List<Tab>, selected: view String) -> Widge
   var result = row(move children, 1)
   result.role = Role.TabList
   return move result
+}
+
+/// A `table` whose columns share the width in the proportion of `widths`; a column without one weighs 1.
+pub fn table_sized(headers: view List<String>, rows: view List<List<String>>, widths: view List<Int>) -> Widget {
+  var shares = List<Int>.new()
+  var cells = List<Widget>.new()
+  for i in 0..headers.len() {
+    shares.push(if i < widths.len() { widths.at(i) } else { 1 })
+    var title = text(headers.at(i))
+    title.role = Role.ColumnHeader
+    cells.push(move title)
+  }
+  for i in 0..rows.len() {
+    let line = rows.at(i)
+    for j in 0..headers.len() {
+      if j < line.len() { cells.push(text(line.at(j))) } else { cells.push(text("")) }
+    }
+  }
+  return matrix(move shares, 1, move cells)
 }
 
 /// Each row supplies cells in header order. Missing cells are empty and excess cells are ignored.
@@ -999,6 +1029,7 @@ fn layout_flow(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObje
     var child = layout(w.children.at(i), e.children.at(i), loose(c))
     if i > 0 && x + w.amount + child.bounds.width > c.max_width {
       shift_line(children, first, aligned(w.horizontal, c.max_width - x))
+      cross_line(w, e, children, first, line_height)
       first = i
       y = y + line_height + w.offset
       x = 0
@@ -1014,6 +1045,7 @@ fn layout_flow(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObje
     children.push(move child)
   }
   shift_line(children, first, aligned(w.horizontal, c.max_width - x))
+  cross_line(w, e, children, first, line_height)
   let width = if w.horizontal == Alignment.Start { widest } else { c.max_width }
   return render_box(w, e.id, fit(c, width, y + line_height), move children)
 }
@@ -1021,6 +1053,22 @@ fn layout_flow(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObje
 fn shift_line(children: mut List<RenderObject>, first: Int, offset: Int) {
   if offset == 0 { return }
   for i in first..children.len() { children[i].bounds.x = children.at(i).bounds.x + offset }
+}
+
+// place the items of the line that starts at `first` across its height
+fn cross_line(w: view Widget, e: view Element, children: mut List<RenderObject>, first: Int, height: Int) {
+  for i in first..children.len() {
+    let own = children.at(i).bounds
+    if w.height == 1 {
+      if own.height == height { continue }
+      var rendered = layout(w.children.at(i), e.children.at(i), constraints(own.width, own.width, height, height))
+      rendered.bounds.x = own.x
+      rendered.bounds.y = own.y
+      children.set(i, move rendered)
+    } else {
+      children[i].bounds.y = own.y + aligned(w.vertical, height - own.height)
+    }
+  }
 }
 
 fn aligned(alignment: Alignment, extra: Int) -> Int {

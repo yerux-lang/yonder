@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Tests for `app_bar`, `scaffold`, `right_to_left`, `decoration`, `entry_pane`, `image_board`, `screen_frame`,
+  `role_name`, `textwork.line_view`, `kit.stack_aligned` and `skin.banner`, `notice` and `quick_action`. No change of
+  behavior.
+
 ## 1.1.0
 
 A pixel renderer, a kit of composed widgets, themes, links, shortcuts and more of the editor. Needs Yerux 3.5.0 or

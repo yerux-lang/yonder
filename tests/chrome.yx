@@ -1,0 +1,186 @@
+// The frame of a screen (bar, banner, scaffold, notices, floating actions) and the other public widgets that no
+// other test names.
+import yonder as ui
+import test as harness
+import raster
+import skin
+import textwork
+
+fn where(tree: view ui.Tree, action: view String) -> (Int, Int) {
+  match tree.locate(action) {
+    Some(found) => { return found }
+    None => { panic("nothing to tap for '{action}'") }
+  }
+}
+
+fn tapped(tree: mut ui.Tree, action: view String) -> String {
+  let at = where(tree, action)
+  tree.pointer_down(at.0, at.1)
+  match tree.pointer_up(at.0, at.1) {
+    Some(event) => { return event.action.clone() }
+    None => { return String.new() }
+  }
+}
+
+fn scene(root: view ui.Widget, width: Int, height: Int) -> harness.SceneTester {
+  var out = harness.tester(width, height)
+  out.pump_widget(root)
+  return move out
+}
+
+test "a scaffold puts the app bar on top at full width and gives the body the rest" {
+  let theme = ui.material()
+  let body = ui.align(ui.Alignment.Center, ui.Alignment.End, ui.elevated_button(theme, "Go", "go"))
+  let root = ui.scaffold(theme, ui.app_bar(theme, "Inbox"), move body)
+  let screen = scene(root, 20, 10)
+  assert(screen.shows("Inbox"))
+  var tree = ui.tree(root, 20, 10)
+  assert(where(tree, "go").1 >= 8)
+  assert_eq(tapped(tree, "go"), "go")
+  // the bar takes its own lines only: a body that starts at the top is right under it
+  let close = ui.tree(ui.scaffold(theme, ui.app_bar(theme, "Inbox"), ui.align(ui.Alignment.Start, ui.Alignment.Start, ui.elevated_button(theme, "Up", "up"))), 20, 10)
+  let at = where(close, "up")
+  assert(at.1 >= 2 && at.1 <= 4)
+}
+
+test "a banner has its title between the actions it was given" {
+  let tokens = skin.standard(false)
+  let both = skin.banner(tokens, "Survey", "Back", "back", "Send", "send")
+  assert(scene(both, 40, 5).shows("Survey"))
+  var tree = ui.tree(both, 40, 5)
+  assert(where(tree, "back").0 < where(tree, "send").0)
+  assert_eq(tapped(tree, "send"), "send")
+  let bare = skin.banner(tokens, "Survey", "Back", "", "Send", "")
+  let plain = scene(bare, 40, 5)
+  assert(plain.shows("Survey") && !plain.shows("Back") && !plain.shows("Send"))
+}
+
+test "a notice shows its message and action until its time is up" {
+  let tokens = skin.standard(false)
+  let under = ui.text("page")
+  var note = skin.message()
+  let quiet = scene(skin.notice(tokens, ui.text("page"), note, "Undo", "undo"), 30, 8)
+  assert(quiet.shows("page") && !quiet.shows("Saved"))
+  note.show("Saved", 2)
+  let shown = skin.notice(tokens, ui.text("page"), note, "Undo", "undo")
+  assert(scene(shown, 30, 8).shows("Saved"))
+  var tree = ui.tree(shown, 30, 8)
+  assert(where(tree, "undo").1 >= 4)
+  assert_eq(tapped(tree, "undo"), "undo")
+  let silent = ui.tree(skin.notice(tokens, ui.text("page"), note, "Undo", ""), 30, 8)
+  assert(silent.locate("undo").is_none())
+  let _ = note.step()
+  let _ = note.step()
+  assert(!scene(skin.notice(tokens, ui.text("page"), note, "Undo", "undo"), 30, 8).shows("Saved"))
+}
+
+test "a quick action floats at the bottom right over the page" {
+  let tokens = skin.standard(false)
+  let root = skin.quick_action(tokens, ui.text("page"), "Add", "add")
+  assert(scene(root, 30, 10).shows("page"))
+  var tree = ui.tree(root, 30, 10)
+  let at = where(tree, "add")
+  assert(at.0 > 15 && at.1 >= 6)
+  assert_eq(tapped(tree, "add"), "add")
+}
+
+fn pair() -> ui.Widget {
+  let theme = ui.material()
+  var cells = List<ui.Widget>.new()
+  cells.push(ui.elevated_button(theme, "First", "first"))
+  cells.push(ui.elevated_button(theme, "Next", "next"))
+  return ui.row(move cells, 1)
+}
+
+test "right_to_left mirrors the order and keeps the targets" {
+  var plain = ui.tree(pair(), 30, 3)
+  assert(where(plain, "first").0 < where(plain, "next").0)
+  var mirrored = ui.tree(ui.right_to_left(pair()), 30, 3)
+  assert(where(mirrored, "first").0 > where(mirrored, "next").0)
+  assert_eq(tapped(mirrored, "next"), "next")
+}
+
+test "a decoration is painted and takes neither taps nor semantics" {
+  let theme = ui.material()
+  var layers = List<ui.Widget>.new()
+  layers.push(ui.elevated_button(theme, "Under", "under"))
+  layers.push(ui.decoration(ui.elevated_button(theme, "Over", "over")))
+  let root = ui.stack(move layers)
+  assert(scene(root, 20, 3).shows("Over"))
+  var tree = ui.tree(root, 20, 3)
+  assert(tree.locate("over").is_none())
+  assert_eq(tapped(tree, "under"), "under")
+}
+
+test "an entry pane takes focus and text like a field" {
+  var screen = scene(ui.entry_pane("Notes", "notes", ui.text("draft")), 20, 3)
+  screen.expect(harness.role(ui.Role.TextField), 1)
+  screen.expect(harness.label("Notes"), 1)
+  assert(screen.enter_text("early", false).is_none())
+  // a tap focuses it and is no event of its own
+  assert(screen.tap(harness.action("notes")).is_none())
+  match screen.enter_text("new text", false) {
+    Some(event) => { assert(event.action.eq("notes") && event.value.eq("new text")) }
+    None => { assert(false) }
+  }
+}
+
+test "an image board is an image with a label, its bytes in the SVG" {
+  let image = raster.png("tests/fixtures/raster.png").unwrap()
+  let bytes = image.encoded.clone()
+  assert(bytes.len() > 20)
+  let screen = scene(ui.image_board(image, 10, 4, "A chart"), 20, 6)
+  screen.expect(harness.role(ui.Role.Image), 1)
+  screen.expect(harness.label("A chart"), 1)
+  assert(screen.svg().contains("data:image/png;base64,{bytes}"))
+}
+
+test "a line view shows the columns around the caret" {
+  var editor = textwork.editing("")
+  editor.set_text("hello wide world")
+  // loose in a larger screen, so that the field takes the size it asks for
+  let still = textwork.line_view(textwork.editing("hello wide world"), ui.material(), "Name", "name", 6, true)
+  let start = scene(ui.align(ui.Alignment.Start, ui.Alignment.Start, move still), 30, 4)
+  assert(start.shows("hello") && !start.shows("wide"))
+  let field = start.find(harness.action("name"))
+  assert_eq(field.len(), 1)
+  assert_eq(field.at(0).bounds.width, 6)
+  assert_eq(field.at(0).bounds.height, 1)
+  editor.reveal(1, 6)
+  let moved = textwork.line_view(editor, ui.material(), "Name", "name", 6, true)
+  let end = scene(ui.align(ui.Alignment.Start, ui.Alignment.Start, move moved), 30, 4)
+  assert(end.shows("world") && !end.shows("hello"))
+}
+
+struct Clock { left: Int, shown: Int }
+
+impl ui.StatefulWidget for Clock {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget { return ui.text("tick {self.shown}") }
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {}
+  fn tick(mut self) -> Bool {
+    if self.left == 0 { return false }
+    self.left = self.left - 1
+    self.shown = self.shown + 1
+    return true
+  }
+}
+
+test "screen_frame rebuilds the scene while the model moves, and only then" {
+  var clock = Clock { left: 2, shown: 0 }
+  var nav = ui.navigator("home")
+  var tree = ui.tree(ui.text("old"), 20, 2)
+  assert(ui.screen_frame(clock, nav, tree))
+  var screen = harness.tester(20, 2)
+  assert(screen.pump(clock, nav, 3))
+  assert(screen.shows("tick 2"))
+  assert(!ui.screen_frame(clock, nav, tree))
+}
+
+test "every role has a name of its own for a window host" {
+  assert_eq(ui.role_name(ui.Role.None), "")
+  assert_eq(ui.role_name(ui.Role.Button), "button")
+  assert_eq(ui.role_name(ui.Role.TextField), "text-field")
+  assert_eq(ui.role_name(ui.Role.Check), "checkbox")
+  assert_eq(ui.role_name(ui.Role.Range), "slider")
+  assert_eq(ui.role_name(ui.Role.Image), "image")
+}

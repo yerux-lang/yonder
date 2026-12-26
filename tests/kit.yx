@@ -181,3 +181,17 @@ test "the kit showcase matches its pixel golden" {
   assert(painting.compare_png(display, painting.light(), face, glyphs, "tests/golden/kit.png").is_ok())
   assert(painting.pixels(display, painting.light(), face, glyphs).unwrap().skipped == 0)
 }
+
+test "stack_aligned places each child and paints the later ones on top" {
+  let theme = ui.material()
+  var children = List<ui.Widget>.new()
+  children.push(ui.elevated_button(theme, "Below", "below"))
+  children.push(ui.elevated_button(theme, "Above", "above"))
+  let tree = ui.tree(kit.stack_aligned(ui.Alignment.End, ui.Alignment.End, move children), 30, 9)
+  let at = match tree.locate("above") {
+    Some(found) => { found }
+    None => { panic("the top child cannot be tapped") }
+  }
+  assert(at.0 > 15 && at.1 >= 6)
+  assert(tree.locate("below").is_none())
+}

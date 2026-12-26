@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
+
+A pixel renderer, a kit of composed widgets, themes, links, shortcuts and more of the editor. Needs Yerux 3.5.0 or
+newer.
 
 - `textwork.Clipboard` and `memory_clipboard`; `Editor.select_all`, `copy_to`, `cut_to`, `paste_from` and
   `paste_line_from`; `textwork.line_view`, a single-line field with visible selection.
@@ -37,6 +40,13 @@
 - Add `SceneTester.enter_text`, `focus`, `scroll`, `shortcut`, `shows` and `expect_shows`.
 - Harden image loading: PNG headers and chunk lists are validated and padded or truncated files are refused; SVG
   entities, scripts, embedded markup and references outside the document are refused.
+- Documentation website built from `docs/`.
+
+### Experimental and limits
+
+- Frames are rendered headless (text, SVG or pixels): windows, input methods and the gesture and animation clocks come from a host. The interactive hosts are adapters inside the examples.
+- No Android, iOS, web, Windows or macOS host. Text uses one cell per Unicode scalar: no shaping or bidirectional text.
+- `textwork.Clipboard` is an interface with an in-memory implementation; connecting the system clipboard is the host's work.
 
 ## 1.0.0
 

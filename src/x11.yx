@@ -1,0 +1,685 @@
+// A small X11 client over the local socket: one window, image upload and input events. Linux only, no system
+// library. Nothing imports this module except `window`, so programs that stay headless never compile it.
+import input
+import std.env
+import std.fs
+import yolk
+
+const KEY_PRESS: Int = 2
+const BUTTON_PRESS: Int = 4
+const BUTTON_RELEASE: Int = 5
+const MOTION_NOTIFY: Int = 6
+const FOCUS_OUT: Int = 10
+const EXPOSE: Int = 12
+const DESTROY_NOTIFY: Int = 17
+const CONFIGURE_NOTIFY: Int = 22
+const CLIENT_MESSAGE: Int = 33
+const MAPPING_NOTIFY: Int = 34
+const GENERIC_EVENT: Int = 35
+// KeyPress, KeyRelease, ButtonPress, ButtonRelease, ButtonMotion, Exposure, StructureNotify, FocusChange
+const EVENT_MASK: Int = 0x22a00f
+
+/// Where `DISPLAY` points: the socket path and the display number used to pick the authority cookie.
+pub struct Address { path: String, number: String }
+
+fn digits(value: view String) -> Bool {
+  if value.is_empty() || value.len() > 5 { return false }
+  for i in 0..value.len() {
+    if value.byte(i) < 48 || value.byte(i) > 57 { return false }
+  }
+  return true
+}
+
+/// Accepts ":N", ":N.S", "unix:N" and an absolute socket path followed by ":N". Remote (TCP) displays are refused.
+pub fn parse_display(value: view String) -> Result<Address, String> {
+  var colon = -1
+  for i in 0..value.len() {
+    if value.byte(i) == 58 { colon = i }
+  }
+  if colon < 0 { return Err("DISPLAY '{value}' has no display number") }
+  let host = value.slice(0, colon)
+  var number = String.from(value.slice(colon + 1, value.len()))
+  let dot = number.find(".")
+  if dot >= 0 { number = number.slice(0, dot) }
+  if !digits(number) { return Err("DISPLAY '{value}' has no display number") }
+  if host.starts_with("/") {
+    return Ok(Address { path: String.from(host), number: move number })
+  }
+  if !host.is_empty() && !host.eq("unix") { return Err("Only local X displays are supported, not '{value}'") }
+  return Ok(Address { path: "/tmp/.X11-unix/X{number}", number: move number })
+}
+
+fn byte_of(data: view List<UInt8>, at: Int) -> Int { return data.at(at).to_int() }
+
+fn u16_at(data: view List<UInt8>, at: Int) -> Int { return byte_of(data, at) + byte_of(data, at + 1) * 256 }
+
+fn u32_at(data: view List<UInt8>, at: Int) -> Int { return u16_at(data, at) + u16_at(data, at + 2) * 65536 }
+
+fn i16_at(data: view List<UInt8>, at: Int) -> Int {
+  let value = u16_at(data, at)
+  if value >= 32768 { return value - 65536 }
+  return value
+}
+
+fn put8(out: mut List<UInt8>, value: Int) { out.push((value % 256).to_uint8()) }
+
+fn put16(out: mut List<UInt8>, value: Int) {
+  put8(out, value)
+  put8(out, value / 256)
+}
+
+fn put32(out: mut List<UInt8>, value: Int) {
+  put16(out, value)
+  put16(out, value / 65536)
+}
+
+fn put_padded(out: mut List<UInt8>, data: view List<UInt8>) {
+  for i in 0..data.len() { out.push(data.at(i)) }
+  while out.len() % 4 != 0 { put8(out, 0) }
+}
+
+fn bytes_of(value: view String) -> List<UInt8> {
+  var out = List<UInt8>.new()
+  for i in 0..value.len() { put8(out, value.byte(i)) }
+  return move out
+}
+
+/// The cookie for display `number` on `host` from the bytes of an authority file, empty when none applies.
+pub fn find_cookie(data: view List<UInt8>, host: view String, number: view String) -> List<UInt8> {
+  var fallback = List<UInt8>.new()
+  var at = 0
+  while at + 2 <= data.len() {
+    let family = byte_of(data, at) * 256 + byte_of(data, at + 1)
+    at = at + 2
+    var starts = List<Int>.new()
+    var sizes = List<Int>.new()
+    for field in 0..4 {
+      if at + 2 > data.len() { return move fallback }
+      let size = byte_of(data, at) * 256 + byte_of(data, at + 1)
+      at = at + 2
+      if at + size > data.len() { return move fallback }
+      starts.push(at)
+      sizes.push(size)
+      at = at + size
+    }
+    if !same_text(data, starts.at(2), sizes.at(2), "MIT-MAGIC-COOKIE-1") { continue }
+    if sizes.at(1) != 0 && !same_text(data, starts.at(1), sizes.at(1), number) { continue }
+    var cookie = List<UInt8>.new()
+    for i in 0..sizes.at(3) { cookie.push(data.at(starts.at(3) + i)) }
+    if family == 65535 || (family == 256 && same_text(data, starts.at(0), sizes.at(0), host)) { return move cookie }
+    fallback = move cookie
+  }
+  return move fallback
+}
+
+fn same_text(data: view List<UInt8>, at: Int, size: Int, expected: view String) -> Bool {
+  if size != expected.len() { return false }
+  for i in 0..size {
+    if byte_of(data, at + i) != expected.byte(i) { return false }
+  }
+  return true
+}
+
+/// What the client needs from the server's connection reply.
+pub struct Setup {
+  id_base: Int,
+  id_mask: Int,
+  max_request: Int,
+  min_keycode: Int,
+  max_keycode: Int,
+  root: Int,
+  depth: Int,
+  blue_first: Bool,
+}
+
+/// Parse the part of a successful connection reply that follows its first 8 bytes.
+pub fn parse_setup(data: view List<UInt8>) -> Result<Setup, String> {
+  if data.len() < 32 { return Err("Truncated X server setup") }
+  let vendor = u16_at(data, 16)
+  let screens = byte_of(data, 20)
+  let formats = byte_of(data, 21)
+  if byte_of(data, 22) != 0 { return Err("Big-endian image order is not supported") }
+  let format_at = 32 + (vendor + 3) / 4 * 4
+  let screen_at = format_at + formats * 8
+  if screens < 1 || screen_at + 40 > data.len() { return Err("X server setup has no screen") }
+  let root = u32_at(data, screen_at)
+  let visual = u32_at(data, screen_at + 32)
+  let depth = byte_of(data, screen_at + 38)
+  var packed = false
+  for i in 0..formats {
+    if byte_of(data, format_at + i * 8) == depth && byte_of(data, format_at + i * 8 + 1) == 32 { packed = true }
+  }
+  if !packed { return Err("The X screen does not use 32 bits per pixel (depth {depth})") }
+  var at = screen_at + 40
+  for d in 0..byte_of(data, screen_at + 39) {
+    if at + 8 > data.len() { break }
+    let visuals = u16_at(data, at + 2)
+    at = at + 8
+    for v in 0..visuals {
+      if at + 24 > data.len() { break }
+      if u32_at(data, at) == visual {
+        let red = u32_at(data, at + 8)
+        if red != 0xff0000 && red != 0xff { return Err("Unsupported X visual (red mask {red})") }
+        return Ok(Setup {
+          id_base: u32_at(data, 4), id_mask: u32_at(data, 8), max_request: u16_at(data, 18),
+          min_keycode: byte_of(data, 26), max_keycode: byte_of(data, 27), root: root, depth: depth,
+          blue_first: red == 0xff0000,
+        })
+      }
+      at = at + 24
+    }
+  }
+  return Err("The root visual is missing from the X server setup")
+}
+
+/// The keyboard mapping of the server: `per` keysyms for each keycode from `first`.
+pub struct Keyboard { first: Int, per: Int, syms: List<Int> }
+
+fn keysym(board: view Keyboard, code: Int, index: Int) -> Int {
+  if index >= board.per || code < board.first { return 0 }
+  let at = (code - board.first) * board.per + index
+  if at >= board.syms.len() { return 0 }
+  return board.syms.at(at)
+}
+
+fn upper(value: Int) -> Int {
+  if value >= 97 && value <= 122 { return value - 32 }
+  if value >= 224 && value <= 254 && value != 247 { return value - 32 }
+  return value
+}
+
+/// The character a keysym types, 0 when it types nothing. Legacy non-Latin keysym sets are not covered.
+pub fn character(sym: Int) -> Int {
+  if (sym >= 32 && sym <= 126) || (sym >= 160 && sym <= 255) { return sym }
+  if sym >= 0x01000100 && sym <= 0x0110ffff {
+    let scalar = sym - 0x01000000
+    if scalar >= 0xd800 && scalar <= 0xdfff { return 0 }
+    return scalar
+  }
+  if sym >= 0xffaa && sym <= 0xffb9 { return sym - 0xff80 }
+  if sym == 0xff80 { return 32 }
+  if sym == 0xffbd { return 61 }
+  if sym == 0x20ac { return sym }
+  return 0
+}
+
+/// The chord name of a function or editing key, empty for character keys and unknown keysyms.
+pub fn key_name(sym: Int) -> String {
+  if sym == 0xff08 { return "Backspace" }
+  if sym == 0xff09 || sym == 0xfe20 { return "Tab" }
+  if sym == 0xff0d || sym == 0xff8d { return "Enter" }
+  if sym == 0xff1b { return "Escape" }
+  if sym == 0xffff { return "Delete" }
+  if sym == 0xff50 { return "Home" }
+  if sym == 0xff51 { return "Left" }
+  if sym == 0xff52 { return "Up" }
+  if sym == 0xff53 { return "Right" }
+  if sym == 0xff54 { return "Down" }
+  if sym == 0xff55 { return "PageUp" }
+  if sym == 0xff56 { return "PageDown" }
+  if sym == 0xff57 { return "End" }
+  if sym >= 0xffbe && sym <= 0xffc9 { return "F{sym - 0xffbd}" }
+  return ""
+}
+
+/// Translate a key press with its modifier state. Keys with no character and no name give an empty `key`.
+pub fn key_input(board: view Keyboard, code: Int, state: Int) -> input.Input {
+  let shift = state % 2 == 1
+  let lock = state / 2 % 2 == 1
+  let group = state / 8192 % 4
+  var base = 0
+  if state / 128 % 2 == 1 && keysym(board, code, 4) != 0 { base = 4 }
+  else if group == 1 && keysym(board, code, 2) != 0 { base = 2 }
+  let plain = keysym(board, code, base)
+  var shifted = keysym(board, code, base + 1)
+  if shifted == 0 { shifted = upper(plain) }
+  var sym = if shift { shifted } else { plain }
+  if shifted >= 0xffae && shifted <= 0xffb9 && state / 16 % 2 == 1 { sym = if shift { plain } else { shifted } }
+  if lock && !shift && upper(sym) != sym { sym = upper(sym) }
+  var result = input.event(input.Kind.Key)
+  result.shift = shift
+  result.ctrl = state / 4 % 2 == 1
+  result.alt = state / 8 % 2 == 1
+  result.key = key_name(sym)
+  let typed = character(sym)
+  if typed != 0 {
+    result.text.push_char(Char.from_int(typed))
+    let unshifted = character(keysym(board, code, 0))
+    let named = if unshifted != 0 { unshifted } else { typed }
+    if named == 32 { result.key = String.from("Space") }
+    else if named == 43 { result.key = String.from("Plus") }
+    else {
+      var name = String.new()
+      name.push_char(Char.from_int(named))
+      result.key = move name
+    }
+  }
+  return move result
+}
+
+/// An open window on a local X server. Dropping it closes the connection, which destroys the window.
+pub struct Window {
+  fd: Int,
+  setup: Setup,
+  id: Int,
+  gc: Int,
+  protocols: Int,
+  delete_atom: Int,
+  keyboard: Keyboard,
+  queue: List<input.Input>,
+  width: Int,
+  height: Int,
+}
+
+impl Drop for Window {
+  fn drop(mut self) {
+    if self.fd >= 0 {
+      let fd = self.fd
+      self.fd = -1
+      unsafe { let closed = __syscall(3, fd, 0, 0, 0, 0, 0) }
+    }
+  }
+}
+
+fn open_socket(path: view String) -> Result<Int, String> {
+  if path.len() > 107 { return Err("X socket path is too long") }
+  unsafe {
+    let fd = __syscall(41, 1, 524289, 0, 0, 0, 0)
+    if fd < 0 { return Err("Cannot create a local socket (error {0 - fd})") }
+    let address = __alloc(110)
+    defer __free(address)
+    for i in 0..110 { __store8(address + i, 0) }
+    __store8(address, 1)
+    for i in 0..path.len() { __store8(address + 2 + i, path.byte(i)) }
+    // SO_RCVTIMEO and SO_SNDTIMEO: a silent server is an error, not a hang
+    let limit = __alloc(16)
+    defer __free(limit)
+    __store64(limit, 10)
+    __store64(limit + 8, 0)
+    let receive = __syscall(54, fd, 1, 20, limit, 16, 0)
+    let send = __syscall(54, fd, 1, 21, limit, 16, 0)
+    let connected = __syscall(42, fd, address, path.len() + 3, 0, 0, 0)
+    if connected < 0 {
+      let closed = __syscall(3, fd, 0, 0, 0, 0, 0)
+      return Err("Cannot connect to the X server at {path} (error {0 - connected})")
+    }
+    return Ok(fd)
+  }
+}
+
+fn send_raw(fd: Int, address: Int, size: Int) -> Result<Int, String> {
+  var done = 0
+  while done < size {
+    var sent = 0
+    unsafe { sent = __syscall(44, fd, address + done, size - done, 0x4000, 0, 0) }
+    if sent == -4 { continue }
+    if sent <= 0 { return Err("Lost the connection to the X server while writing") }
+    done = done + sent
+  }
+  return Ok(done)
+}
+
+fn send(fd: Int, data: view List<UInt8>) -> Result<Int, String> {
+  unsafe {
+    let address = __alloc(data.len() + 1)
+    defer __free(address)
+    for i in 0..data.len() { __store8(address + i, data.at(i).to_int()) }
+    return send_raw(fd, address, data.len())
+  }
+}
+
+fn receive(fd: Int, count: Int, out: mut List<UInt8>) -> Result<Int, String> {
+  unsafe {
+    let address = __alloc(count + 1)
+    defer __free(address)
+    var done = 0
+    while done < count {
+      let got = __syscall(0, fd, address + done, count - done, 0, 0, 0)
+      if got == -4 { continue }
+      if got <= 0 { return Err("Lost the connection to the X server") }
+      done = done + got
+    }
+    for i in 0..count { out.push(__load8(address + i).to_uint8()) }
+    return Ok(count)
+  }
+}
+
+// True when bytes (or a hang-up) are waiting within `timeout_ms`.
+fn readable(fd: Int, timeout_ms: Int) -> Bool {
+  unsafe {
+    let entry = __alloc(8)
+    defer __free(entry)
+    for i in 0..8 { __store8(entry + i, 0) }
+    var place = 1
+    for i in 0..4 {
+      __store8(entry + i, fd / place % 256)
+      place = place * 256
+    }
+    __store8(entry + 4, 1)
+    return __syscall(7, entry, 1, timeout_ms, 0, 0, 0) > 0
+  }
+}
+
+// One server packet: an error, a reply with its payload, or an event.
+fn packet(fd: Int) -> Result<List<UInt8>, String> {
+  var data = List<UInt8>.new()
+  receive(fd, 32, data)?
+  let kind = byte_of(data, 0)
+  if kind == 1 || kind % 128 == GENERIC_EVENT {
+    let extra = u32_at(data, 4)
+    if extra > 262144 { return Err("Oversized X reply") }
+    if extra > 0 { receive(fd, extra * 4, data)? }
+  }
+  return Ok(move data)
+}
+
+fn connect(address: view Address) -> Result<(Int, Setup), String> {
+  var authority = env.get("XAUTHORITY").unwrap_or("")
+  if authority.is_empty() {
+    let home = env.get("HOME").unwrap_or("")
+    if !home.is_empty() { authority = "{home}/.Xauthority" }
+  }
+  var cookie = List<UInt8>.new()
+  if !authority.is_empty() {
+    match fs.read_bytes(authority) {
+      Ok(data) => {
+        let host = fs.read_to_string_limit("/proc/sys/kernel/hostname", 4096).unwrap_or("").trim()
+        cookie = find_cookie(data, String.from(host), address.number)
+      }
+      Err(_) => {}
+    }
+  }
+  var name = List<UInt8>.new()
+  if !cookie.is_empty() { name = bytes_of("MIT-MAGIC-COOKIE-1") }
+  var hello = List<UInt8>.new()
+  put8(hello, 0x6c)
+  put8(hello, 0)
+  put16(hello, 11)
+  put16(hello, 0)
+  put16(hello, name.len())
+  put16(hello, cookie.len())
+  put16(hello, 0)
+  put_padded(hello, name)
+  put_padded(hello, cookie)
+  let fd = open_socket(address.path)?
+  match handshake(fd, hello) {
+    Ok(setup) => { return Ok((fd, move setup)) }
+    Err(reason) => {
+      unsafe { let closed = __syscall(3, fd, 0, 0, 0, 0, 0) }
+      return Err(move reason)
+    }
+  }
+}
+
+fn handshake(fd: Int, hello: view List<UInt8>) -> Result<Setup, String> {
+  send(fd, hello)?
+  var head = List<UInt8>.new()
+  receive(fd, 8, head)?
+  var body = List<UInt8>.new()
+  let size = u16_at(head, 6) * 4
+  if size > 0 { receive(fd, size, body)? }
+  if byte_of(head, 0) != 1 {
+    var reason = String.new()
+    for i in 0..body.len() {
+      let value = byte_of(body, i)
+      if value >= 32 && value < 127 { reason.push_byte(value) }
+    }
+    return Err("The X server refused the connection: {reason}")
+  }
+  return parse_setup(body)
+}
+
+fn request(opcode: Int, detail: Int, units: Int) -> List<UInt8> {
+  var out = List<UInt8>.new()
+  put8(out, opcode)
+  put8(out, detail)
+  put16(out, units)
+  return move out
+}
+
+/// Open a window of `width` by `height` pixels on the display named by `DISPLAY`.
+pub fn open(title: view String, width: Int, height: Int) -> Result<Window, String> {
+  let display = env.get("DISPLAY").unwrap_or("")
+  if display.is_empty() { return Err("DISPLAY is not set: there is no X server to open a window on") }
+  return open_on(display, title, width, height)
+}
+
+/// Same as `open` for an explicit display string.
+pub fn open_on(display: view String, title: view String, width: Int, height: Int) -> Result<Window, String> {
+  if width < 1 || height < 1 || width > 8192 || height > 8192 { return Err("Window sides must be 1 to 8192 pixels") }
+  let address = parse_display(display)?
+  let link = connect(address)?
+  var window = Window {
+    fd: link.0,
+    setup: Setup {
+      id_base: link.1.id_base, id_mask: link.1.id_mask, max_request: link.1.max_request,
+      min_keycode: link.1.min_keycode, max_keycode: link.1.max_keycode, root: link.1.root,
+      depth: link.1.depth, blue_first: link.1.blue_first,
+    },
+    id: link.1.id_base, gc: 0, protocols: 0, delete_atom: 0,
+    keyboard: Keyboard { first: 8, per: 0, syms: List<Int>.new() },
+    queue: List<input.Input>.new(), width: width, height: height,
+  }
+  window.create(title)?
+  return Ok(move window)
+}
+
+impl Window {
+  fn create(mut self, title: view String) -> Result<Int, String> {
+    // resource ids are the base plus a counter placed at the lowest bit of the mask
+    var step = 1
+    while step <= self.setup.id_mask && self.setup.id_mask / step % 2 == 0 { step = step * 2 }
+    self.gc = self.setup.id_base + step
+    var create = request(1, 0, 10)
+    put32(create, self.id)
+    put32(create, self.setup.root)
+    put16(create, 0)
+    put16(create, 0)
+    put16(create, self.width)
+    put16(create, self.height)
+    put16(create, 0)
+    put16(create, 1)
+    put32(create, 0)
+    put32(create, 0x810)
+    put32(create, 1)
+    put32(create, EVENT_MASK)
+    send(self.fd, create)?
+    self.protocols = self.atom("WM_PROTOCOLS")?
+    self.delete_atom = self.atom("WM_DELETE_WINDOW")?
+    var delete = List<UInt8>.new()
+    put32(delete, self.delete_atom)
+    self.property(self.protocols, 4, 32, delete)?
+    self.set_title(title)?
+    var gc = request(55, 0, 4)
+    put32(gc, self.gc)
+    put32(gc, self.id)
+    put32(gc, 0)
+    send(self.fd, gc)?
+    self.load_keyboard()?
+    var map = request(8, 0, 2)
+    put32(map, self.id)
+    return send(self.fd, map)
+  }
+
+  /// Change the window title (also used as the class name).
+  fn set_title(mut self, title: view String) -> Result<Int, String> {
+    let text = bytes_of(title)
+    if text.len() > 4096 { return Err("Window title exceeds 4096 bytes") }
+    self.property(39, 31, 8, text)?
+    let name = self.atom("_NET_WM_NAME")?
+    let utf8 = self.atom("UTF8_STRING")?
+    return self.property(name, utf8, 8, text)
+  }
+
+  fn property(mut self, name: Int, kind: Int, format: Int, data: view List<UInt8>) -> Result<Int, String> {
+    var out = request(18, 0, 6 + (data.len() + 3) / 4)
+    put32(out, self.id)
+    put32(out, name)
+    put32(out, kind)
+    put32(out, format)
+    put32(out, data.len() * 8 / format)
+    put_padded(out, data)
+    return send(self.fd, out)
+  }
+
+  fn reply(mut self) -> Result<List<UInt8>, String> {
+    while true {
+      let data = packet(self.fd)?
+      let kind = byte_of(data, 0)
+      if kind == 0 { return Err("X request {byte_of(data, 10)} failed with error {byte_of(data, 1)}") }
+      if kind == 1 { return Ok(move data) }
+      self.translate(data)?
+    }
+    return Err("unreachable")
+  }
+
+  fn atom(mut self, name: view String) -> Result<Int, String> {
+    var out = request(16, 0, 2 + (name.len() + 3) / 4)
+    put16(out, name.len())
+    put16(out, 0)
+    put_padded(out, bytes_of(name))
+    send(self.fd, out)?
+    let data = self.reply()?
+    return Ok(u32_at(data, 8))
+  }
+
+  fn load_keyboard(mut self) -> Result<Int, String> {
+    let count = self.setup.max_keycode - self.setup.min_keycode + 1
+    var out = request(101, 0, 2)
+    put8(out, self.setup.min_keycode)
+    put8(out, count)
+    put16(out, 0)
+    send(self.fd, out)?
+    let data = self.reply()?
+    var syms = List<Int>.new()
+    for i in 0..(data.len() - 32) / 4 { syms.push(u32_at(data, 32 + i * 4)) }
+    self.keyboard = Keyboard { first: self.setup.min_keycode, per: byte_of(data, 1), syms: move syms }
+    return Ok(count)
+  }
+
+  // Turn one server event into queued input.
+  fn translate(mut self, data: view List<UInt8>) -> Result<Int, String> {
+    let kind = byte_of(data, 0) % 128
+    let detail = byte_of(data, 1)
+    if kind == KEY_PRESS {
+      let key = key_input(self.keyboard, detail, u16_at(data, 28))
+      if !key.key.is_empty() { self.queue.push(move key) }
+    } else if kind == BUTTON_PRESS && (detail == 4 || detail == 5) {
+      self.queue.push(input.wheel(i16_at(data, 24), i16_at(data, 26), if detail == 4 { -3 } else { 3 }))
+    } else if (kind == BUTTON_PRESS || kind == BUTTON_RELEASE) && detail == 1 {
+      let pointer = if kind == BUTTON_PRESS { input.Kind.PointerDown } else { input.Kind.PointerUp }
+      self.queue.push(input.pointer(pointer, i16_at(data, 24), i16_at(data, 26)))
+    } else if kind == MOTION_NOTIFY {
+      self.queue.push(input.pointer(input.Kind.PointerMove, i16_at(data, 24), i16_at(data, 26)))
+    } else if kind == EXPOSE {
+      if u16_at(data, 16) == 0 { self.queue.push(input.event(input.Kind.Expose)) }
+    } else if kind == CONFIGURE_NOTIFY {
+      let width = u16_at(data, 20)
+      let height = u16_at(data, 22)
+      if width != self.width || height != self.height {
+        self.width = width
+        self.height = height
+        self.queue.push(input.resize(width, height))
+      }
+    } else if kind == CLIENT_MESSAGE {
+      if u32_at(data, 8) == self.protocols && u32_at(data, 12) == self.delete_atom {
+        self.queue.push(input.event(input.Kind.Close))
+      }
+    } else if kind == DESTROY_NOTIFY {
+      self.queue.push(input.event(input.Kind.Close))
+    } else if kind == FOCUS_OUT {
+      self.queue.push(input.event(input.Kind.FocusLost))
+    } else if kind == MAPPING_NOTIFY && byte_of(data, 4) == 1 {
+      self.load_keyboard()?
+    }
+    return Ok(kind)
+  }
+
+  /// Wait up to `timeout_ms` for input and return everything pending, oldest first.
+  fn poll(mut self, timeout_ms: Int) -> Result<List<input.Input>, String> {
+    var wait = if self.queue.is_empty() { timeout_ms } else { 0 }
+    for i in 0..512 {
+      if !readable(self.fd, wait) { break }
+      let data = packet(self.fd)?
+      let code = byte_of(data, 1)
+      if byte_of(data, 0) == 0 {
+        // BadWindow and BadDrawable about a window destroyed by someone else are followed by the Close event
+        if code != 3 && code != 9 { return Err("X request {byte_of(data, 10)} failed with error {code}") }
+      } else if byte_of(data, 0) != 1 {
+        self.translate(data)?
+      }
+      wait = 0
+    }
+    var out = List<input.Input>.new()
+    while !self.queue.is_empty() { out.push(self.queue.remove(0)) }
+    return Ok(move out)
+  }
+
+  /// Show `surface` at the top left corner. Pixels of the window that the surface does not cover, and the
+  /// transparent parts of the surface, take the color `under` (0xRRGGBB).
+  fn present(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String> {
+    let width = self.width
+    let height = self.height
+    if width < 1 || height < 1 || width > 8192 || height > 8192 { return Ok(0) }
+    var limit = self.setup.max_request
+    if limit > 65535 { limit = 65535 }
+    var rows = (limit - 6) / width
+    if rows < 1 { return Err("The X server's request limit is too small for a {width} pixel row") }
+    if rows > height { rows = height }
+    let under_red = under / 65536 % 256
+    let under_green = under / 256 % 256
+    let under_blue = under % 256
+    unsafe {
+      let buffer = __alloc(24 + rows * width * 4)
+      defer __free(buffer)
+      var top = 0
+      while top < height {
+        let strip = if rows < height - top { rows } else { height - top }
+        let size = 24 + strip * width * 4
+        var head = request(72, 2, size / 4)
+        put32(head, self.id)
+        put32(head, self.gc)
+        put16(head, width)
+        put16(head, strip)
+        put16(head, 0)
+        put16(head, top)
+        put8(head, 0)
+        put8(head, self.setup.depth)
+        put16(head, 0)
+        for i in 0..24 { __store8(buffer + i, head.at(i).to_int()) }
+        var at = buffer + 24
+        for y in top..top + strip {
+          let inside = if y < surface.height { if width < surface.width { width } else { surface.width } } else { 0 }
+          var offset = y * surface.width * 4
+          for x in 0..width {
+            var red = under_red
+            var green = under_green
+            var blue = under_blue
+            if x < inside {
+              let alpha = surface.pixels.at(offset + 3).to_int()
+              if alpha == 255 {
+                red = surface.pixels.at(offset).to_int()
+                green = surface.pixels.at(offset + 1).to_int()
+                blue = surface.pixels.at(offset + 2).to_int()
+              } else if alpha != 0 {
+                let keep = 255 - alpha
+                red = surface.pixels.at(offset).to_int() + under_red * keep / 255
+                green = surface.pixels.at(offset + 1).to_int() + under_green * keep / 255
+                blue = surface.pixels.at(offset + 2).to_int() + under_blue * keep / 255
+              }
+              offset = offset + 4
+            }
+            __store8(at, if self.setup.blue_first { blue } else { red })
+            __store8(at + 1, green)
+            __store8(at + 2, if self.setup.blue_first { red } else { blue })
+            __store8(at + 3, 255)
+            at = at + 4
+          }
+        }
+        send_raw(self.fd, buffer, size)?
+        top = top + strip
+      }
+    }
+    return Ok(height)
+  }
+}

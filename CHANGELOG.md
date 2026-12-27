@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `yonder.window`: an interactive window for a `StatefulWidget` on Linux (X11 or XWayland), drawn by Yolk, with mouse,
+  keyboard, resize and close. `yonder.x11` and `yonder.input` are its connection and event types. Optional: programs
+  that do not import it are unchanged. See `docs/WINDOW.md`.
+- `Tree.focused_text` returns the content of the focused text field; `painting.parse_color` is public;
+  `shortcuts.Shortcuts` is `Clone`.
 - Tests for `app_bar`, `scaffold`, `right_to_left`, `decoration`, `entry_pane`, `image_board`, `screen_frame`,
   `role_name`, `textwork.line_view`, `kit.stack_aligned` and `skin.banner`, `notice` and `quick_action`. No change of
   behavior.

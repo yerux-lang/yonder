@@ -142,6 +142,13 @@ gestures: impl Pointer.fn rule(view self, action: view String) -> Option<Binding
 gestures: impl Pointer.fn up(mut self, screen: mut ui.Tree, x: Int, y: Int, now: Int) -> List<ui.Event>
 gestures: struct Binding { action: String, hold: Bool, double: Bool, drag_group: String, drop_group: String, }
 gestures: struct Pointer { bindings: List<Binding>, prefixes: List<Binding>, contact: Option<Contact>, pending: Option<Click>, hold_ms: Int, double_ms: Int, }
+input: enum Kind { PointerDown, PointerMove, PointerUp, Wheel, Key, Resize, Expose, Close, FocusLost }
+input: fn event(kind: Kind) -> Input
+input: fn key(name: view String, text: view String) -> Input
+input: fn pointer(kind: Kind, x: Int, y: Int) -> Input
+input: fn resize(width: Int, height: Int) -> Input
+input: fn wheel(x: Int, y: Int, rows: Int) -> Input
+input: struct Input { kind: Kind, x: Int, y: Int, width: Int, height: Int, rows: Int, key: String, text: String, ctrl: Bool, alt: Bool, shift: Bool, }
 interactions: enum Direction { Left, Right }
 interactions: fn bind_reorder(pointer: mut gestures.Pointer, handles: view String, destinations: view String, group: view String)
 interactions: fn carousel(theme: ui.Theme, state: Pages, action: view String, build: view fn(Int) -> ui.Widget) -> ui.Widget
@@ -261,6 +268,7 @@ painting: fn dark() -> Palette
 painting: fn display(root: view ui.RenderObject) -> DisplayList
 painting: fn display_region(root: view ui.RenderObject, dirty: ui.Rect) -> Option<Patch>
 painting: fn light() -> Palette
+painting: fn parse_color(value: view String) -> yolk.Color
 painting: fn pixels(frame: view DisplayList, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Pixels, String>
 painting: fn pixels_region(patch: view Patch, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Pixels, String>
 painting: fn png(frame: view DisplayList, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<List<UInt8>, String>
@@ -305,6 +313,8 @@ scroll: impl Scroller.fn reveal(mut self, index: Int) -> Bool
 scroll: impl Scroller.fn scroll_by(mut self, rows: Int) -> Bool
 scroll: impl Scroller.fn take_notifications(mut self) -> List<String>
 scroll: struct Scroller { count: Int, visible: Int, first: Int, notes: List<String> }
+shortcuts: derive Clone for Chord
+shortcuts: derive Clone for Shortcuts
 shortcuts: fn parse(spec: view String) -> Result<Chord, String>
 shortcuts: fn table() -> Shortcuts
 shortcuts: impl Shortcuts.fn bind(mut self, spec: view String, action: view String) -> Result<Bool, String>
@@ -453,6 +463,40 @@ vector: struct Point { x: Int, y: Int }
 vector: struct Shape { trace: Trace, fill: Pigment, stroke: Pigment, weight: Int }
 vector: struct Stop { percent: Int, rgb: Int }
 vector: struct Trace { segments: List<Segment> }
+window: fn host<S: ui.StatefulWidget>(state: view S, config: view Options) -> Host
+window: fn options(title: view String, width: Int, height: Int) -> Options
+window: fn run<S: ui.StatefulWidget>(state: mut S, config: view Options) -> Result<Int, String>
+window: impl Host.fn apply<S: ui.StatefulWidget>(mut self, state: mut S, outcome: Option<ui.Event>)
+window: impl Host.fn handle<S: ui.StatefulWidget>(mut self, state: mut S, event: view input.Input)
+window: impl Host.fn key<S: ui.StatefulWidget>(mut self, state: mut S, event: view input.Input)
+window: impl Host.fn press<S: ui.StatefulWidget>(mut self, state: mut S, action: view String)
+window: impl Host.fn rebuild<S: ui.StatefulWidget>(mut self, state: view S)
+window: impl Host.fn render(view self, palette: view painting.Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<yolk.Surface, String>
+window: impl Host.fn tick<S: ui.StatefulWidget>(mut self, state: mut S)
+window: struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, closed: Bool }
+window: struct Options { title: String, width: Int, height: Int, dark: Bool, chords: shortcuts.Shortcuts }
+x11: fn character(sym: Int) -> Int
+x11: fn find_cookie(data: view List<UInt8>, host: view String, number: view String) -> List<UInt8>
+x11: fn key_input(board: view Keyboard, code: Int, state: Int) -> input.Input
+x11: fn key_name(sym: Int) -> String
+x11: fn open(title: view String, width: Int, height: Int) -> Result<Window, String>
+x11: fn open_on(display: view String, title: view String, width: Int, height: Int) -> Result<Window, String>
+x11: fn parse_display(value: view String) -> Result<Address, String>
+x11: fn parse_setup(data: view List<UInt8>) -> Result<Setup, String>
+x11: impl Drop for Window
+x11: impl Window.fn atom(mut self, name: view String) -> Result<Int, String>
+x11: impl Window.fn create(mut self, title: view String) -> Result<Int, String>
+x11: impl Window.fn load_keyboard(mut self) -> Result<Int, String>
+x11: impl Window.fn poll(mut self, timeout_ms: Int) -> Result<List<input.Input>, String>
+x11: impl Window.fn present(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String>
+x11: impl Window.fn property(mut self, name: Int, kind: Int, format: Int, data: view List<UInt8>) -> Result<Int, String>
+x11: impl Window.fn reply(mut self) -> Result<List<UInt8>, String>
+x11: impl Window.fn set_title(mut self, title: view String) -> Result<Int, String>
+x11: impl Window.fn translate(mut self, data: view List<UInt8>) -> Result<Int, String>
+x11: struct Address { path: String, number: String }
+x11: struct Keyboard { first: Int, per: Int, syms: List<Int> }
+x11: struct Setup { id_base: Int, id_mask: Int, max_request: Int, min_keycode: Int, max_keycode: Int, root: Int, depth: Int, blue_first: Bool, }
+x11: struct Window { fd: Int, setup: Setup, id: Int, gc: Int, protocols: Int, delete_atom: Int, keyboard: Keyboard, queue: List<input.Input>, width: Int, height: Int, }
 yonder: derive Clone for Face
 yonder: derive Clone for Ink
 yonder: derive Show for Kind
@@ -550,6 +594,7 @@ yonder: impl Tree.fn focus_action(mut self, action: view String) -> Bool
 yonder: impl Tree.fn focus_id(mut self, id: Int) -> Bool
 yonder: impl Tree.fn focus_next(mut self, reverse: Bool) -> Bool
 yonder: impl Tree.fn focus_rect(view self) -> Option<Rect>
+yonder: impl Tree.fn focused_text(view self) -> Option<String>
 yonder: impl Tree.fn keyboard_activate(view self) -> Option<Event>
 yonder: impl Tree.fn locate(view self, action: view String) -> Option < (Int, Int) >
 yonder: impl Tree.fn pointer_cancel(mut self)

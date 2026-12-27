@@ -16,7 +16,7 @@ jobs:
       - name: Install GTK and headless rendering dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y gir1.2-gtk-3.0 librsvg2-common python3-gi xvfb xauth
+          sudo apt-get install -y gir1.2-gtk-3.0 librsvg2-common python3-gi xvfb xauth libxtst6
       - name: Test package and examples
         env:
           YONDER_GTK_SMOKE: '1'

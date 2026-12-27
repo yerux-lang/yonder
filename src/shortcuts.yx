@@ -3,6 +3,7 @@
 import yonder as ui
 
 pub struct Chord { key: String, ctrl: Bool, alt: Bool, shift: Bool }
+derive Clone for Chord
 
 fn modifier(name: view String) -> Int {
   if name.eq("ctrl") || name.eq("control") { return 1 }
@@ -52,9 +53,11 @@ fn same(a: view Chord, b: view Chord) -> Bool {
 }
 
 struct Binding { chord: Chord, action: String }
+derive Clone for Binding
 
 /// A table of chords and the actions they press. A chord has at most one action and a table holds 256 chords.
 pub struct Shortcuts { bindings: List<Binding> }
+derive Clone for Shortcuts
 
 pub fn table() -> Shortcuts { return Shortcuts { bindings: List<Binding>.new() } }
 

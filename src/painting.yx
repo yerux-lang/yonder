@@ -455,8 +455,8 @@ fn hex_value(byte: Int) -> Int {
   return 0
 }
 
-// "#rrggbb" as palette strings write it; anything else is black so that a broken palette stays visible.
-fn parse_color(value: view String) -> yolk.Color {
+/// "#rrggbb" as palette strings write it; anything else is black so that a broken palette stays visible.
+pub fn parse_color(value: view String) -> yolk.Color {
   if value.len() != 7 || value.byte(0) != 35 { return yolk.black() }
   var channels = List<Int>.new()
   for i in 0..3 { channels.push(hex_value(value.byte(1 + i * 2)) * 16 + hex_value(value.byte(2 + i * 2))) }

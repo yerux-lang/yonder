@@ -1,0 +1,248 @@
+// The interactive window host: a `StatefulWidget` on an X11 window, drawn by Yolk. Import this module only in
+// programs that open a window (Linux); everything else in Yonder stays headless and portable.
+import input
+import painting
+import shortcuts
+import std.time
+import typeface
+import x11
+import yolk
+import yonder as ui
+
+/// Window settings. `width` and `height` are pixels; a widget cell is 8 by 16 pixels.
+pub struct Options { title: String, width: Int, height: Int, dark: Bool, chords: shortcuts.Shortcuts }
+
+pub fn options(title: view String, width: Int, height: Int) -> Options {
+  return Options { title: title.clone(), width: width, height: height, dark: false, chords: shortcuts.table() }
+}
+
+/// The scene of a running window and its input routing. It needs no display, so tests can drive it directly.
+pub struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, closed: Bool }
+
+fn cells(pixels: Int, size: Int, most: Int) -> Int {
+  let count = pixels / size
+  if count < 1 { return 1 }
+  if count > most { return most }
+  return count
+}
+
+fn columns(pixels: Int) -> Int { return cells(pixels, 8, 512) }
+
+fn rows(pixels: Int) -> Int { return cells(pixels, 16, 256) }
+
+fn cell(pixel: Int, size: Int) -> Int {
+  if pixel < 0 { return -1 }
+  return pixel / size
+}
+
+pub fn host<S: ui.StatefulWidget>(state: view S, config: view Options) -> Host {
+  let nav = ui.navigator("home")
+  let screen = ui.tree(state.build(nav), columns(config.width), rows(config.height))
+  return Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, closed: false }
+}
+
+fn without_last(value: view String) -> String {
+  var at = 0
+  var last = 0
+  while at < value.len() {
+    last = at
+    at = at + value.char_size(at)
+  }
+  return String.from(value.slice(0, last))
+}
+
+fn chord_of(event: view input.Input) -> String {
+  var spec = String.new()
+  if event.ctrl { spec.push_str("Ctrl+") }
+  if event.alt { spec.push_str("Alt+") }
+  if event.shift { spec.push_str("Shift+") }
+  spec.push_str(event.key)
+  return move spec
+}
+
+impl Host {
+  fn rebuild<S: ui.StatefulWidget>(mut self, state: view S) {
+    self.screen.rebuild(state.build(self.nav))
+    self.dirty = true
+  }
+
+  fn apply<S: ui.StatefulWidget>(mut self, state: mut S, outcome: Option<ui.Event>) {
+    match move outcome {
+      Some(event) => {
+        state.set_state(event, self.nav)
+        self.rebuild(state)
+      }
+      None => {}
+    }
+  }
+
+  // the same as `ui.press`, which can not borrow two fields of the host at once
+  fn press<S: ui.StatefulWidget>(mut self, state: mut S, action: view String) {
+    match self.screen.locate(action) {
+      Some(place) => {
+        self.screen.pointer_down(place.0, place.1)
+        let outcome = self.screen.pointer_up(place.0, place.1)
+        self.apply(state, move outcome)
+        self.dirty = true
+      }
+      None => {}
+    }
+  }
+
+  /// Route one input event to the scene and, through `set_state`, to the state.
+  fn handle<S: ui.StatefulWidget>(mut self, state: mut S, event: view input.Input) {
+    match event.kind {
+      input.Kind.PointerDown => {
+        self.held = true
+        self.screen.pointer_down(cell(event.x, 8), cell(event.y, 16))
+        self.dirty = true
+      }
+      input.Kind.PointerMove => {
+        if self.held {
+          let outcome = self.screen.pointer_drag(cell(event.x, 8), cell(event.y, 16))
+          self.apply(state, move outcome)
+        }
+      }
+      input.Kind.PointerUp => {
+        if self.held {
+          self.held = false
+          let outcome = self.screen.pointer_up(cell(event.x, 8), cell(event.y, 16))
+          self.apply(state, move outcome)
+          self.dirty = true
+        }
+      }
+      input.Kind.Wheel => {
+        let outcome = self.screen.wheel(cell(event.x, 8), cell(event.y, 16), event.rows)
+        self.apply(state, move outcome)
+      }
+      input.Kind.Key => { self.key(state, event) }
+      input.Kind.Resize => {
+        self.held = false
+        self.screen.resize(state.build(self.nav), columns(event.width), rows(event.height))
+        self.dirty = true
+      }
+      input.Kind.Expose => { self.dirty = true }
+      input.Kind.Close => { self.closed = true }
+      input.Kind.FocusLost => {
+        self.held = false
+        self.screen.pointer_cancel()
+      }
+    }
+  }
+
+  fn key<S: ui.StatefulWidget>(mut self, state: mut S, event: view input.Input) {
+    // typing in a field wins over chords made of a plain character
+    let field = self.screen.focused_text()
+    let typing = field.is_some() && !event.text.is_empty() && !event.ctrl && !event.alt
+    let bound = self.chords.resolve(chord_of(event))
+    if !typing && bound.is_some() {
+      self.press(state, bound.unwrap())
+      return
+    }
+    if event.key.eq("Tab") {
+      let moved = self.screen.focus_next(event.shift)
+      self.dirty = true
+      return
+    }
+    if event.key.eq("Escape") {
+      if self.nav.pop() { self.rebuild(state) }
+      return
+    }
+    // Control and Alt chords never type; AltGr is a separate modifier and does.
+    if event.ctrl || event.alt { return }
+    match move field {
+      Some(current) => {
+        if event.key.eq("Enter") {
+          let outcome = self.screen.edit(current, true)
+          self.apply(state, move outcome)
+        } else if event.key.eq("Backspace") {
+          if !current.is_empty() {
+            let outcome = self.screen.edit(without_last(current), false)
+            self.apply(state, move outcome)
+          }
+        } else if !event.text.is_empty() {
+          var next = current.clone()
+          next.push_str(event.text)
+          let outcome = self.screen.edit(next, false)
+          self.apply(state, move outcome)
+        }
+      }
+      None => {
+        if event.key.eq("Enter") || event.key.eq("Space") {
+          let outcome = self.screen.keyboard_activate()
+          self.apply(state, move outcome)
+        } else if event.key.eq("Left") || event.key.eq("Down") {
+          let outcome = self.screen.adjust_range(-1)
+          self.apply(state, move outcome)
+        } else if event.key.eq("Right") || event.key.eq("Up") {
+          let outcome = self.screen.adjust_range(1)
+          self.apply(state, move outcome)
+        }
+      }
+    }
+  }
+
+  /// Advance route and model animation by one tick.
+  fn tick<S: ui.StatefulWidget>(mut self, state: mut S) {
+    let sliding = self.nav.step_route()
+    let changed = state.tick()
+    if sliding || changed { self.rebuild(state) }
+  }
+
+  /// The current scene as pixels, with an outline just outside the widget that has the keyboard focus.
+  fn render(view self, palette: view painting.Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<yolk.Surface, String> {
+    let drawn = painting.pixels(painting.display(self.screen.render), palette, face, glyphs)?
+    var canvas = yolk.canvas(drawn.surface.clone())
+    match self.screen.focus_rect() {
+      Some(area) => {
+        let left = area.x * 8 - 2
+        let top = area.y * 16 - 2
+        let right = (area.x + area.width) * 8 + 2
+        let bottom = (area.y + area.height) * 16 + 2
+        let ink = yolk.paint(painting.parse_color(palette.primary))
+        canvas.draw_rect(yolk.rect(left, top, right, top + 2), ink)
+        canvas.draw_rect(yolk.rect(left, bottom - 2, right, bottom), ink)
+        canvas.draw_rect(yolk.rect(left, top, left + 2, bottom), ink)
+        canvas.draw_rect(yolk.rect(right - 2, top, right, bottom), ink)
+      }
+      None => {}
+    }
+    return Ok(canvas.into_surface())
+  }
+}
+
+fn packed(color: view String) -> Int {
+  let parsed = painting.parse_color(color)
+  return parsed.r * 65536 + parsed.g * 256 + parsed.b
+}
+
+/// Open a window and run `state` in it until the window is closed. Input is handled as it arrives, `tick` runs
+/// about 60 times a second and a frame is drawn only when something changed.
+pub fn run<S: ui.StatefulWidget>(state: mut S, config: view Options) -> Result<Int, String> {
+  var window = x11.open(config.title, config.width, config.height)?
+  let dark = config.dark
+  let face = typeface.font()?
+  var glyphs = typeface.glyphs()?
+  let palette = if dark { painting.dark() } else { painting.light() }
+  var scene = host(state, config)
+  var frames = 0
+  var next = time.monotonic_ns() + 16000000
+  while !scene.closed {
+    var wait = (next - time.monotonic_ns()) / 1000000
+    if wait < 0 { wait = 0 }
+    let events = window.poll(wait)?
+    for i in 0..events.len() { scene.handle(state, events.at(i)) }
+    if scene.closed { break }
+    if time.monotonic_ns() >= next {
+      scene.tick(state)
+      next = time.monotonic_ns() + 16000000
+    }
+    if scene.dirty {
+      let surface = scene.render(palette, face, glyphs)?
+      window.present(surface, packed(palette.surface))?
+      scene.dirty = false
+      frames = frames + 1
+    }
+  }
+  return Ok(frames)
+}

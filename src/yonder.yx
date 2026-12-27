@@ -1403,6 +1403,15 @@ fn find_target(node: view RenderObject, id: Int, target: mut Event) -> Option<Ki
   return None
 }
 
+fn field_caption(node: view RenderObject, id: Int) -> Option<String> {
+  if node.id == id { return Some(node.caption.clone()) }
+  for i in first_active_child(node)..node.children.len() {
+    let found = field_caption(node.children.at(i), id)
+    if found.is_some() { return move found }
+  }
+  return None
+}
+
 struct RangeHit { action: String, left: Int, width: Int, steps: Int, value: Int }
 
 fn find_range(node: view RenderObject, id: Int, ox: Int, oy: Int, clip: Rect) -> Option<RangeHit> {
@@ -1699,6 +1708,16 @@ impl Tree {
     }
     self.focus = 0
     return Some(move event)
+  }
+
+  /// The current content of the focused text field, None when the focus is elsewhere.
+  fn focused_text(view self) -> Option<String> {
+    let nodes = self.accessibility()
+    for i in 0..nodes.len() {
+      let node = nodes.at(i)
+      if node.focused && node.role == Role.TextField { return field_caption(self.render, node.id) }
+    }
+    return None
   }
 
   fn edit(view self, value: view String, submit: Bool) -> Option<Event> {

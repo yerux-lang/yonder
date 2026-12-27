@@ -2,7 +2,7 @@
 
 **Documentation:** <https://yerux-lang.github.io/yonder/>
 
-Widgets and layout in [Yerux](https://github.com/yerux-lang/yerux) without a window:
+Widgets and layout in [Yerux](https://github.com/yerux-lang/yerux), with or without a window:
 you build a tree of widgets from your state, feed it taps and text, and get a frame as text or SVG.
 
 Current package version is **1.1.0**. See the [API stability policy](docs/STABILITY.md) and the
@@ -21,7 +21,25 @@ Then depend on this repository from your `yerux.toml`:
 yonder = { git = "https://github.com/yerux-lang/yonder.git", tag = "v1.1.0" }
 ```
 
+## A window
+
+On Linux, `yonder.window` shows a `StatefulWidget` in a real window, drawn by Yolk:
+
+```yerux
+import yonder.window
+
+match window.run(state, window.options("Counter", 320, 240)) {
+  Ok(frames) => {}
+  Err(reason) => { print(reason) }
+}
+```
+
+It talks to the X server (or XWayland) over its local socket, with no system library. Programs that do not
+import it are unchanged. See [the window guide](docs/WINDOW.md).
+
 ## Guides
+
+- [Windows on the desktop](docs/WINDOW.md)
 
 - [Getting started](docs/GETTING_STARTED.md)
 - [Build a notes app](docs/NOTES_TUTORIAL.md)
@@ -435,7 +453,7 @@ and `docs` directories. The framework, tools and examples at that revision were 
 | Reference area | Covered (cubierto) | Pending (pendiente) |
 | --- | --- | --- |
 | Widgets | Declarative tree, keys, explicit application state and typed lexical providers, named route stack with tick-based push/pop slides, modal panels, configurable focus traversal, hierarchical semantics, chord shortcuts with conflict checks, a clamped scroll controller with reveal and edge/overscroll notifications, bounded deep-link patterns with path parameters and query pairs, trapped focus groups that restore the opener, single-line and multiline selection with copy, cut and paste through a `Clipboard` trait, cross-field validation and controlled form editing, UTF-8 scalar selection and editing in a scrollable multiline view, styled spans, rows/columns with main-axis distribution and cross-axis placement, flow/grid/table with proportional columns, dividers, cards, badges, list tiles, segmented buttons, controlled and virtual lists, fixed-height lazy rows with one pinned header. | Lifecycle-integrated dependency tracking and notifications, automatic route transition matching, restoration, overlays and multiwindow, system-wide shortcuts, inline widget spans, wrapped/rich editing, a system clipboard and IME outside GTK, async builders, platform views and textures, reusable system accessibility bridge, composable sliver geometry, variable-height lazy rows and bidirectional viewports. |
-| Rendering | Constraints, cell measurements, positioned stacks, aligned horizontal wrapping, weighted widget tables, aspect and bounds constraints, fitted scaling, host safe insets, responsive branches, clipping, hit testing, display lists, ASCII and SVG, palette-based fills, soft-wrapped SVG text and font stacks, RTL placement, cached PNG/JPEG/SVG embedding with validated PNG chunks and sandboxed SVG references, image fitting and fallbacks, dirty-region SVG tiles, headless PNG export through librsvg, pixel frames and PNG export drawn by Yolk with an embedded free font (text, fills, paths, gradients, clips, PNG images, opacity groups and dirty-region tiles), custom SVG painting with line/cubic paths, solid fills and strokes, linear/radial gradients and path clipping. | Vertical flow, intrinsic sizing and baselines, independent layout/paint invalidation, composited layers in the cell tree, arbitrary transforms, layout-aware painting callbacks, JPEG and SVG images and italic or bold weights in the pixel output, a window that shows the pixels, text shaping in the cell renderer, mixed-direction layout, grapheme metrics, animated image formats and filters, accelerated output, and general-purpose sliver geometry. |
+| Rendering | Constraints, cell measurements, positioned stacks, aligned horizontal wrapping, weighted widget tables, aspect and bounds constraints, fitted scaling, host safe insets, responsive branches, clipping, hit testing, display lists, ASCII and SVG, palette-based fills, soft-wrapped SVG text and font stacks, RTL placement, cached PNG/JPEG/SVG embedding with validated PNG chunks and sandboxed SVG references, image fitting and fallbacks, dirty-region SVG tiles, headless PNG export through librsvg, pixel frames and PNG export drawn by Yolk with an embedded free font (text, fills, paths, gradients, clips, PNG images, opacity groups and dirty-region tiles), custom SVG painting with line/cubic paths, solid fills and strokes, linear/radial gradients and path clipping. | Vertical flow, intrinsic sizing and baselines, independent layout/paint invalidation, composited layers in the cell tree, arbitrary transforms, layout-aware painting callbacks, JPEG and SVG images and italic or bold weights in the pixel output, text shaping in the cell renderer, mixed-direction layout, grapheme metrics, animated image formats and filters, accelerated output, and general-purpose sliver geometry. |
 | Animation | Integer animations with named cues, six curves, progress and one-shot completion reports, integer blending, controller playback with pause/reverse/seek/repeat, retargetable size and opacity, and explicit shared transitions by tag. | Host clock/vsync, value listeners, cancellation futures, typed interpolation and composition, physics, continuous color transitions and automatic route observers. |
 | Gestures | Coordinate hit tests, single-pointer tap/hold/double tap, cancellation, drop targets matched by group, vertical drag and wheel scrolling, modal input blocking, two-contact focal zoom/pan with GDK touch sequences, touch-drag list scrolling with post-release inertia, reorder handles, swipe dismissal and a controlled carousel. | Recognizer arbitration and teams, pointer routing and device signals, hover and pointer signal arbitration, device-specific slop and velocity estimation, overscroll and trackpad phase integration, device testing for native touch, rotation and larger contact groups, and drag previews and enter/leave notifications. |
 | Material | Color/type/spacing tokens, named component themes inherited through scopes with hovered, focused, selected, pressed and disabled looks, light/dark SVG palettes, app bars, scaffold, buttons, fields, progress, dialogs, tabs, tables, toggles, dropdowns, discrete sliders and interval controls, checkboxes/radios, full month selection and keyboard-controlled autocomplete, modal drawers, cards, snackbars, floating actions, editable, sortable and paginated tables with selection, expandable trees, horizontal steps, paired tabs and content, bottom panels, tooltips, context menus, chips, search bars, date ranges, skeleton loaders and expansion panels. | Automatic component localization, floating hover overlays, other sheet/navigation variants and visual effects. |
@@ -446,7 +464,7 @@ and `docs` directories. The framework, tools and examples at that revision were 
 
 ## Limits
 
-Yonder renders headless frames as text, SVG or pixels. Native windows and IME are provided by the
+Yonder renders headless frames as text, SVG or pixels, and `yonder.window` shows them on an X11 display. IME is provided by the
 host, as in Task Desk. Text uses one cell per Unicode scalar and can be soft-wrapped. SVG supports
 renderer font stacks and emoji. The GTK entry keeps IME preedit local until commit. The host
 supplies the gesture clock, keyboard and contact events, and animation ticks.

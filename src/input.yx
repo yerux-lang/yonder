@@ -1,0 +1,50 @@
+// Host input, independent of any window system: what a window reports and what `window.Host` consumes.
+pub enum Kind { PointerDown, PointerMove, PointerUp, Wheel, Key, Resize, Expose, Close, FocusLost }
+
+/// One event. `x`, `y`, `width` and `height` are window pixels. For `Key`, `key` is the chord name of the key
+/// ("a", "Enter", "Left", "F5") and `text` is what it types, empty when it types nothing. For `Wheel`, `rows` is
+/// negative towards the start of the list.
+pub struct Input {
+  kind: Kind,
+  x: Int,
+  y: Int,
+  width: Int,
+  height: Int,
+  rows: Int,
+  key: String,
+  text: String,
+  ctrl: Bool,
+  alt: Bool,
+  shift: Bool,
+}
+
+pub fn event(kind: Kind) -> Input {
+  return Input { kind: kind, x: 0, y: 0, width: 0, height: 0, rows: 0, key: String.new(), text: String.new(), ctrl: false, alt: false, shift: false }
+}
+
+pub fn pointer(kind: Kind, x: Int, y: Int) -> Input {
+  var result = event(kind)
+  result.x = x
+  result.y = y
+  return move result
+}
+
+pub fn wheel(x: Int, y: Int, rows: Int) -> Input {
+  var result = pointer(Kind.Wheel, x, y)
+  result.rows = rows
+  return move result
+}
+
+pub fn key(name: view String, text: view String) -> Input {
+  var result = event(Kind.Key)
+  result.key = name.clone()
+  result.text = text.clone()
+  return move result
+}
+
+pub fn resize(width: Int, height: Int) -> Input {
+  var result = event(Kind.Resize)
+  result.width = width
+  result.height = height
+  return move result
+}

@@ -1,0 +1,194 @@
+// The window host and the X11 client's parsing, without a display server. tools/window_x11_check.py covers the
+// live connection.
+import input
+import painting
+import typeface
+import window
+import x11
+import yonder as ui
+
+struct Form { count: Int, name: String, level: Int, offset: Int, submitted: Int }
+
+impl ui.StatefulWidget for Form {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let theme = ui.material()
+    var rows = List<ui.Widget>.new()
+    rows.push(ui.text("Count: {self.count}"))
+    rows.push(ui.elevated_button(theme, "Add one", "add"))
+    rows.push(ui.sized_box(24, 1, ui.labeled("Name", ui.text_field(theme, "name", self.name, "name"))))
+    rows.push(ui.range_track(theme, "Level", "level", 21, 10, self.level))
+    var items = List<ui.Widget>.new()
+    for i in 0..20 { items.push(ui.text("Item {i}")) }
+    rows.push(ui.sized_box(24, 4, ui.scrolling_list(move items, self.offset, "list")))
+    return ui.column(move rows, 1)
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    if event.action.eq("add") { self.count = self.count + 1 }
+    if event.action.eq("name") {
+      self.name = event.value.clone()
+      if event.kind == ui.EventKind.Submit { self.submitted = self.submitted + 1 }
+    }
+    if event.action.eq("level") { self.level = if event.value.eq("10") { 10 } else { self.level + 1 } }
+    if event.action.eq("list") { self.offset = if event.value.eq("3") { 3 } else { -1 } }
+  }
+}
+
+fn form() -> Form { return Form { count: 0, name: String.new(), level: 0, offset: 0, submitted: 0 } }
+
+fn click(scene: mut window.Host, state: mut Form, x: Int, y: Int) {
+  scene.handle(state, input.pointer(input.Kind.PointerDown, x, y))
+  scene.handle(state, input.pointer(input.Kind.PointerUp, x, y))
+}
+
+test "pointer, typing, range and wheel input reach the state" {
+  var state = form()
+  var scene = window.host(state, window.options("t", 320, 240))
+  click(scene, state, 20, 40)
+  assert(state.count == 1)
+  click(scene, state, 20, 72)
+  scene.handle(state, input.key("h", "h"))
+  scene.handle(state, input.key("e", "é"))
+  scene.handle(state, input.key("Space", " "))
+  scene.handle(state, input.key("Backspace", ""))
+  assert(state.name.eq("hé"))
+  scene.handle(state, input.key("Backspace", ""))
+  assert(state.name.eq("h"))
+  scene.handle(state, input.key("Enter", ""))
+  assert(state.submitted == 1)
+  click(scene, state, 84, 104)
+  assert(state.level == 1)
+  scene.handle(state, input.key("Right", ""))
+  assert(state.level == 2)
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 84, 104))
+  scene.handle(state, input.pointer(input.Kind.PointerMove, 160, 104))
+  scene.handle(state, input.pointer(input.Kind.PointerUp, 160, 104))
+  assert(state.level == 10)
+  scene.handle(state, input.wheel(40, 150, 3))
+  assert(state.offset == 3)
+}
+
+test "a press released elsewhere, or lost with the focus, does nothing" {
+  var state = form()
+  var scene = window.host(state, window.options("t", 320, 240))
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 20, 40))
+  scene.handle(state, input.pointer(input.Kind.PointerUp, -5, 40))
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 20, 40))
+  scene.handle(state, input.event(input.Kind.FocusLost))
+  scene.handle(state, input.pointer(input.Kind.PointerUp, 20, 40))
+  assert(state.count == 0)
+}
+
+test "tab focus, activation, shortcuts, resize and close" {
+  var state = form()
+  var config = window.options("t", 320, 240)
+  let bound = config.chords.bind("Ctrl+N", "add").unwrap()
+  let plain = config.chords.bind("a", "add").unwrap()
+  var scene = window.host(state, config)
+  scene.handle(state, input.key("Tab", ""))
+  scene.handle(state, input.key("Enter", ""))
+  assert(state.count == 1)
+  var chord = input.key("n", "n")
+  chord.ctrl = true
+  scene.handle(state, chord)
+  assert(state.count == 2)
+  scene.handle(state, input.key("a", "a"))
+  assert(state.count == 3)
+  click(scene, state, 20, 72)
+  scene.handle(state, input.key("a", "a"))
+  assert(state.count == 3)
+  assert(state.name.eq("a"))
+  scene.handle(state, input.resize(481, 323))
+  assert(scene.screen.render.bounds.width == 60)
+  assert(scene.screen.render.bounds.height == 20)
+  scene.handle(state, input.resize(1, 1))
+  assert(scene.screen.render.bounds.width == 1)
+  scene.handle(state, input.event(input.Kind.Close))
+  assert(scene.closed)
+}
+
+test "the frame carries the focus outline" {
+  var state = form()
+  var scene = window.host(state, window.options("t", 320, 240))
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  let palette = painting.light()
+  let plain = scene.render(palette, face, glyphs).unwrap()
+  assert(plain.width == 320)
+  assert(plain.height == 240)
+  scene.handle(state, input.key("Tab", ""))
+  let focused = scene.render(palette, face, glyphs).unwrap()
+  // just below the first button, in the gap of the column
+  let before = plain.pixel(20, 48).unwrap()
+  let after = focused.pixel(20, 48).unwrap()
+  assert(before.r != after.r || before.a != after.a)
+}
+
+test "DISPLAY values" {
+  assert(x11.parse_display(":0").unwrap().path.eq("/tmp/.X11-unix/X0"))
+  assert(x11.parse_display("unix:12.1").unwrap().path.eq("/tmp/.X11-unix/X12"))
+  assert(x11.parse_display("/run/x/socket:3").unwrap().path.eq("/run/x/socket"))
+  assert(x11.parse_display("host:0").is_err())
+  assert(x11.parse_display("localhost:10.0").is_err())
+  assert(x11.parse_display(":").is_err())
+  assert(x11.parse_display("nothing").is_err())
+  assert(x11.open_on(":0", "t", 0, 10).is_err())
+}
+
+fn field(out: mut List<UInt8>, value: view String) {
+  out.push((value.len() / 256).to_uint8())
+  out.push((value.len() % 256).to_uint8())
+  for i in 0..value.len() { out.push(value.byte(i).to_uint8()) }
+}
+
+fn entry(out: mut List<UInt8>, family: Int, host: view String, number: view String, cookie: view String) {
+  out.push((family / 256).to_uint8())
+  out.push((family % 256).to_uint8())
+  field(out, host)
+  field(out, number)
+  field(out, "MIT-MAGIC-COOKIE-1")
+  field(out, cookie)
+}
+
+test "the authority file picks the cookie of this host and display" {
+  var data = List<UInt8>.new()
+  entry(data, 256, "other", "0", "aaaa")
+  entry(data, 256, "here", "1", "bbbbb")
+  entry(data, 256, "here", "0", "cccccc")
+  assert(x11.find_cookie(data, "here", "0").len() == 6)
+  assert(x11.find_cookie(data, "here", "1").len() == 5)
+  assert(x11.find_cookie(data, "here", "7").is_empty())
+  // a renamed machine still finds the entry of its display
+  assert(x11.find_cookie(data, "renamed", "1").len() == 5)
+  // truncated files do not read past their end
+  while !data.is_empty() {
+    let dropped = data.pop()
+    assert(x11.find_cookie(data, "here", "0").len() <= 6)
+  }
+}
+
+test "keycodes follow Shift, Lock, AltGr and the keypad" {
+  var syms = List<Int>.new()
+  // keycode 8: q Q @ Greek_OMEGA; keycode 9: KP_End KP_1; keycode 10: Return
+  for sym in [113, 81, 113, 81, 64, 0x010003a9, 0xff9c, 0xffb1, 0, 0, 0, 0, 0xff0d, 0, 0, 0, 0, 0] { syms.push(sym) }
+  let board = x11.Keyboard { first: 8, per: 6, syms: move syms }
+  assert(x11.key_input(board, 8, 0).text.eq("q"))
+  assert(x11.key_input(board, 8, 1).text.eq("Q"))
+  assert(x11.key_input(board, 8, 2).text.eq("Q"))
+  assert(x11.key_input(board, 8, 0x80).text.eq("@"))
+  assert(x11.key_input(board, 8, 0x81).text.eq("Ω"))
+  let chord = x11.key_input(board, 8, 4)
+  assert(chord.ctrl && chord.key.eq("q"))
+  assert(x11.key_input(board, 9, 0).text.is_empty())
+  assert(x11.key_input(board, 9, 0x10).text.eq("1"))
+  assert(x11.key_input(board, 10, 0).key.eq("Enter"))
+  assert(x11.key_input(board, 200, 0).key.is_empty())
+}
+
+test "a connection reply without a usable screen is refused" {
+  var data = List<UInt8>.new()
+  for i in 0..10 { data.push(0u8) }
+  assert(x11.parse_setup(data).is_err())
+  for i in 0..40 { data.push(0u8) }
+  assert(x11.parse_setup(data).is_err())
+}

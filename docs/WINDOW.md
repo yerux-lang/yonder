@@ -36,14 +36,18 @@ tests build for every target as before; a program that does import it builds for
 ## Own event loop
 
 `window.host(state, config)` is the same scene without a display: feed it `input.Input` values with `handle`, call
-`tick`, and draw with `render`. `yonder.x11` opens the window itself (`open`, `poll`, `present`).
+`tick`, and draw with `render`. To draw only what changed, keep the picture with `window.retain` and bring it up to
+date with `window.repaint`: its `damage` lists the rectangles, in cells, to send again. `yonder.x11` opens the window
+itself (`open`, `poll`, `present`, `present_area`).
 
 ## Limits
 
 - A text field has no caret or selection; `textwork.Editor` is not wired to the keyboard by `run`.
 - No clipboard, input method or dead keys. Keyboard layouts that send the legacy non-Latin keysyms (some Cyrillic
   and Greek ones) type nothing.
-- Every change repaints the whole window; at large sizes that limits the frame rate.
+- A frame repaints and sends only the rectangles of cells that changed. The first frame, a resize, and a change that reaches
+  most of the window (three quarters of its cells) are drawn whole: about 40 ms at 1280x720 on a desktop machine.
+  Scrolling a list that fills the window repaints the list.
 - One window, no cursor shapes, no display scaling, no remote displays.
 
 ## Checking it

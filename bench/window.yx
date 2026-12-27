@@ -1,0 +1,111 @@
+// The cost of one window frame at 1280x720 after each kind of change. With DISPLAY set the pixels are sent to an X
+// server too.
+import input
+import painting
+import std.env
+import std.text
+import std.time
+import typeface
+import window
+import x11
+import yonder as ui
+
+struct Desk { count: Int, name: String, level: Int, offset: Int }
+
+impl ui.StatefulWidget for Desk {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let theme = ui.material()
+    var rows = List<ui.Widget>.new()
+    rows.push(ui.text("Inventory of the studio: {self.count} loans recorded this week"))
+    rows.push(ui.elevated_button(theme, "Add one", "add"))
+    rows.push(ui.sized_box(40, 1, ui.labeled("Name", ui.text_field(theme, "name", self.name, "name"))))
+    rows.push(ui.range_track(theme, "Level", "level", 21, 10, self.level))
+    var items = List<ui.Widget>.new()
+    for i in 0..200 { items.push(ui.text("Equipment {i}: tripod, charger and carrying case for the studio, shelf {i % 9}, due Friday; checked by the desk")) }
+    rows.push(ui.sized_box(150, 36, ui.scrolling_list(move items, self.offset, "list")))
+    return ui.container(theme.surface, ui.column(move rows, 1))
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    if event.action.eq("add") { self.count = self.count + 1 }
+    if event.action.eq("name") { self.name = event.value.clone() }
+    if event.action.eq("level") { self.level = text.parse_int(event.value).unwrap_or(self.level) }
+    if event.action.eq("list") { self.offset = text.parse_int(event.value).unwrap_or(self.offset) }
+  }
+}
+
+fn main() {
+  var state = Desk { count: 0, name: String.new(), level: 0, offset: 0 }
+  var config = window.options("bench", 1280, 720)
+  let _ = config.chords.bind("Ctrl+N", "add")
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  let palette = painting.light()
+  var scene = window.host(state, config)
+  let shows = env.has("DISPLAY")
+  var screens = List<x11.Window>.new()
+  if shows {
+    var opened = x11.open("bench", 1280, 720).unwrap()
+    let _ = opened.poll(200).unwrap()
+    screens.push(move opened)
+  }
+  var shown = window.retain(scene, palette, face, glyphs).unwrap()
+  // a click into the field gives it the focus
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 100, 72))
+  scene.handle(state, input.pointer(input.Kind.PointerUp, 100, 72))
+  let _ = window.repaint(scene, shown, palette, face, glyphs).unwrap()
+  let cases = 6
+  let rounds = 10
+  for c in 0..cases {
+    var whole = 0
+    var retained = 0
+    var sent_whole = 0
+    var sent_retained = 0
+    for round in 0..rounds {
+      var label = 0
+      if c == 0 {
+        scene.press(state, "add")
+      }
+      if c == 1 {
+        if round == 0 {
+          scene.handle(state, input.pointer(input.Kind.PointerDown, 100, 72))
+          scene.handle(state, input.pointer(input.Kind.PointerUp, 100, 72))
+        }
+        scene.handle(state, input.key("a", "a"))
+      }
+      if c == 2 { scene.handle(state, input.key("Tab", "")) }
+      if c == 3 { scene.press(state, "add"); scene.handle(state, input.key("Tab", "")) }
+      if c == 4 { scene.handle(state, input.wheel(600, 400, 3)) }
+      var begin = time.monotonic_ns()
+      let full = scene.render(palette, face, glyphs).unwrap()
+      whole = whole + time.monotonic_ns() - begin
+      begin = time.monotonic_ns()
+      let _ = window.repaint(scene, shown, palette, face, glyphs).unwrap()
+      retained = retained + time.monotonic_ns() - begin
+      assert(full.pixels.len() == shown.layers.at(0).pixels.len())
+      var at = 0
+      while at < full.pixels.len() {
+        assert(full.pixels.at(at) == shown.layers.at(0).pixels.at(at))
+        at = at + 1
+      }
+      if shows {
+        var screen = screens.pop()
+        begin = time.monotonic_ns()
+        screen.present(full, 16317692).unwrap()
+        sent_whole = sent_whole + time.monotonic_ns() - begin
+        begin = time.monotonic_ns()
+        for i in 0..shown.damage.len() {
+          let a = shown.damage.at(i)
+          screen.present_area(shown.layers.at(0), 16317692, a.x * 8, a.y * 16, a.width * 8, a.height * 16).unwrap()
+        }
+        sent_retained = sent_retained + time.monotonic_ns() - begin
+        screens.push(move screen)
+      }
+    }
+    let names = ["counter changes", "typing in a field", "focus moves", "counter and focus", "list scrolls", "nothing changed"]
+    var cells = 0
+    for i in 0..shown.damage.len() { cells = cells + shown.damage.at(i).width * shown.damage.at(i).height }
+    let unit = rounds * 100000
+    print("{names[c]}: before {(whole + sent_whole) / unit} after {(retained + sent_retained) / unit} (tenths of ms; draw {whole / unit}/{retained / unit}, send {sent_whole / unit}/{sent_retained / unit}; {cells} of 7200 cells)")
+  }
+}

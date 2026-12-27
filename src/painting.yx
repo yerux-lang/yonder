@@ -608,18 +608,29 @@ pub fn pixels_region(patch: view Patch, palette: view Palette, face: view yolk.F
   return pixels_at(patch.frame, palette, face, glyphs, patch.bounds.x * 8, patch.bounds.y * 16)
 }
 
+/// The part of `frame` inside `area` (in cells, within the frame) as a surface of its own size: the same pixels
+/// that `pixels` draws there.
+pub fn pixels_area(frame: view DisplayList, area: ui.Rect, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Pixels, String> {
+  return pixels_of(frame, area, palette, face, glyphs, area.x * 8, area.y * 16)
+}
+
 fn pixels_at(frame: view DisplayList, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache, ox: Int, oy: Int) -> Result<Pixels, String> {
-  if frame.width < 1 || frame.height < 1 || frame.width > 1024 || frame.height > 512 {
-    return Err("A frame must be 1 to 1024 cells wide and 1 to 512 cells high")
-  }
-  let width = frame.width * 8
-  let height = frame.height * 16
-  var current = yolk.canvas(yolk.new_surface(width, height)?)
+  let whole = ui.Rect { x: ox / 8, y: oy / 16, width: frame.width, height: frame.height }
+  return pixels_of(frame, whole, palette, face, glyphs, ox, oy)
+}
+
+// Commands outside `area` are passed over: each draws only inside its own bounds. `ox` and `oy` are where the
+// canvas begins in the frame, in pixels; `width` and `height` are its size, for the layers of opacity groups.
+fn paint_commands(start: yolk.Canvas, frame: view DisplayList, area: ui.Rect, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache, ox: Int, oy: Int, width: Int, height: Int, skipped: mut Int) -> yolk.Canvas {
+  var current = move start
   var parents = List<yolk.Canvas>.new()
   var layered = List<Bool>.new()
-  var skipped = 0
   for i in 0..frame.commands.len() {
     let command = frame.commands.at(i)
+    if command.drawing != Drawing.OpenOpacity && command.drawing != Drawing.CloseOpacity {
+      let seen = ui.intersect(command.bounds, area)
+      if seen.width == 0 || seen.height == 0 { continue }
+    }
     if command.drawing == Drawing.OpenOpacity {
       var opened = false
       if parents.len() < 4 {
@@ -654,7 +665,63 @@ fn pixels_at(frame: view DisplayList, palette: view Palette, face: view yolk.Fon
       skipped = skipped + paint_image(current, command, ox, oy)
     }
   }
-  return Ok(Pixels { surface: current.into_surface(), skipped: skipped })
+  return move current
+}
+
+fn check_size(area: ui.Rect) -> Result<Int, String> {
+  if area.width < 1 || area.height < 1 || area.width > 1024 || area.height > 512 {
+    return Err("A frame must be 1 to 1024 cells wide and 1 to 512 cells high")
+  }
+  return Ok(0)
+}
+
+fn surface_of(frame: view DisplayList, area: ui.Rect, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache, ox: Int, oy: Int, skipped: mut Int) -> Result<yolk.Surface, String> {
+  let _checked = check_size(area)?
+  let width = area.width * 8
+  let height = area.height * 16
+  let blank = yolk.canvas(yolk.new_surface(width, height)?)
+  let painted = paint_commands(move blank, frame, area, palette, face, glyphs, ox, oy, width, height, skipped)
+  return Ok(painted.into_surface())
+}
+
+fn pixels_of(frame: view DisplayList, area: ui.Rect, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache, ox: Int, oy: Int) -> Result<Pixels, String> {
+  var skipped = 0
+  let surface = surface_of(frame, area, palette, face, glyphs, ox, oy, skipped)?
+  return Ok(Pixels { surface: move surface, skipped: skipped })
+}
+
+/// The surface of `pixels` alone, for a caller that keeps it.
+pub fn surface(frame: view DisplayList, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<yolk.Surface, String> {
+  var skipped = 0
+  return surface_of(frame, ui.Rect { x: 0, y: 0, width: frame.width, height: frame.height }, palette, face, glyphs, 0, 0, skipped)
+}
+
+/// Draw `area` (in cells) of `frame` again over `onto`, a surface of the whole frame, leaving the rest as it is.
+/// Only for an area where `faded` is false: an opacity group would take a layer as large as the frame.
+pub fn redraw(frame: view DisplayList, area: ui.Rect, onto: yolk.Surface, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> yolk.Surface {
+  var canvas = yolk.canvas(move onto)
+  let saved = canvas.save().is_ok()
+  canvas.clip_rect(device_rect(area, 0, 0))
+  canvas.clear(yolk.rgba(0, 0, 0, 0))
+  var skipped = 0
+  var painted = paint_commands(move canvas, frame, area, palette, face, glyphs, 0, 0, frame.width * 8, frame.height * 16, skipped)
+  if saved { let _ = painted.restore() }
+  return painted.into_surface()
+}
+
+/// True when something inside an opacity group reaches `area`.
+pub fn faded(frame: view DisplayList, area: ui.Rect) -> Bool {
+  var depth = 0
+  for i in 0..frame.commands.len() {
+    let command = frame.commands.at(i)
+    if command.drawing == Drawing.OpenOpacity { depth = depth + 1 }
+    else if command.drawing == Drawing.CloseOpacity { depth = depth - 1 }
+    else if depth > 0 {
+      let seen = ui.intersect(command.bounds, area)
+      if seen.width > 0 && seen.height > 0 { return true }
+    }
+  }
+  return false
 }
 
 /// The frame as the bytes of a PNG file (8-bit RGBA, transparent where nothing is drawn).
@@ -671,4 +738,213 @@ pub fn compare_png(frame: view DisplayList, palette: view Palette, face: view yo
   let report = yolk.diff(drawn.surface, expected, 0)
   if report.is_match() { return Ok(report.describe()) }
   return Err(report.describe())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Damage. Which cells of a frame show something else than in the previous one.
+
+fn same_point(a: vector.Point, b: vector.Point) -> Bool { return a.x == b.x && a.y == b.y }
+
+fn same_trace(a: view vector.Trace, b: view vector.Trace) -> Bool {
+  if a.segments.len() != b.segments.len() { return false }
+  for i in 0..a.segments.len() {
+    let same = match a.segments.at(i) {
+      vector.Segment.Begin(p) => { match b.segments.at(i) { vector.Segment.Begin(q) => { same_point(p, q) } _ => { false } } }
+      vector.Segment.Edge(p) => { match b.segments.at(i) { vector.Segment.Edge(q) => { same_point(p, q) } _ => { false } } }
+      vector.Segment.Bend(p, q, r) => {
+        match b.segments.at(i) {
+          vector.Segment.Bend(s, t, u) => { same_point(p, s) && same_point(q, t) && same_point(r, u) }
+          _ => { false }
+        }
+      }
+      vector.Segment.Seal => { match b.segments.at(i) { vector.Segment.Seal => { true } _ => { false } } }
+    }
+    if !same { return false }
+  }
+  return true
+}
+
+fn same_stops(a: view List<vector.Stop>, b: view List<vector.Stop>) -> Bool {
+  if a.len() != b.len() { return false }
+  for i in 0..a.len() {
+    if a.at(i).percent != b.at(i).percent || a.at(i).rgb != b.at(i).rgb { return false }
+  }
+  return true
+}
+
+fn same_pigment(a: view vector.Pigment, b: view vector.Pigment) -> Bool {
+  match a {
+    vector.Pigment.Absent => { match b { vector.Pigment.Absent => { return true } _ => { return false } } }
+    vector.Pigment.Solid(x) => { match b { vector.Pigment.Solid(y) => { return x == y } _ => { return false } } }
+    vector.Pigment.Ramp(start, end, stops) => {
+      match b {
+        vector.Pigment.Ramp(from, to, others) => {
+          return same_point(start, from) && same_point(end, to) && same_stops(stops, others)
+        }
+        _ => { return false }
+      }
+    }
+    vector.Pigment.Halo(center, radius, stops) => {
+      match b {
+        vector.Pigment.Halo(middle, reach, others) => {
+          return same_point(center, middle) && radius == reach && same_stops(stops, others)
+        }
+        _ => { return false }
+      }
+    }
+  }
+}
+
+fn same_picture(a: view vector.Picture, b: view vector.Picture) -> Bool {
+  if a.shapes.len() != b.shapes.len() { return false }
+  for i in 0..a.shapes.len() {
+    let left = a.shapes.at(i)
+    let right = b.shapes.at(i)
+    if left.weight != right.weight || !same_pigment(left.fill, right.fill) || !same_pigment(left.stroke, right.stroke)
+      || !same_trace(left.trace, right.trace) { return false }
+  }
+  match a.mask {
+    Some(mask) => { match b.mask { Some(other) => { return same_trace(mask, other) } None => { return false } } }
+    None => { return b.mask.is_none() }
+  }
+}
+
+fn same_command(a: view Command, b: view Command) -> Bool {
+  let r = a.bounds
+  let s = b.bounds
+  if a.drawing != b.drawing || r.x != s.x || r.y != s.y || r.width != s.width || r.height != s.height { return false }
+  if a.ink != b.ink || a.local_x != b.local_x || a.local_y != b.local_y || a.scale_x != b.scale_x
+    || a.scale_y != b.scale_y || a.opacity != b.opacity || a.rtl != b.rtl { return false }
+  if a.face.pixels != b.face.pixels || a.face.bold != b.face.bold || a.face.italic != b.face.italic
+    || a.face.underline != b.face.underline { return false }
+  match a.image {
+    Some(one) => {
+      match b.image {
+        Some(two) => {
+          if one.width != two.width || one.height != two.height || one.format != two.format || one.fit != two.fit { return false }
+        }
+        None => { return false }
+      }
+    }
+    None => { if b.image.is_some() { return false } }
+  }
+  if !a.caption.eq(b.caption) { return false }
+  match a.picture {
+    Some(one) => { match b.picture { Some(two) => { return same_picture(one, two) } None => { return false } } }
+    None => { return b.picture.is_none() }
+  }
+}
+
+// For every cell, the commands that draw in it, in paint order: a list threaded through `next`. An opacity group
+// takes part, with its two markers, in every cell of the box around its commands.
+struct Layout { head: List<Int>, next: List<Int>, command: List<Int> }
+
+fn lay_out(frame: view DisplayList) -> Layout {
+  let count = frame.commands.len()
+  var boxes = List<ui.Rect>.new()
+  var open = List<Int>.new()
+  for i in 0..count {
+    let command = frame.commands.at(i)
+    var area = command.bounds
+    if command.drawing == Drawing.Fill && command.ink == ui.Ink.Clear { area = ui.Rect { x: 0, y: 0, width: 0, height: 0 } }
+    if command.drawing == Drawing.RasterLabel { area = ui.Rect { x: 0, y: 0, width: 0, height: 0 } }
+    boxes.push(area)
+    if command.drawing == Drawing.OpenOpacity { open.push(i) }
+    if command.drawing == Drawing.CloseOpacity && !open.is_empty() {
+      let start = open.pop()
+      var left = frame.width
+      var top = frame.height
+      var right = 0
+      var bottom = 0
+      for k in start + 1..i {
+        let inner = boxes.at(k)
+        if inner.width == 0 || inner.height == 0 { continue }
+        left = math.min(left, inner.x)
+        top = math.min(top, inner.y)
+        right = math.max(right, inner.x + inner.width)
+        bottom = math.max(bottom, inner.y + inner.height)
+      }
+      let group = ui.Rect { x: left, y: top, width: math.max(0, right - left), height: math.max(0, bottom - top) }
+      boxes.set(start, group)
+      boxes.set(i, group)
+    }
+  }
+  var head = List<Int>.new()
+  for _ in 0..frame.width * frame.height { head.push(-1) }
+  var next = List<Int>.new()
+  var owner = List<Int>.new()
+  for back in 0..count {
+    let i = count - 1 - back
+    let area = boxes.at(i)
+    for y in math.max(0, area.y)..math.min(frame.height, area.y + area.height) {
+      for x in math.max(0, area.x)..math.min(frame.width, area.x + area.width) {
+        let cell = y * frame.width + x
+        next.push(head.at(cell))
+        owner.push(i)
+        head.set(cell, next.len() - 1)
+      }
+    }
+  }
+  return Layout { head: move head, next: move next, command: move owner }
+}
+
+/// The rectangles, in cells, outside which `new` draws the same pixels as `old`: consecutive changed rows make one
+/// rectangle. A frame of another size changes as a whole.
+pub fn changed(old: view DisplayList, new: view DisplayList) -> List<ui.Rect> {
+  var found = List<ui.Rect>.new()
+  if old.width != new.width || old.height != new.height {
+    found.push(ui.Rect { x: 0, y: 0, width: new.width, height: new.height })
+    return move found
+  }
+  let before = lay_out(old)
+  let after = lay_out(new)
+  // neighboring cells hold the same commands: the last comparison of each is remembered
+  var partner = List<Int>.new()
+  var equal = List<Bool>.new()
+  for _ in 0..new.commands.len() {
+    partner.push(-1)
+    equal.push(false)
+  }
+  var top = -1
+  var left = 0
+  var right = 0
+  for y in 0..new.height {
+    var first = new.width
+    var last = 0
+    for x in 0..new.width {
+      var a = before.head.at(y * new.width + x)
+      var b = after.head.at(y * new.width + x)
+      var same = true
+      while same && a >= 0 && b >= 0 {
+        let i = before.command.at(a)
+        let j = after.command.at(b)
+        if partner.at(j) != i {
+          partner.set(j, i)
+          equal.set(j, same_command(old.commands.at(i), new.commands.at(j)))
+        }
+        same = equal.at(j)
+        a = before.next.at(a)
+        b = after.next.at(b)
+      }
+      if !same || a >= 0 || b >= 0 {
+        first = math.min(first, x)
+        last = x + 1
+      }
+    }
+    if last > first {
+      if top < 0 {
+        top = y
+        left = first
+        right = last
+      } else {
+        left = math.min(left, first)
+        right = math.max(right, last)
+      }
+    } else if top >= 0 {
+      found.push(ui.Rect { x: left, y: top, width: right - left, height: y - top })
+      top = -1
+    }
+  }
+  if top >= 0 { found.push(ui.Rect { x: left, y: top, width: right - left, height: new.height - top }) }
+  return move found
 }

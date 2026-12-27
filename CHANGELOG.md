@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The window repaints and sends only what changed: at 1280x720 a counter, typing or a focus move take about 1 ms
+  instead of about 55 ms, and scrolling a list that fills the window about 27 ms. Whole frames no longer copy the
+  surface. New: `window.retain` and `window.repaint`, `painting.changed`, `x11.Window.present_area`. The captures
+  are the same byte for byte.
+
 ## 1.2.0
 
 - `yonder.window`: an interactive window for a `StatefulWidget` on Linux (X11 or XWayland), drawn by Yolk, with mouse,

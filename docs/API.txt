@@ -263,15 +263,20 @@ motion: struct Timeline { duration: Int, cursor: Int, direction: Int, status: Pl
 painting: enum ColorScheme { Light, Dark }
 painting: enum Drawing { Fill, Glyphs, Vector, OpenOpacity, CloseOpacity, Raster, RasterLabel }
 painting: fn ascii(frame: view DisplayList) -> String
+painting: fn changed(old: view DisplayList, new: view DisplayList) -> List<ui.Rect>
 painting: fn compare_png(frame: view DisplayList, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache, path: view String) -> Result<String, String>
 painting: fn dark() -> Palette
 painting: fn display(root: view ui.RenderObject) -> DisplayList
 painting: fn display_region(root: view ui.RenderObject, dirty: ui.Rect) -> Option<Patch>
+painting: fn faded(frame: view DisplayList, area: ui.Rect) -> Bool
 painting: fn light() -> Palette
 painting: fn parse_color(value: view String) -> yolk.Color
 painting: fn pixels(frame: view DisplayList, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Pixels, String>
+painting: fn pixels_area(frame: view DisplayList, area: ui.Rect, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Pixels, String>
 painting: fn pixels_region(patch: view Patch, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Pixels, String>
 painting: fn png(frame: view DisplayList, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<List<UInt8>, String>
+painting: fn redraw(frame: view DisplayList, area: ui.Rect, onto: yolk.Surface, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> yolk.Surface
+painting: fn surface(frame: view DisplayList, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<yolk.Surface, String>
 painting: fn svg(frame: view DisplayList) -> String
 painting: fn svg_focused(scene: view ui.Tree, palette: view Palette) -> String
 painting: fn svg_region(patch: view Patch, palette: view Palette) -> String
@@ -465,6 +470,8 @@ vector: struct Stop { percent: Int, rgb: Int }
 vector: struct Trace { segments: List<Segment> }
 window: fn host<S: ui.StatefulWidget>(state: view S, config: view Options) -> Host
 window: fn options(title: view String, width: Int, height: Int) -> Options
+window: fn repaint(host: view Host, shown: mut Retained, palette: view painting.Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Int, String>
+window: fn retain(host: view Host, palette: view painting.Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Retained, String>
 window: fn run<S: ui.StatefulWidget>(state: mut S, config: view Options) -> Result<Int, String>
 window: impl Host.fn apply<S: ui.StatefulWidget>(mut self, state: mut S, outcome: Option<ui.Event>)
 window: impl Host.fn handle<S: ui.StatefulWidget>(mut self, state: mut S, event: view input.Input)
@@ -473,8 +480,10 @@ window: impl Host.fn press<S: ui.StatefulWidget>(mut self, state: mut S, action:
 window: impl Host.fn rebuild<S: ui.StatefulWidget>(mut self, state: view S)
 window: impl Host.fn render(view self, palette: view painting.Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<yolk.Surface, String>
 window: impl Host.fn tick<S: ui.StatefulWidget>(mut self, state: mut S)
-window: struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, closed: Bool }
+window: impl Retained.fn picture(view self) -> yolk.Surface
+window: struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool }
 window: struct Options { title: String, width: Int, height: Int, dark: Bool, chords: shortcuts.Shortcuts }
+window: struct Retained { frame: painting.DisplayList, layers: List<yolk.Surface>, focus: Option<ui.Rect>, damage: List<ui.Rect> }
 x11: fn character(sym: Int) -> Int
 x11: fn find_cookie(data: view List<UInt8>, host: view String, number: view String) -> List<UInt8>
 x11: fn key_input(board: view Keyboard, code: Int, state: Int) -> input.Input
@@ -489,6 +498,7 @@ x11: impl Window.fn create(mut self, title: view String) -> Result<Int, String>
 x11: impl Window.fn load_keyboard(mut self) -> Result<Int, String>
 x11: impl Window.fn poll(mut self, timeout_ms: Int) -> Result<List<input.Input>, String>
 x11: impl Window.fn present(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String>
+x11: impl Window.fn present_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String>
 x11: impl Window.fn property(mut self, name: Int, kind: Int, format: Int, data: view List<UInt8>) -> Result<Int, String>
 x11: impl Window.fn reply(mut self) -> Result<List<UInt8>, String>
 x11: impl Window.fn set_title(mut self, title: view String) -> Result<Int, String>

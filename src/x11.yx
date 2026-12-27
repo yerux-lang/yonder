@@ -618,9 +618,17 @@ impl Window {
   /// Show `surface` at the top left corner. Pixels of the window that the surface does not cover, and the
   /// transparent parts of the surface, take the color `under` (0xRRGGBB).
   fn present(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String> {
-    let width = self.width
-    let height = self.height
-    if width < 1 || height < 1 || width > 8192 || height > 8192 { return Ok(0) }
+    return self.present_area(surface, under, 0, 0, self.width, self.height)
+  }
+
+  /// `present` for one rectangle of the window, in pixels: the part of it inside the window is sent.
+  fn present_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> {
+    if self.width < 1 || self.height < 1 || self.width > 8192 || self.height > 8192 { return Ok(0) }
+    let from_x = if x < 0 { 0 } else { x }
+    let from_y = if y < 0 { 0 } else { y }
+    let width = if x + w < self.width { x + w - from_x } else { self.width - from_x }
+    let height = if y + h < self.height { y + h - from_y } else { self.height - from_y }
+    if width < 1 || height < 1 { return Ok(0) }
     var limit = self.setup.max_request
     if limit > 65535 { limit = 65535 }
     var rows = (limit - 6) / width
@@ -641,17 +649,17 @@ impl Window {
         put32(head, self.gc)
         put16(head, width)
         put16(head, strip)
-        put16(head, 0)
-        put16(head, top)
+        put16(head, from_x)
+        put16(head, from_y + top)
         put8(head, 0)
         put8(head, self.setup.depth)
         put16(head, 0)
         for i in 0..24 { __store8(buffer + i, head.at(i).to_int()) }
         var at = buffer + 24
-        for y in top..top + strip {
-          let inside = if y < surface.height { if width < surface.width { width } else { surface.width } } else { 0 }
-          var offset = y * surface.width * 4
-          for x in 0..width {
+        for y in from_y + top..from_y + top + strip {
+          let inside = if y < surface.height { surface.width } else { 0 }
+          var offset = (y * surface.width + from_x) * 4
+          for x in from_x..from_x + width {
             var red = under_red
             var green = under_green
             var blue = under_blue

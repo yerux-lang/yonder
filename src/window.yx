@@ -7,6 +7,7 @@ import std.time
 import typeface
 import x11
 import yolk
+import yolk.blend
 import yonder as ui
 
 /// Window settings. `width` and `height` are pixels; a widget cell is 8 by 16 pixels.
@@ -17,7 +18,7 @@ pub fn options(title: view String, width: Int, height: Int) -> Options {
 }
 
 /// The scene of a running window and its input routing. It needs no display, so tests can drive it directly.
-pub struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, closed: Bool }
+pub struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool }
 
 fn cells(pixels: Int, size: Int, most: Int) -> Int {
   let count = pixels / size
@@ -38,7 +39,7 @@ fn cell(pixel: Int, size: Int) -> Int {
 pub fn host<S: ui.StatefulWidget>(state: view S, config: view Options) -> Host {
   let nav = ui.navigator("home")
   let screen = ui.tree(state.build(nav), columns(config.width), rows(config.height))
-  return Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, closed: false }
+  return Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false }
 }
 
 fn without_last(value: view String) -> String {
@@ -120,8 +121,12 @@ impl Host {
         self.held = false
         self.screen.resize(state.build(self.nav), columns(event.width), rows(event.height))
         self.dirty = true
+        self.exposed = true
       }
-      input.Kind.Expose => { self.dirty = true }
+      input.Kind.Expose => {
+        self.dirty = true
+        self.exposed = true
+      }
       input.Kind.Close => { self.closed = true }
       input.Kind.FocusLost => {
         self.held = false
@@ -191,24 +196,138 @@ impl Host {
 
   /// The current scene as pixels, with an outline just outside the widget that has the keyboard focus.
   fn render(view self, palette: view painting.Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<yolk.Surface, String> {
-    let drawn = painting.pixels(painting.display(self.screen.render), palette, face, glyphs)?
-    var canvas = yolk.canvas(drawn.surface.clone())
+    var canvas = yolk.canvas(painting.surface(painting.display(self.screen.render), palette, face, glyphs)?)
     match self.screen.focus_rect() {
       Some(area) => {
-        let left = area.x * 8 - 2
-        let top = area.y * 16 - 2
-        let right = (area.x + area.width) * 8 + 2
-        let bottom = (area.y + area.height) * 16 + 2
         let ink = yolk.paint(painting.parse_color(palette.primary))
-        canvas.draw_rect(yolk.rect(left, top, right, top + 2), ink)
-        canvas.draw_rect(yolk.rect(left, bottom - 2, right, bottom), ink)
-        canvas.draw_rect(yolk.rect(left, top, left + 2, bottom), ink)
-        canvas.draw_rect(yolk.rect(right - 2, top, right, bottom), ink)
+        let bars = focus_bars(area)
+        for i in 0..bars.len() { canvas.draw_rect(bars.at(i), ink) }
       }
       None => {}
     }
     return Ok(canvas.into_surface())
   }
+}
+
+// the four bars of the outline, in pixels
+fn focus_bars(area: ui.Rect) -> List<yolk.Rect> {
+  let left = area.x * 8 - 2
+  let top = area.y * 16 - 2
+  let right = (area.x + area.width) * 8 + 2
+  let bottom = (area.y + area.height) * 16 + 2
+  var bars = List<yolk.Rect>.new()
+  bars.push(yolk.rect(left, top, right, top + 2))
+  bars.push(yolk.rect(left, bottom - 2, right, bottom))
+  bars.push(yolk.rect(left, top, left + 2, bottom))
+  bars.push(yolk.rect(right - 2, top, right, bottom))
+  return move bars
+}
+
+/// The picture a window already shows, kept so that the next frame draws only what differs from it. After
+/// `repaint`, `picture()` holds the pixels that `Host.render` would give and `damage` the rectangles, in cells,
+/// where they may differ from the previous ones.
+// `layers` holds the one surface: a list lets `repaint` take it, draw on it and put it back without a copy
+pub struct Retained { frame: painting.DisplayList, layers: List<yolk.Surface>, focus: Option<ui.Rect>, damage: List<ui.Rect> }
+
+// the cells that the outline of a focused widget reaches: its own and one around
+fn around(area: ui.Rect, width: Int, height: Int) -> ui.Rect {
+  return ui.intersect(ui.Rect { x: area.x - 1, y: area.y - 1, width: area.width + 2, height: area.height + 2 },
+    ui.Rect { x: 0, y: 0, width: width, height: height })
+}
+
+fn same_focus(a: Option<ui.Rect>, b: Option<ui.Rect>) -> Bool {
+  match a {
+    Some(r) => {
+      match b {
+        Some(s) => { return r.x == s.x && r.y == s.y && r.width == s.width && r.height == s.height }
+        None => { return false }
+      }
+    }
+    None => { return b.is_none() }
+  }
+}
+
+fn blit(layers: mut List<yolk.Surface>, tile: view yolk.Surface, x: Int, y: Int) {
+  var target = layers.pop()
+  for row in 0..tile.height {
+    var from = row * tile.width * 4
+    var to = ((y + row) * target.width + x) * 4
+    for _ in 0..tile.width * 4 {
+      target.pixels.set(to, tile.pixels.at(from))
+      from = from + 1
+      to = to + 1
+    }
+  }
+  layers.push(move target)
+}
+
+impl Retained {
+  /// The retained picture, a copy.
+  fn picture(view self) -> yolk.Surface { return self.layers.at(0).clone() }
+}
+
+/// Start retaining: the whole scene of `host`.
+pub fn retain(host: view Host, palette: view painting.Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Retained, String> {
+  let frame = painting.display(host.screen.render)
+  var damage = List<ui.Rect>.new()
+  damage.push(ui.Rect { x: 0, y: 0, width: frame.width, height: frame.height })
+  var layers = List<yolk.Surface>.new()
+  layers.push(host.render(palette, face, glyphs)?)
+  return Ok(Retained { frame: move frame, layers: move layers, focus: host.screen.focus_rect(), damage: move damage })
+}
+
+/// Bring `shown` up to the scene of `host`, drawing only the parts that changed. When most of the frame changed it
+/// is drawn whole.
+pub fn repaint(host: view Host, shown: mut Retained, palette: view painting.Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Int, String> {
+  let frame = painting.display(host.screen.render)
+  let focus = host.screen.focus_rect()
+  var damage = painting.changed(shown.frame, frame)
+  if !same_focus(shown.focus, focus) {
+    match shown.focus {
+      Some(area) => { damage.push(around(area, frame.width, frame.height)) }
+      None => {}
+    }
+    match focus {
+      Some(area) => { damage.push(around(area, frame.width, frame.height)) }
+      None => {}
+    }
+  }
+  var cells = 0
+  for i in 0..damage.len() { cells = cells + damage.at(i).width * damage.at(i).height }
+  if shown.frame.width != frame.width || shown.frame.height != frame.height || cells * 4 >= frame.width * frame.height * 3 {
+    let whole = retain(host, palette, face, glyphs)?
+    shown = move whole
+    return Ok(1)
+  }
+  if !damage.is_empty() {
+    for i in 0..damage.len() {
+      let area = damage.at(i)
+      if area.width < 1 || area.height < 1 { continue }
+      if painting.faded(frame, area) {
+        let tile = painting.pixels_area(frame, area, palette, face, glyphs)?
+        blit(shown.layers, tile.surface, area.x * 8, area.y * 16)
+      } else {
+        let surface = shown.layers.pop()
+        shown.layers.push(painting.redraw(frame, area, move surface, palette, face, glyphs))
+      }
+    }
+    match focus {
+      Some(area) => {
+        // the outline is opaque: blending it again over itself leaves the same pixels
+        let ink = painting.parse_color(palette.primary)
+        let bars = focus_bars(area)
+        var surface = shown.layers.pop()
+        for i in 0..bars.len() { surface.blend_rect(bars.at(i), ink, blend.BlendMode.SrcOver) }
+        shown.layers.push(move surface)
+      }
+      None => {}
+    }
+  }
+  shown.frame = move frame
+  shown.focus = focus
+  let count = damage.len()
+  shown.damage = move damage
+  return Ok(count)
 }
 
 fn packed(color: view String) -> Int {
@@ -227,6 +346,7 @@ pub fn run<S: ui.StatefulWidget>(state: mut S, config: view Options) -> Result<I
   var scene = host(state, config)
   var frames = 0
   var next = time.monotonic_ns() + 16000000
+  var shown = retain(scene, palette, face, glyphs)?
   while !scene.closed {
     var wait = (next - time.monotonic_ns()) / 1000000
     if wait < 0 { wait = 0 }
@@ -238,10 +358,20 @@ pub fn run<S: ui.StatefulWidget>(state: mut S, config: view Options) -> Result<I
       next = time.monotonic_ns() + 16000000
     }
     if scene.dirty {
-      let surface = scene.render(palette, face, glyphs)?
-      window.present(surface, packed(palette.surface))?
+      let _ = repaint(scene, shown, palette, face, glyphs)?
+      let under = packed(palette.surface)
+      // after an exposure the window has lost its contents; otherwise only what changed is sent
+      if scene.exposed {
+        window.present(shown.layers.at(0), under)?
+      } else {
+        for i in 0..shown.damage.len() {
+          let area = shown.damage.at(i)
+          window.present_area(shown.layers.at(0), under, area.x * 8, area.y * 16, area.width * 8, area.height * 16)?
+        }
+      }
+      if scene.exposed || !shown.damage.is_empty() { frames = frames + 1 }
       scene.dirty = false
-      frames = frames + 1
+      scene.exposed = false
     }
   }
   return Ok(frames)

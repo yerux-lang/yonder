@@ -26,6 +26,9 @@ yerux build --native bench/list.yx -o "$temp/list-bench"
 timeout 15s "$temp/list-bench"
 yerux build --native bench/reconcile.yx -o "$temp/reconcile-bench"
 timeout 15s "$temp/reconcile-bench"
+# a partial repaint of the window must give the pixels of a whole one; with a display, sending is timed too
+yerux build --native bench/window.yx -o "$temp/window-bench"
+timeout 90s "$temp/window-bench"
 yerux build --native bench/pixels.yx -o "$temp/pixels-bench"
 timeout 30s "$temp/pixels-bench"
 for manifest in examples/*/yerux.toml; do

@@ -3,6 +3,7 @@
 import input
 import painting
 import typeface
+import vector
 import window
 import x11
 import yonder as ui
@@ -191,4 +192,109 @@ test "a connection reply without a usable screen is refused" {
   assert(x11.parse_setup(data).is_err())
   for i in 0..40 { data.push(0u8) }
   assert(x11.parse_setup(data).is_err())
+}
+
+// `window.repaint` draws only what changed: after every step its picture has to be, byte for byte, the one that a
+// whole repaint gives.
+struct Board { count: Int, name: String, level: Int, offset: Int, faded: Int }
+
+fn badge(shade: Int) -> ui.Widget {
+  var picture = vector.picture()
+  var outline = vector.trace()
+  outline.begin(2, 30)
+  outline.bend(vector.Point { x: 2, y: -6 }, vector.Point { x: 61, y: -6 }, vector.Point { x: 61, y: 30 })
+  outline.seal()
+  var stops = List<vector.Stop>.new()
+  stops.push(vector.Stop { percent: 0, rgb: 2380899 })
+  stops.push(vector.Stop { percent: 100, rgb: shade })
+  picture.draw(move outline, vector.Pigment.Ramp(vector.Point { x: 0, y: 0 }, vector.Point { x: 64, y: 32 }, move stops), vector.Pigment.Solid(1140000), 3)
+  return ui.painted_board(8, 2, |size| picture.clone())
+}
+
+impl ui.StatefulWidget for Board {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let theme = ui.material()
+    var rows = List<ui.Widget>.new()
+    rows.push(ui.text("Count: {self.count}"))
+    rows.push(ui.elevated_button(theme, "Add one", "add"))
+    rows.push(ui.sized_box(24, 1, ui.labeled("Name", ui.text_field(theme, "name", self.name, "name"))))
+    rows.push(ui.range_track(theme, "Level", "level", 21, 10, self.level))
+    rows.push(badge(if self.count % 2 == 0 { 15000000 } else { 900000 }))
+    rows.push(ui.fade(40 + self.faded * 20, ui.text("A faded line {self.faded}")))
+    var items = List<ui.Widget>.new()
+    for i in 0..20 { items.push(ui.text("Item {i} of the list")) }
+    rows.push(ui.sized_box(24, 4, ui.scrolling_list(move items, self.offset, "list")))
+    return ui.column(move rows, 1)
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    if event.action.eq("add") { self.count = self.count + 1 }
+    if event.action.eq("name") { self.name = event.value.clone() }
+    if event.action.eq("level") { self.level = (self.level + 1) % 11 }
+    if event.action.eq("list") { self.offset = (self.offset + 3) % 15 }
+  }
+}
+
+test "a partial repaint matches a whole one after every step" {
+  var state = Board { count: 0, name: String.new(), level: 0, offset: 0, faded: 0 }
+  var scene = window.host(state, window.options("t", 320, 320))
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  let palette = painting.dark()
+  var shown = window.retain(scene, palette, face, glyphs).unwrap()
+  var partial = 0
+  for step in 0..24 {
+    let kind = step % 12
+    if kind == 0 { scene.press(state, "add") }
+    if kind == 1 { scene.handle(state, input.key("Tab", "")) }
+    if kind == 2 { scene.handle(state, input.key("Tab", "")) }
+    if kind == 3 {
+      scene.handle(state, input.pointer(input.Kind.PointerDown, 100, 72))
+      scene.handle(state, input.pointer(input.Kind.PointerUp, 100, 72))
+    }
+    if kind == 4 { scene.handle(state, input.key("a", "a")) }
+    if kind == 5 { scene.handle(state, input.key("Backspace", "")) }
+    if kind == 6 { scene.handle(state, input.wheel(40, 250, 3)) }
+    if kind == 7 {
+      state.faded = state.faded + 1
+      scene.rebuild(state)
+    }
+    if kind == 8 { scene.press(state, "level") }
+    if kind == 9 {
+      state.faded = 0
+      scene.rebuild(state)
+    }
+    if kind == 10 && step > 12 {
+      var event = input.event(input.Kind.Resize)
+      event.width = 400
+      event.height = 288
+      scene.handle(state, event)
+    }
+    let _ = window.repaint(scene, shown, palette, face, glyphs).unwrap()
+    let whole = scene.render(palette, face, glyphs).unwrap()
+    let drawn = shown.picture()
+    assert_eq(drawn.width, whole.width)
+    assert_eq(drawn.height, whole.height)
+    var wrong = 0
+    for i in 0..whole.pixels.len() {
+      if drawn.pixels.at(i) != whole.pixels.at(i) { wrong = wrong + 1 }
+    }
+    assert_eq(wrong, 0)
+    var cells = 0
+    for i in 0..shown.damage.len() { cells = cells + shown.damage.at(i).width * shown.damage.at(i).height }
+    if cells > 0 && cells < whole.width / 8 * (whole.height / 16) / 2 { partial = partial + 1 }
+  }
+  assert(partial >= 8)
+}
+
+test "a frame that did not change has no damage, and a new size is damage as a whole" {
+  var state = Board { count: 0, name: String.new(), level: 0, offset: 0, faded: 0 }
+  let scene = window.host(state, window.options("t", 320, 320))
+  let frame = painting.display(scene.screen.render)
+  assert_eq(painting.changed(frame, painting.display(scene.screen.render)).len(), 0)
+  let smaller = window.host(state, window.options("t", 160, 160))
+  let all = painting.changed(frame, painting.display(smaller.screen.render))
+  assert_eq(all.len(), 1)
+  assert_eq(all.at(0).width, 20)
+  assert_eq(all.at(0).height, 10)
 }

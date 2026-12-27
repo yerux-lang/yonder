@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.2.0
+
 - `yonder.window`: an interactive window for a `StatefulWidget` on Linux (X11 or XWayland), drawn by Yolk, with mouse,
   keyboard, resize and close. `yonder.x11` and `yonder.input` are its connection and event types. Optional: programs
   that do not import it are unchanged. See `docs/WINDOW.md`.

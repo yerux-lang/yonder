@@ -6,16 +6,16 @@ dependencies = ["yonder"]
 
 [[package]]
 name = "yolk"
-version = "0.2.1"
+version = "0.2.2"
 kind = "git"
 source = "https://github.com/yerux-lang/yolk.git"
-tag = "v0.2.1"
-rev = "62ece9f8e736582ac317a6eb7d1ada25fcecb05e"
+tag = "v0.2.2"
+rev = "055a45c9fdb8bfaa89dfe049a288e39a01375456"
 dependencies = []
 
 [[package]]
 name = "yonder"
-version = "1.2.0"
+version = "1.3.0"
 kind = "path"
 source = "../.."
 dependencies = ["yolk"]

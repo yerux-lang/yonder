@@ -46,7 +46,7 @@ itself (`open`, `poll`, `present`, `present_area`).
 - No clipboard, input method or dead keys. Keyboard layouts that send the legacy non-Latin keysyms (some Cyrillic
   and Greek ones) type nothing.
 - A frame repaints and sends only the rectangles of cells that changed. The first frame, a resize, and a change that reaches
-  most of the window (three quarters of its cells) are drawn whole: about 40 ms at 1280x720 on a desktop machine.
+  most of the window (three quarters of its cells) are drawn whole: about 30 ms at 1280x720 on a desktop machine.
   Scrolling a list that fills the window repaints the list.
 - One window, no cursor shapes, no display scaling, no remote displays.
 

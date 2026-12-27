@@ -5,7 +5,7 @@
 Widgets and layout in [Yerux](https://github.com/yerux-lang/yerux), with or without a window:
 you build a tree of widgets from your state, feed it taps and text, and get a frame as text or SVG.
 
-Current package version is **1.2.0**. See the [API stability policy](docs/STABILITY.md) and the
+Current package version is **1.3.0**. See the [API stability policy](docs/STABILITY.md) and the
 [upgrade guide from 0.8](docs/MIGRATION.md).
 
 ## Install
@@ -18,7 +18,7 @@ Then depend on this repository from your `yerux.toml`:
 
 ```toml
 [dependencies]
-yonder = { git = "https://github.com/yerux-lang/yonder.git", tag = "v1.2.0" }
+yonder = { git = "https://github.com/yerux-lang/yonder.git", tag = "v1.3.0" }
 ```
 
 ## A window
@@ -392,7 +392,7 @@ fn main() {
 ```
 
 Yolk is a git dependency pinned to a tag: `yerux.toml` declares
-`yolk = { git = "https://github.com/yerux-lang/yolk.git", tag = "v0.2.1" }` and `yerux.lock` records the resolved
+`yolk = { git = "https://github.com/yerux-lang/yolk.git", tag = "v0.2.2" }` and `yerux.lock` records the resolved
 revision (`yerux lock --locked` in `check.sh` fails if they disagree). To update Yolk, run
 `yerux add yolk --git https://github.com/yerux-lang/yolk.git --tag <new tag>` and commit both files.
 

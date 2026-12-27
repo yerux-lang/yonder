@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.3.0
 
 - The window repaints and sends only what changed: at 1280x720 a counter, typing or a focus move take about 1 ms
-  instead of about 55 ms, and scrolling a list that fills the window about 27 ms. Whole frames no longer copy the
-  surface. New: `window.retain` and `window.repaint`, `painting.changed`, `x11.Window.present_area`. The captures
-  are the same byte for byte.
+  instead of about 55 ms. Whole frames no longer copy the surface. New: `window.retain` and `window.repaint`,
+  `painting.changed`, `x11.Window.present_area`. The captures are the same byte for byte.
+- Yolk 0.2.2, which draws text faster: scrolling a list that fills the window takes about 17 ms (27 ms with
+  Yolk 0.2.1) and a whole frame about 30 ms (43 ms).
 
 ## 1.2.0
 

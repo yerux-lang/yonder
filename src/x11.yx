@@ -150,6 +150,10 @@ pub fn parse_setup(data: view List<UInt8>) -> Result<Setup, String> {
     if byte_of(data, format_at + i * 8) == depth && byte_of(data, format_at + i * 8 + 1) == 32 { packed = true }
   }
   if !packed { return Err("The X screen does not use 32 bits per pixel (depth {depth})") }
+  // keycodes run from 8 to 255 and the keyboard mapping request asks for max - min + 1 of them
+  let min_code = byte_of(data, 26)
+  let max_code = byte_of(data, 27)
+  if min_code < 8 || max_code < min_code { return Err("X server setup has keycodes {min_code} to {max_code}") }
   var at = screen_at + 40
   for d in 0..byte_of(data, screen_at + 39) {
     if at + 8 > data.len() { break }

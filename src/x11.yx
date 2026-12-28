@@ -227,12 +227,12 @@ fn pick(base: Int, pairs: view List<Int>) -> Int {
 /// The Latin-1 letter that `base` makes with the dead accent `accent`, or 0 when there is none.
 pub fn compose(accent: Int, base: Int) -> Int {
   var table = List<Int>.new()
-  if accent == 0xb4 { table = [97, 225, 65, 193, 101, 233, 69, 201, 105, 237, 73, 205, 111, 243, 79, 211, 117, 250, 85, 218, 121, 253, 89, 221] }
-  else if accent == 0x60 { table = [97, 224, 65, 192, 101, 232, 69, 200, 105, 236, 73, 204, 111, 242, 79, 210, 117, 249, 85, 217] }
-  else if accent == 0x5e { table = [97, 226, 65, 194, 101, 234, 69, 202, 105, 238, 73, 206, 111, 244, 79, 212, 117, 251, 85, 219] }
-  else if accent == 0x7e { table = [97, 227, 65, 195, 110, 241, 78, 209, 111, 245, 79, 213] }
-  else if accent == 0xa8 { table = [97, 228, 65, 196, 101, 235, 69, 203, 105, 239, 73, 207, 111, 246, 79, 214, 117, 252, 85, 220, 121, 255] }
-  else if accent == 0xb8 { table = [99, 231, 67, 199] }
+  if accent == 0xb4 { for v in [97, 225, 65, 193, 101, 233, 69, 201, 105, 237, 73, 205, 111, 243, 79, 211, 117, 250, 85, 218, 121, 253, 89, 221] { table.push(v) } }
+  else if accent == 0x60 { for v in [97, 224, 65, 192, 101, 232, 69, 200, 105, 236, 73, 204, 111, 242, 79, 210, 117, 249, 85, 217] { table.push(v) } }
+  else if accent == 0x5e { for v in [97, 226, 65, 194, 101, 234, 69, 202, 105, 238, 73, 206, 111, 244, 79, 212, 117, 251, 85, 219] { table.push(v) } }
+  else if accent == 0x7e { for v in [97, 227, 65, 195, 110, 241, 78, 209, 111, 245, 79, 213] { table.push(v) } }
+  else if accent == 0xa8 { for v in [97, 228, 65, 196, 101, 235, 69, 203, 105, 239, 73, 207, 111, 246, 79, 214, 117, 252, 85, 220, 121, 255] { table.push(v) } }
+  else if accent == 0xb8 { for v in [99, 231, 67, 199] { table.push(v) } }
   return pick(base, table)
 }
 
@@ -243,7 +243,7 @@ fn char_text(code: Int) -> String {
 }
 
 /// One key press after a dead key. `pending` is the accent waiting for a letter (0 for none); `sym` is the keysym
-/// the press selected and `key` what `key_input` made of it. Returns the accent still waiting and the inputs to queue.
+/// the press selected and `key` what `key_input` made of it. Returns the accent still waiting and the inputs to queue, in order.
 /// A dead key queues nothing and waits; a letter takes the accent; a space types the accent alone; any other
 /// key types the accent before itself. Keys with no name (Shift, Lock) leave the accent waiting.
 pub fn dead_key_step(pending: Int, sym: Int, key: input.Input) -> (Int, List<input.Input>) {
@@ -641,9 +641,10 @@ impl Window {
     let detail = byte_of(data, 1)
     if kind == KEY_PRESS {
       let state = u16_at(data, 28)
-      let (next, emitted) = dead_key_step(self.pending, selected_sym(self.keyboard, detail, state), key_input(self.keyboard, detail, state))
+      let (next, emitted_list) = dead_key_step(self.pending, selected_sym(self.keyboard, detail, state), key_input(self.keyboard, detail, state))
       self.pending = next
-      for item in emitted { self.queue.push(item) }
+      var emitted = move emitted_list
+      while !emitted.is_empty() { self.queue.push(emitted.remove(0)) }
     } else if kind == BUTTON_PRESS && (detail == 4 || detail == 5) {
       self.queue.push(input.wheel(i16_at(data, 24), i16_at(data, 26), if detail == 4 { -3 } else { 3 }))
     } else if (kind == BUTTON_PRESS || kind == BUTTON_RELEASE) && detail == 1 {

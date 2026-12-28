@@ -291,7 +291,6 @@ pub fn key_name(sym: Int) -> String {
   return ""
 }
 
-/// Translate a key press with its modifier state. Keys with no character and no name give an empty `key`.
 /// The keysym a key press selects, after the group, AltGr, Shift, Lock and keypad rules; 0 for none.
 pub fn selected_sym(board: view Keyboard, code: Int, state: Int) -> Int {
   let shift = state % 2 == 1
@@ -309,6 +308,7 @@ pub fn selected_sym(board: view Keyboard, code: Int, state: Int) -> Int {
   return sym
 }
 
+/// Translate a key press with its modifier state. Keys with no character and no name give an empty `key`.
 pub fn key_input(board: view Keyboard, code: Int, state: Int) -> input.Input {
   let shift = state % 2 == 1
   let sym = selected_sym(board, code, state)

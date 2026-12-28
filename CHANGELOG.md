@@ -4,6 +4,10 @@
 
 Needs Yerux 3.11.0 or newer (it was 3.5.0). `check.sh`, the CI workflow, the examples and the docs now use 3.11.0.
 
+- `yonder.window` on Linux: dead keys compose with the next letter (grave, acute, circumflex, tilde, diaeresis and
+  cedilla, with Shift). A dead key followed by a letter that does not combine types the accent, then the
+  letter; followed by Space it types the accent alone. Before, the dead key typed nothing.
+
 ## 1.3.0
 
 - The window repaints and sends only what changed: at 1280x720 a counter, typing or a focus move take about 1 ms

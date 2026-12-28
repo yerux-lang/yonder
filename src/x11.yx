@@ -203,6 +203,75 @@ pub fn character(sym: Int) -> Int {
   return 0
 }
 
+/// The spacing accent a dead key types on its own (grave, acute, circumflex, tilde, diaeresis, cedilla), or 0.
+/// Other dead keys (ring, caron, macron, ...) are not composed and type nothing, as before.
+pub fn dead_accent(sym: Int) -> Int {
+  if sym == 0xfe50 { return 0x60 }
+  if sym == 0xfe51 { return 0xb4 }
+  if sym == 0xfe52 { return 0x5e }
+  if sym == 0xfe53 { return 0x7e }
+  if sym == 0xfe57 { return 0xa8 }
+  if sym == 0xfe5b { return 0xb8 }
+  return 0
+}
+
+fn pick(base: Int, pairs: view List<Int>) -> Int {
+  var i = 0
+  while i + 1 < pairs.len() {
+    if pairs.at(i) == base { return pairs.at(i + 1) }
+    i = i + 2
+  }
+  return 0
+}
+
+/// The Latin-1 letter that `base` makes with the dead accent `accent`, or 0 when there is none.
+pub fn compose(accent: Int, base: Int) -> Int {
+  var table = List<Int>.new()
+  if accent == 0xb4 { table = [97, 225, 65, 193, 101, 233, 69, 201, 105, 237, 73, 205, 111, 243, 79, 211, 117, 250, 85, 218, 121, 253, 89, 221] }
+  else if accent == 0x60 { table = [97, 224, 65, 192, 101, 232, 69, 200, 105, 236, 73, 204, 111, 242, 79, 210, 117, 249, 85, 217] }
+  else if accent == 0x5e { table = [97, 226, 65, 194, 101, 234, 69, 202, 105, 238, 73, 206, 111, 244, 79, 212, 117, 251, 85, 219] }
+  else if accent == 0x7e { table = [97, 227, 65, 195, 110, 241, 78, 209, 111, 245, 79, 213] }
+  else if accent == 0xa8 { table = [97, 228, 65, 196, 101, 235, 69, 203, 105, 239, 73, 207, 111, 246, 79, 214, 117, 252, 85, 220, 121, 255] }
+  else if accent == 0xb8 { table = [99, 231, 67, 199] }
+  return pick(base, table)
+}
+
+fn char_text(code: Int) -> String {
+  var s = String.new()
+  s.push_char(Char.from_int(code))
+  return move s
+}
+
+/// One key press after a dead key. `pending` is the accent waiting for a letter (0 for none); `sym` is the keysym
+/// the press selected and `key` what `key_input` made of it. Returns the accent still waiting and the inputs to queue.
+/// A dead key queues nothing and waits; a letter takes the accent; a space types the accent alone; any other
+/// key types the accent before itself. Keys with no name (Shift, Lock) leave the accent waiting.
+pub fn dead_key_step(pending: Int, sym: Int, key: input.Input) -> (Int, List<input.Input>) {
+  var out = List<input.Input>.new()
+  let accent = dead_accent(sym)
+  if accent != 0 { return (accent, move out) }
+  if key.key.is_empty() { return (pending, move out) }
+  if pending == 0 {
+    out.push(move key)
+    return (0, move out)
+  }
+  let typed = character(sym)
+  if key.ctrl || key.alt || typed == 0 {
+    out.push(move key)
+    return (0, move out)
+  }
+  let combined = compose(pending, typed)
+  if combined != 0 {
+    var composed = move key
+    composed.text = char_text(combined)
+    out.push(move composed)
+    return (0, move out)
+  }
+  out.push(input.key(char_text(pending), char_text(pending)))
+  if typed != 32 { out.push(move key) }
+  return (0, move out)
+}
+
 /// The chord name of a function or editing key, empty for character keys and unknown keysyms.
 pub fn key_name(sym: Int) -> String {
   if sym == 0xff08 { return "Backspace" }
@@ -223,7 +292,8 @@ pub fn key_name(sym: Int) -> String {
 }
 
 /// Translate a key press with its modifier state. Keys with no character and no name give an empty `key`.
-pub fn key_input(board: view Keyboard, code: Int, state: Int) -> input.Input {
+/// The keysym a key press selects, after the group, AltGr, Shift, Lock and keypad rules; 0 for none.
+pub fn selected_sym(board: view Keyboard, code: Int, state: Int) -> Int {
   let shift = state % 2 == 1
   let lock = state / 2 % 2 == 1
   let group = state / 8192 % 4
@@ -236,6 +306,12 @@ pub fn key_input(board: view Keyboard, code: Int, state: Int) -> input.Input {
   var sym = if shift { shifted } else { plain }
   if shifted >= 0xffae && shifted <= 0xffb9 && state / 16 % 2 == 1 { sym = if shift { plain } else { shifted } }
   if lock && !shift && upper(sym) != sym { sym = upper(sym) }
+  return sym
+}
+
+pub fn key_input(board: view Keyboard, code: Int, state: Int) -> input.Input {
+  let shift = state % 2 == 1
+  let sym = selected_sym(board, code, state)
   var result = input.event(input.Kind.Key)
   result.shift = shift
   result.ctrl = state / 4 % 2 == 1
@@ -267,6 +343,7 @@ pub struct Window {
   delete_atom: Int,
   keyboard: Keyboard,
   queue: List<input.Input>,
+  pending: Int,
   width: Int,
   height: Int,
 }
@@ -458,6 +535,7 @@ pub fn open_on(display: view String, title: view String, width: Int, height: Int
     },
     id: link.1.id_base, gc: 0, protocols: 0, delete_atom: 0,
     keyboard: Keyboard { first: 8, per: 0, syms: List<Int>.new() },
+    pending: 0,
     queue: List<input.Input>.new(), width: width, height: height,
   }
   window.create(title)?
@@ -562,8 +640,10 @@ impl Window {
     let kind = byte_of(data, 0) % 128
     let detail = byte_of(data, 1)
     if kind == KEY_PRESS {
-      let key = key_input(self.keyboard, detail, u16_at(data, 28))
-      if !key.key.is_empty() { self.queue.push(move key) }
+      let state = u16_at(data, 28)
+      let (next, emitted) = dead_key_step(self.pending, selected_sym(self.keyboard, detail, state), key_input(self.keyboard, detail, state))
+      self.pending = next
+      for item in emitted { self.queue.push(item) }
     } else if kind == BUTTON_PRESS && (detail == 4 || detail == 5) {
       self.queue.push(input.wheel(i16_at(data, 24), i16_at(data, 26), if detail == 4 { -3 } else { 3 }))
     } else if (kind == BUTTON_PRESS || kind == BUTTON_RELEASE) && detail == 1 {
@@ -588,6 +668,7 @@ impl Window {
     } else if kind == DESTROY_NOTIFY {
       self.queue.push(input.event(input.Kind.Close))
     } else if kind == FOCUS_OUT {
+      self.pending = 0
       self.queue.push(input.event(input.Kind.FocusLost))
     } else if kind == MAPPING_NOTIFY && byte_of(data, 4) == 1 {
       self.load_keyboard()?

@@ -43,8 +43,9 @@ itself (`open`, `poll`, `present`, `present_area`).
 ## Limits
 
 - A text field has no caret or selection; `textwork.Editor` is not wired to the keyboard by `run`.
-- No clipboard, input method or dead keys. Keyboard layouts that send the legacy non-Latin keysyms (some Cyrillic
-  and Greek ones) type nothing.
+- No clipboard or input method. Dead keys compose only the grave, acute, circumflex, tilde, diaeresis and cedilla
+  accents, with the Latin-1 letters they make; other dead keys (ring, caron, macron, ...) type nothing. Keyboard
+  layouts that send the legacy non-Latin keysyms (some Cyrillic and Greek ones) type nothing.
 - A frame repaints and sends only the rectangles of cells that changed. The first frame, a resize, and a change that reaches
   most of the window (three quarters of its cells) are drawn whole: about 30 ms at 1280x720 on a desktop machine.
   Scrolling a list that fills the window repaints the list.

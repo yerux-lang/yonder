@@ -186,6 +186,42 @@ test "keycodes follow Shift, Lock, AltGr and the keypad" {
   assert(x11.key_input(board, 200, 0).key.is_empty())
 }
 
+test "dead accents compose with the next letter, or type alone" {
+  var syms = List<Int>.new()
+  // keycode 11: dead_acute, -; 12: dead_grave, -; 13: dead_circumflex, -; 14: a A; 15: space, -; 16: x X; 17: c C
+  for sym in [0xfe51, 0, 0xfe50, 0, 0xfe52, 0, 97, 65, 32, 0, 120, 88, 99, 67] { syms.push(sym) }
+  let board = x11.Keyboard { first: 11, per: 2, syms: move syms }
+  assert(x11.dead_accent(0xfe51) == 0xb4 && x11.dead_accent(97) == 0)
+  assert(x11.compose(0xb4, 97) == 225 && x11.compose(0xb4, 65) == 193)
+  assert(x11.compose(0x60, 101) == 232 && x11.compose(0x5e, 111) == 244)
+  assert(x11.compose(0x7e, 110) == 241 && x11.compose(0xa8, 117) == 252)
+  assert(x11.compose(0xb8, 99) == 231 && x11.compose(0xb4, 120) == 0)
+
+  // the dead key queues nothing and waits
+  let (waiting, none) = x11.dead_key_step(0, 0xfe51, x11.key_input(board, 11, 0))
+  assert(waiting == 0xb4 && none.is_empty())
+  // a letter takes the accent, with Shift too
+  let (after, out) = x11.dead_key_step(waiting, 97, x11.key_input(board, 14, 0))
+  assert(after == 0 && out.len() == 1 && out.at(0).text.eq("á"))
+  let (_, upper_out) = x11.dead_key_step(0xb4, 65, x11.key_input(board, 14, 1))
+  assert(upper_out.len() == 1 && upper_out.at(0).text.eq("Á"))
+  // space types the accent alone
+  let (_, spaced) = x11.dead_key_step(0xb4, 32, x11.key_input(board, 15, 0))
+  assert(spaced.len() == 1 && spaced.at(0).text.eq("´"))
+  // a letter that does not combine: the accent, then the letter
+  let (_, plain) = x11.dead_key_step(0x60, 120, x11.key_input(board, 16, 0))
+  assert(plain.len() == 2 && plain.at(0).text.eq("`") && plain.at(1).text.eq("x"))
+  // a key with no name in between (Shift, Lock) keeps the accent waiting
+  let (kept, _) = x11.dead_key_step(0x5e, 0xffe1, x11.key_input(board, 200, 0))
+  assert(kept == 0x5e)
+  // without an accent a key is queued as it is
+  let (_, direct) = x11.dead_key_step(0, 99, x11.key_input(board, 17, 0))
+  assert(direct.len() == 1 && direct.at(0).text.eq("c"))
+  // Control drops the accent and sends the key
+  let (_, chord) = x11.dead_key_step(0xb4, 97, x11.key_input(board, 14, 4))
+  assert(chord.len() == 1 && chord.at(0).ctrl)
+}
+
 test "a connection reply without a usable screen is refused" {
   var data = List<UInt8>.new()
   for i in 0..10 { data.push(0u8) }

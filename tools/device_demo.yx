@@ -1,0 +1,69 @@
+// A window that prints what `x11.Window.poll_devices` reports, for tools/window_x11_check.py. The key "r" asks for
+// another size.
+import input
+import std.env
+import std.io
+import x11
+import yolk
+
+fn say(line: view String) { let _ = io.write_stdout("{line}\n") }
+
+fn held(event: view input.DeviceEvent) -> String {
+  var out = String.new()
+  if event.shift { out.push_str("S") }
+  if event.ctrl { out.push_str("C") }
+  if event.alt { out.push_str("A") }
+  if event.super_key { out.push_str("W") }
+  return move out
+}
+
+fn run() -> Result<Int, String> {
+  var window = x11.open("Yonder device demo", 320, 240)?
+  var surface = yolk.new_surface(8, 8)?
+  var width = 320
+  var height = 240
+  var ready = false
+  while true {
+    let events = window.poll_devices(100)?
+    for i in 0..events.len() {
+      let event = events.at(i)
+      match event.action {
+        input.Action.PointerDown => { say("down {event.button} {event.x},{event.y} {held(event)}") }
+        input.Action.PointerUp => { say("up {event.button} {event.x},{event.y} {held(event)}") }
+        input.Action.PointerMove => { say("move {event.x},{event.y}") }
+        input.Action.Wheel => { say("wheel {event.rows} {event.columns}") }
+        input.Action.KeyDown => {
+          say("press {event.key} [{event.text}] repeat={event.repeat} {held(event)}")
+          if event.key.eq("r") && !event.ctrl { window.resize(400, 300)? }
+        }
+        input.Action.KeyUp => { say("release {event.key} {held(event)}") }
+        input.Action.Resize => {
+          width = event.width
+          height = event.height
+          window.present(surface, 0x336699)?
+          say("resize {width}x{height}")
+        }
+        input.Action.Expose => {
+          window.present(surface, 0x336699)?
+          if !ready {
+            ready = true
+            say("ready")
+          }
+        }
+        input.Action.Close => { return Ok(0) }
+        input.Action.FocusLost => {}
+      }
+    }
+  }
+  return Ok(0)
+}
+
+fn main() {
+  match run() {
+    Ok(_) => { say("closed") }
+    Err(reason) => {
+      let _ = io.write_stderr("{reason}\n")
+      env.exit(1)
+    }
+  }
+}

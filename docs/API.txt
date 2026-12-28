@@ -142,12 +142,15 @@ gestures: impl Pointer.fn rule(view self, action: view String) -> Option<Binding
 gestures: impl Pointer.fn up(mut self, screen: mut ui.Tree, x: Int, y: Int, now: Int) -> List<ui.Event>
 gestures: struct Binding { action: String, hold: Bool, double: Bool, drag_group: String, drop_group: String, }
 gestures: struct Pointer { bindings: List<Binding>, prefixes: List<Binding>, contact: Option<Contact>, pending: Option<Click>, hold_ms: Int, double_ms: Int, }
+input: enum Action { PointerDown, PointerMove, PointerUp, Wheel, KeyDown, KeyUp, Resize, Expose, Close, FocusLost }
 input: enum Kind { PointerDown, PointerMove, PointerUp, Wheel, Key, Resize, Expose, Close, FocusLost }
+input: fn device(action: Action) -> DeviceEvent
 input: fn event(kind: Kind) -> Input
 input: fn key(name: view String, text: view String) -> Input
 input: fn pointer(kind: Kind, x: Int, y: Int) -> Input
 input: fn resize(width: Int, height: Int) -> Input
 input: fn wheel(x: Int, y: Int, rows: Int) -> Input
+input: struct DeviceEvent { action: Action, x: Int, y: Int, width: Int, height: Int, button: Int, rows: Int, columns: Int, code: Int, key: String, text: String, repeat: Bool, ctrl: Bool, alt: Bool, shift: Bool, super_key: Bool, }
 input: struct Input { kind: Kind, x: Int, y: Int, width: Int, height: Int, rows: Int, key: String, text: String, ctrl: Bool, alt: Bool, shift: Bool, }
 interactions: enum Direction { Left, Right }
 interactions: fn bind_reorder(pointer: mut gestures.Pointer, handles: view String, destinations: view String, group: view String)
@@ -484,10 +487,13 @@ window: impl Retained.fn picture(view self) -> yolk.Surface
 window: struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool }
 window: struct Options { title: String, width: Int, height: Int, dark: Bool, chords: shortcuts.Shortcuts }
 window: struct Retained { frame: painting.DisplayList, layers: List<yolk.Surface>, focus: Option<ui.Rect>, damage: List<ui.Rect> }
+x11: fn auto_repeat(release: view List<UInt8>, press: view List<UInt8>) -> Bool
 x11: fn character(sym: Int) -> Int
 x11: fn compose(accent: Int, base: Int) -> Int
 x11: fn dead_accent(sym: Int) -> Int
 x11: fn dead_key_step(pending: Int, sym: Int, key: input.Input) -> (Int, List<input.Input>)
+x11: fn device_event(board: view Keyboard, data: view List<UInt8>) -> Option<input.DeviceEvent>
+x11: fn device_key_name(sym: Int) -> String
 x11: fn find_cookie(data: view List<UInt8>, host: view String, number: view String) -> List<UInt8>
 x11: fn key_input(board: view Keyboard, code: Int, state: Int) -> input.Input
 x11: fn key_name(sym: Int) -> String
@@ -499,18 +505,23 @@ x11: fn selected_sym(board: view Keyboard, code: Int, state: Int) -> Int
 x11: impl Drop for Window
 x11: impl Window.fn atom(mut self, name: view String) -> Result<Int, String>
 x11: impl Window.fn create(mut self, title: view String) -> Result<Int, String>
+x11: impl Window.fn flush_release(mut self)
 x11: impl Window.fn load_keyboard(mut self) -> Result<Int, String>
 x11: impl Window.fn poll(mut self, timeout_ms: Int) -> Result<List<input.Input>, String>
+x11: impl Window.fn poll_devices(mut self, timeout_ms: Int) -> Result<List<input.DeviceEvent>, String>
 x11: impl Window.fn present(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String>
 x11: impl Window.fn present_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String>
 x11: impl Window.fn property(mut self, name: Int, kind: Int, format: Int, data: view List<UInt8>) -> Result<Int, String>
+x11: impl Window.fn pump(mut self, timeout_ms: Int) -> Result<Int, String>
 x11: impl Window.fn reply(mut self) -> Result<List<UInt8>, String>
+x11: impl Window.fn resize(mut self, width: Int, height: Int) -> Result<Int, String>
 x11: impl Window.fn set_title(mut self, title: view String) -> Result<Int, String>
 x11: impl Window.fn translate(mut self, data: view List<UInt8>) -> Result<Int, String>
+x11: impl Window.fn translate_device(mut self, data: view List<UInt8>) -> Result<Int, String>
 x11: struct Address { path: String, number: String }
 x11: struct Keyboard { first: Int, per: Int, syms: List<Int> }
 x11: struct Setup { id_base: Int, id_mask: Int, max_request: Int, min_keycode: Int, max_keycode: Int, root: Int, depth: Int, blue_first: Bool, }
-x11: struct Window { fd: Int, setup: Setup, id: Int, gc: Int, protocols: Int, delete_atom: Int, keyboard: Keyboard, queue: List<input.Input>, pending: Int, width: Int, height: Int, }
+x11: struct Window { fd: Int, setup: Setup, id: Int, gc: Int, protocols: Int, delete_atom: Int, keyboard: Keyboard, queue: List<input.Input>, pending: Int, detailed: Bool, devices: List<input.DeviceEvent>, release: List<List<UInt8>>, width: Int, height: Int, }
 yonder: derive Clone for Face
 yonder: derive Clone for Ink
 yonder: derive Show for Kind

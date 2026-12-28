@@ -38,7 +38,42 @@ tests build for every target as before; a program that does import it builds for
 `window.host(state, config)` is the same scene without a display: feed it `input.Input` values with `handle`, call
 `tick`, and draw with `render`. To draw only what changed, keep the picture with `window.retain` and bring it up to
 date with `window.repaint`: its `damage` lists the rectangles, in cells, to send again. `yonder.x11` opens the window
-itself (`open`, `poll`, `present`, `present_area`).
+itself (`open`, `poll`, `poll_devices`, `resize`, `present`, `present_area`).
+
+## Devices and size
+
+A program that draws its own content and passes input on, such as a remote desktop or an emulator, opens the window
+with `x11.open` and reads it with `poll_devices` instead of `poll`:
+
+```yerux
+import input
+import x11
+
+var screen = x11.open("Machine", 640, 480)?
+while true {
+  let events = screen.poll_devices(16)?
+  for i in 0..events.len() {
+    let event = events.at(i)
+    match event.action {
+      input.Action.KeyDown => {}       // event.key, event.code, event.text, event.repeat
+      input.Action.KeyUp => {}
+      input.Action.PointerDown => {}   // event.button: 1 left, 2 middle, 3 right, 8 back, 9 forward
+      input.Action.Wheel => {}         // event.rows, event.columns (the side wheel)
+      _ => {}
+    }
+  }
+}
+```
+
+It reports every mouse button, both wheels, moves with no button held, and the press and release of every key,
+modifiers included (`ShiftLeft`, `ControlRight`, `AltGr`, `SuperLeft`, ..). `key` names the physical key with no
+modifiers and `code` is its X key code; a held key gives presses with `repeat` set and one release. A window is read
+with one of the two calls, not both: `poll`, and so `window.run`, is unchanged and sees only the left button and the
+vertical wheel. The releases of keys held when the window loses the focus may not arrive, so treat `FocusLost` as
+releasing them all. The keyboard is not grabbed: chords the window manager takes, such as Alt+Tab, do not arrive.
+
+`screen.resize(width, height)` asks for another size without opening the window again. The size the window gets
+arrives as a `Resize` event (a window manager may choose another one); `present` uses the old size until then.
 
 ## Limits
 
@@ -53,5 +88,5 @@ itself (`open`, `poll`, `present`, `present_area`).
 
 ## Checking it
 
-`tools/window_x11_check.py` starts a private Xvfb server, drives `tools/window_demo.yx` with real pointer and
-keyboard input and reads the pixels back. `check.sh` runs it when `Xvfb` is available.
+`tools/window_x11_check.py` starts a private Xvfb server, drives `tools/window_demo.yx` and `tools/device_demo.yx`
+with real pointer and keyboard input and reads the pixels back. `check.sh` runs it when `Xvfb` is available.

@@ -4,6 +4,11 @@
 
 Needs Yerux 3.11.0 or newer (it was 3.5.0). `check.sh`, the CI workflow, the examples and the docs now use 3.11.0.
 
+- `x11.Window.poll_devices`: the devices as they are, for programs such as a remote desktop or an emulator. Every mouse
+  button, the vertical and side wheels, pointer moves with no button held, and the press and release of every key,
+  modifiers included, as `input.DeviceEvent` with an `input.Action`; a held key repeats presses and releases once.
+  `poll`, `input.Input`, `input.Kind` and `window.run` are unchanged.
+- `x11.Window.resize(width, height)` changes the size of an open window; the new size arrives as a `Resize` event.
 - `yonder.window` on Linux: dead keys compose with the next letter (grave, acute, circumflex, tilde, diaeresis and
   cedilla, with Shift). A dead key followed by a letter that does not combine types the accent, then the
   letter; followed by Space it types the accent alone. Before, the dead key typed nothing.

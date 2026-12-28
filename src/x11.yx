@@ -6,6 +6,7 @@ import std.fs
 import yolk
 
 const KEY_PRESS: Int = 2
+const KEY_RELEASE: Int = 3
 const BUTTON_PRESS: Int = 4
 const BUTTON_RELEASE: Int = 5
 const MOTION_NOTIFY: Int = 6
@@ -18,6 +19,8 @@ const MAPPING_NOTIFY: Int = 34
 const GENERIC_EVENT: Int = 35
 // KeyPress, KeyRelease, ButtonPress, ButtonRelease, ButtonMotion, Exposure, StructureNotify, FocusChange
 const EVENT_MASK: Int = 0x22a00f
+// and PointerMotion, for `poll_devices`: moves with no button held
+const DEVICE_MASK: Int = 0x22a04f
 
 /// Where `DISPLAY` points: the socket path and the display number used to pick the authority cookie.
 pub struct Address { path: String, number: String }
@@ -337,6 +340,111 @@ pub fn key_input(board: view Keyboard, code: Int, state: Int) -> input.Input {
   return move result
 }
 
+/// The name of the physical key with keysym `sym` (the one with no modifiers), for `DeviceEvent.key`; empty for keys
+/// with no name here.
+pub fn device_key_name(sym: Int) -> String {
+  if sym == 0xffe1 { return "ShiftLeft" }
+  if sym == 0xffe2 { return "ShiftRight" }
+  if sym == 0xffe3 { return "ControlLeft" }
+  if sym == 0xffe4 { return "ControlRight" }
+  if sym == 0xffe5 { return "CapsLock" }
+  if sym == 0xffe7 || sym == 0xffeb { return "SuperLeft" }
+  if sym == 0xffe8 || sym == 0xffec { return "SuperRight" }
+  if sym == 0xffe9 { return "AltLeft" }
+  if sym == 0xffea { return "AltRight" }
+  if sym == 0xfe03 || sym == 0xff7e { return "AltGr" }
+  if sym == 0xff7f { return "NumLock" }
+  if sym == 0xff14 { return "ScrollLock" }
+  if sym == 0xff13 { return "Pause" }
+  if sym == 0xff61 { return "PrintScreen" }
+  if sym == 0xff63 { return "Insert" }
+  if sym == 0xff67 { return "Menu" }
+  if sym == 32 { return "Space" }
+  if sym == 43 { return "Plus" }
+  let named = key_name(sym)
+  if !named.is_empty() { return move named }
+  // the keypad, when its first level moves the cursor
+  if sym >= 0xff95 && sym <= 0xff9f {
+    let names = [0xff50, 0xff51, 0xff52, 0xff53, 0xff54, 0xff55, 0xff56, 0xff57, 0, 0xff63, 0xffff]
+    let other = names[sym - 0xff95]
+    if other == 0xff63 { return "Insert" }
+    return key_name(other)
+  }
+  let typed = character(sym)
+  if typed == 0 { return "" }
+  var name = String.new()
+  name.push_char(Char.from_int(typed))
+  return move name
+}
+
+fn with_modifiers(event: mut input.DeviceEvent, state: Int) {
+  event.shift = state % 2 == 1
+  event.ctrl = state / 4 % 2 == 1
+  event.alt = state / 8 % 2 == 1
+  event.super_key = state / 64 % 2 == 1
+}
+
+/// The device event of one 32-byte server event (key, button, pointer, focus, expose, resize or destroy), None for
+/// the rest. `window.poll_devices` uses it; it needs no display.
+pub fn device_event(board: view Keyboard, data: view List<UInt8>) -> Option<input.DeviceEvent> {
+  if data.len() < 32 { return None }
+  let kind = byte_of(data, 0) % 128
+  let detail = byte_of(data, 1)
+  if kind == KEY_PRESS || kind == KEY_RELEASE {
+    let state = u16_at(data, 28)
+    var event = input.device(if kind == KEY_PRESS { input.Action.KeyDown } else { input.Action.KeyUp })
+    with_modifiers(event, state)
+    event.code = detail
+    event.key = device_key_name(keysym(board, detail, 0))
+    if kind == KEY_PRESS {
+      let typed = character(selected_sym(board, detail, state))
+      if typed != 0 { event.text.push_char(Char.from_int(typed)) }
+    }
+    return Some(move event)
+  }
+  if kind == BUTTON_PRESS || kind == BUTTON_RELEASE || kind == MOTION_NOTIFY {
+    var action = input.Action.PointerMove
+    if kind == BUTTON_PRESS { action = input.Action.PointerDown }
+    if kind == BUTTON_RELEASE { action = input.Action.PointerUp }
+    let wheel = kind != MOTION_NOTIFY && detail >= 4 && detail <= 7
+    // a turn of the wheel is a press and a release of a button: the press says it all
+    if wheel && kind == BUTTON_RELEASE { return None }
+    var event = input.device(if wheel { input.Action.Wheel } else { action })
+    with_modifiers(event, u16_at(data, 28))
+    event.x = i16_at(data, 24)
+    event.y = i16_at(data, 26)
+    if wheel {
+      if detail == 4 { event.rows = -3 }
+      if detail == 5 { event.rows = 3 }
+      if detail == 6 { event.columns = -3 }
+      if detail == 7 { event.columns = 3 }
+    } else if kind != MOTION_NOTIFY {
+      event.button = detail
+    }
+    return Some(move event)
+  }
+  if kind == EXPOSE {
+    if u16_at(data, 16) != 0 { return None }
+    return Some(input.device(input.Action.Expose))
+  }
+  if kind == CONFIGURE_NOTIFY {
+    var event = input.device(input.Action.Resize)
+    event.width = u16_at(data, 20)
+    event.height = u16_at(data, 22)
+    return Some(move event)
+  }
+  if kind == DESTROY_NOTIFY { return Some(input.device(input.Action.Close)) }
+  if kind == FOCUS_OUT { return Some(input.device(input.Action.FocusLost)) }
+  return None
+}
+
+/// Holding a key makes the server send a release and a press with the same time and key: not a release at all.
+pub fn auto_repeat(release: view List<UInt8>, press: view List<UInt8>) -> Bool {
+  if release.len() < 32 || press.len() < 32 { return false }
+  return byte_of(release, 0) % 128 == KEY_RELEASE && byte_of(press, 0) % 128 == KEY_PRESS &&
+    byte_of(release, 1) == byte_of(press, 1) && u32_at(release, 4) == u32_at(press, 4)
+}
+
 /// An open window on a local X server. Dropping it closes the connection, which destroys the window.
 pub struct Window {
   fd: Int,
@@ -348,6 +456,10 @@ pub struct Window {
   keyboard: Keyboard,
   queue: List<input.Input>,
   pending: Int,
+  /// `poll_devices` is in use: events go to `devices`, and a key release waits to see whether it is a repeat
+  detailed: Bool,
+  devices: List<input.DeviceEvent>,
+  release: List<List<UInt8>>,
   width: Int,
   height: Int,
 }
@@ -540,7 +652,8 @@ pub fn open_on(display: view String, title: view String, width: Int, height: Int
     id: link.1.id_base, gc: 0, protocols: 0, delete_atom: 0,
     keyboard: Keyboard { first: 8, per: 0, syms: List<Int>.new() },
     pending: 0,
-    queue: List<input.Input>.new(), width: width, height: height,
+    queue: List<input.Input>.new(), detailed: false, devices: List<input.DeviceEvent>.new(),
+    release: List<List<UInt8>>.new(), width: width, height: height,
   }
   window.create(title)?
   return Ok(move window)
@@ -639,8 +752,61 @@ impl Window {
     return Ok(count)
   }
 
+  // A key release that no repeat followed.
+  fn flush_release(mut self) {
+    if self.release.is_empty() { return }
+    let data = self.release.remove(0)
+    match device_event(self.keyboard, data) {
+      Some(event) => { self.devices.push(move event) }
+      None => {}
+    }
+  }
+
+  // Turn one server event into a queued device event.
+  fn translate_device(mut self, data: view List<UInt8>) -> Result<Int, String> {
+    let kind = byte_of(data, 0) % 128
+    var repeat = false
+    if !self.release.is_empty() {
+      if auto_repeat(self.release.at(0), data) {
+        repeat = true
+        let dropped = self.release.remove(0)
+      } else {
+        self.flush_release()
+      }
+    }
+    if kind == KEY_RELEASE {
+      var held = List<UInt8>.new()
+      for i in 0..data.len() { held.push(data.at(i)) }
+      self.release.push(move held)
+    } else if kind == CLIENT_MESSAGE {
+      if u32_at(data, 8) == self.protocols && u32_at(data, 12) == self.delete_atom {
+        self.devices.push(input.device(input.Action.Close))
+      }
+    } else if kind == MAPPING_NOTIFY && byte_of(data, 4) == 1 {
+      self.load_keyboard()?
+    } else {
+      match device_event(self.keyboard, data) {
+        Some(made) => {
+          var event = move made
+          event.repeat = repeat
+          // only a change of size is a resize: the server also reports moves
+          var news = true
+          if kind == CONFIGURE_NOTIFY {
+            news = event.width != self.width || event.height != self.height
+            self.width = event.width
+            self.height = event.height
+          }
+          if news { self.devices.push(move event) }
+        }
+        None => {}
+      }
+    }
+    return Ok(kind)
+  }
+
   // Turn one server event into queued input.
   fn translate(mut self, data: view List<UInt8>) -> Result<Int, String> {
+    if self.detailed { return self.translate_device(data) }
     let kind = byte_of(data, 0) % 128
     let detail = byte_of(data, 1)
     if kind == KEY_PRESS {
@@ -681,9 +847,9 @@ impl Window {
     return Ok(kind)
   }
 
-  /// Wait up to `timeout_ms` for input and return everything pending, oldest first.
-  fn poll(mut self, timeout_ms: Int) -> Result<List<input.Input>, String> {
-    var wait = if self.queue.is_empty() { timeout_ms } else { 0 }
+  // Read the events that are there, waiting up to `timeout_ms` for the first.
+  fn pump(mut self, timeout_ms: Int) -> Result<Int, String> {
+    var wait = timeout_ms
     for i in 0..512 {
       if !readable(self.fd, wait) { break }
       let data = packet(self.fd)?
@@ -696,9 +862,49 @@ impl Window {
       }
       wait = 0
     }
+    return Ok(0)
+  }
+
+  /// Wait up to `timeout_ms` for input and return everything pending, oldest first.
+  fn poll(mut self, timeout_ms: Int) -> Result<List<input.Input>, String> {
+    self.detailed = false
+    self.pump(if self.queue.is_empty() { timeout_ms } else { 0 })?
     var out = List<input.Input>.new()
     while !self.queue.is_empty() { out.push(self.queue.remove(0)) }
     return Ok(move out)
+  }
+
+  /// Like `poll`, but with what the devices do: every mouse button, both wheels, pointer moves with no button held,
+  /// key presses and releases (modifiers too). A window is read with `poll` or with this, not both. After a
+  /// `FocusLost` the releases of the keys that were held may never arrive: take them as released.
+  fn poll_devices(mut self, timeout_ms: Int) -> Result<List<input.DeviceEvent>, String> {
+    if !self.detailed {
+      var listen = request(2, 0, 4)
+      put32(listen, self.id)
+      put32(listen, 0x800)
+      put32(listen, DEVICE_MASK)
+      send(self.fd, listen)?
+      self.detailed = true
+    }
+    self.pump(if self.devices.is_empty() { timeout_ms } else { 0 })?
+    // a release whose repeat has not come with it is a release
+    if !self.release.is_empty() && !readable(self.fd, 1) { self.flush_release() }
+    var out = List<input.DeviceEvent>.new()
+    while !self.devices.is_empty() { out.push(self.devices.remove(0)) }
+    return Ok(move out)
+  }
+
+  /// Ask for a window of `width` by `height` pixels, without opening it again. The new size arrives as a `Resize`
+  /// event (a window manager may give another one); until then `present` draws at the old size.
+  fn resize(mut self, width: Int, height: Int) -> Result<Int, String> {
+    if width < 1 || height < 1 || width > 8192 || height > 8192 { return Err("Window sides must be 1 to 8192 pixels") }
+    var out = request(12, 0, 5)
+    put32(out, self.id)
+    put16(out, 12)
+    put16(out, 0)
+    put32(out, width)
+    put32(out, height)
+    return send(self.fd, out)
   }
 
   /// Show `surface` at the top left corner. Pixels of the window that the surface does not cover, and the

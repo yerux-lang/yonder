@@ -485,6 +485,9 @@ window: struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shor
 window: struct Options { title: String, width: Int, height: Int, dark: Bool, chords: shortcuts.Shortcuts }
 window: struct Retained { frame: painting.DisplayList, layers: List<yolk.Surface>, focus: Option<ui.Rect>, damage: List<ui.Rect> }
 x11: fn character(sym: Int) -> Int
+x11: fn compose(accent: Int, base: Int) -> Int
+x11: fn dead_accent(sym: Int) -> Int
+x11: fn dead_key_step(pending: Int, sym: Int, key: input.Input) -> (Int, List<input.Input>)
 x11: fn find_cookie(data: view List<UInt8>, host: view String, number: view String) -> List<UInt8>
 x11: fn key_input(board: view Keyboard, code: Int, state: Int) -> input.Input
 x11: fn key_name(sym: Int) -> String
@@ -492,6 +495,7 @@ x11: fn open(title: view String, width: Int, height: Int) -> Result<Window, Stri
 x11: fn open_on(display: view String, title: view String, width: Int, height: Int) -> Result<Window, String>
 x11: fn parse_display(value: view String) -> Result<Address, String>
 x11: fn parse_setup(data: view List<UInt8>) -> Result<Setup, String>
+x11: fn selected_sym(board: view Keyboard, code: Int, state: Int) -> Int
 x11: impl Drop for Window
 x11: impl Window.fn atom(mut self, name: view String) -> Result<Int, String>
 x11: impl Window.fn create(mut self, title: view String) -> Result<Int, String>
@@ -506,7 +510,7 @@ x11: impl Window.fn translate(mut self, data: view List<UInt8>) -> Result<Int, S
 x11: struct Address { path: String, number: String }
 x11: struct Keyboard { first: Int, per: Int, syms: List<Int> }
 x11: struct Setup { id_base: Int, id_mask: Int, max_request: Int, min_keycode: Int, max_keycode: Int, root: Int, depth: Int, blue_first: Bool, }
-x11: struct Window { fd: Int, setup: Setup, id: Int, gc: Int, protocols: Int, delete_atom: Int, keyboard: Keyboard, queue: List<input.Input>, width: Int, height: Int, }
+x11: struct Window { fd: Int, setup: Setup, id: Int, gc: Int, protocols: Int, delete_atom: Int, keyboard: Keyboard, queue: List<input.Input>, pending: Int, width: Int, height: Int, }
 yonder: derive Clone for Face
 yonder: derive Clone for Ink
 yonder: derive Show for Kind

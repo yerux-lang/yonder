@@ -8,7 +8,7 @@ share the same widget tree and the choice is saved with the file.
 
 ## Run
 
-From this directory, with Yerux 3.5.0:
+From this directory, with Yerux 3.11.0:
 
 ```sh
 yerux lock --locked

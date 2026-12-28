@@ -4,6 +4,9 @@
 
 Needs Yerux 3.11.0 or newer (it was 3.5.0). `check.sh`, the CI workflow, the examples and the docs now use 3.11.0.
 
+- `yonder.window` on Linux refuses an X server setup whose keycodes are outside 8 to 255 or whose last keycode is
+  below the first, instead of asking the server for a keyboard mapping of no keys.
+
 ## 1.3.0
 
 - The window repaints and sends only what changed: at 1280x720 a counter, typing or a focus move take about 1 ms

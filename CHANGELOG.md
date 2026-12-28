@@ -7,6 +7,8 @@ Needs Yerux 3.11.0 or newer (it was 3.5.0). `check.sh`, the CI workflow, the exa
 - `yonder.window` on Linux: dead keys compose with the next letter (grave, acute, circumflex, tilde, diaeresis and
   cedilla, with Shift). A dead key followed by a letter that does not combine types the accent, then the
   letter; followed by Space it types the accent alone. Before, the dead key typed nothing.
+- `yonder.window` on Linux refuses an X server setup whose keycodes are outside 8 to 255 or whose last keycode is
+  below the first, instead of asking the server for a keyboard mapping of no keys.
 
 ## 1.3.0
 

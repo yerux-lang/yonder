@@ -230,6 +230,32 @@ test "a connection reply without a usable screen is refused" {
   assert(x11.parse_setup(data).is_err())
 }
 
+test "a setup whose keycodes do not run from 8 up to max is refused" {
+  // one 32 bit format, one screen with one depth and one TrueColor visual (red mask 0xff0000)
+  var data = List<UInt8>.new()
+  for i in 0..112 { data.push(0u8) }
+  data.set(20, 1u8)
+  data.set(21, 1u8)
+  data.set(32, 32u8)
+  data.set(33, 32u8)
+  data.set(72, 0x21u8)
+  data.set(78, 32u8)
+  data.set(79, 1u8)
+  data.set(80, 32u8)
+  data.set(82, 1u8)
+  data.set(88, 0x21u8)
+  data.set(98, 0xffu8)
+  data.set(26, 8u8)
+  data.set(27, 255u8)
+  assert(x11.parse_setup(data).is_ok())
+  data.set(26, 200u8)
+  data.set(27, 100u8)
+  assert(x11.parse_setup(data).is_err())
+  data.set(26, 3u8)
+  data.set(27, 100u8)
+  assert(x11.parse_setup(data).is_err())
+}
+
 // `window.repaint` draws only what changed: after every step its picture has to be, byte for byte, the one that a
 // whole repaint gives.
 struct Board { count: Int, name: String, level: Int, offset: Int, faded: Int }

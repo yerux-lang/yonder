@@ -7,8 +7,12 @@ import win32
 import yolk
 
 link "user32.dll"
+link "kernel32.dll"
 
 extern "C" {
+  fn GlobalAlloc(flags: UInt32, bytes: Int) -> Ptr<UInt8>
+  fn GlobalLock(memory: Ptr<UInt8>) -> Ptr<UInt8>
+  fn GlobalUnlock(memory: Ptr<UInt8>) -> Int32
   fn PostMessageW(window: Ptr<UInt8>, message: UInt32, first: Int, second: Int) -> Int32
 }
 
@@ -17,6 +21,31 @@ fn post(window: view win32.Window, message: Int, first: Int, second: Int) {
     let posted = PostMessageW(Ptr<UInt8>.from_addr(window.native_handle()), message.to_uint32(), first, second)
     assert(posted != 0)
   }
+}
+
+// the memory of a WM_DROPFILES message: a 20 byte header (offset of the names, point, flags), then UTF-16 names, each
+// ended by a zero, and one more zero. The window frees it.
+fn dropped_files() -> Int {
+  // "C:\año\a.txt" and "C:\b c.txt"
+  let units = [67, 58, 92, 97, 241, 111, 92, 97, 46, 116, 120, 116, 0, 67, 58, 92, 98, 32, 99, 46, 116, 120, 116, 0, 0]
+  var handle = 0
+  unsafe {
+    // GMEM_MOVEABLE and GMEM_ZEROINIT
+    let memory = GlobalAlloc(66u32, 20 + 25 * 2)
+    assert(!memory.is_null())
+    let data = GlobalLock(memory)
+    data.write(20u8)
+    data.add(4).write(5u8)
+    data.add(8).write(6u8)
+    data.add(16).write(1u8)
+    for i in 0..25 {
+      data.add(20 + i * 2).write((units[i] % 256).to_uint8())
+      data.add(21 + i * 2).write((units[i] / 256).to_uint8())
+    }
+    let _unlocked = GlobalUnlock(memory)
+    handle = memory.addr()
+  }
+  return handle
 }
 
 fn line(event: view input.DeviceEvent) -> String {
@@ -101,6 +130,19 @@ fn run() -> Result<Int, String> {
   window.present(surface, 0x336699)?
   if window.pixel(390, 290) != 0x336699 { return Err("the new size is not drawn: {window.pixel(390, 290)}") }
   window.set_title("done")?
+
+  // the clipboard: accents, a character beyond the basic plane, and line ends both ways
+  window.set_clipboard("año €\n𝛑 end\n")?
+  let back = window.clipboard()?
+  if back != "año €\n𝛑 end\n" { return Err("the clipboard gave back '{back}'") }
+  window.set_clipboard("")?
+  let none = window.clipboard()?
+  if none != "" { return Err("an empty clipboard is not empty") }
+
+  // a drop of two files, as the shell posts it: a DROPFILES header, then the names
+  window.accept_files()?
+  post(window, 563, dropped_files(), 0)
+  one(window, "drop C:\\año\\a.txt\nC:\\b c.txt")?
 
   post(window, 16, 0, 0)
   one(window, "close")?

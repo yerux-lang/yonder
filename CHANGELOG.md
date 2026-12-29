@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `yonder.win32.Window` has `clipboard()`, `set_clipboard(text)` and `accept_files()` with `input.Action.Drop`, the same
+  calls as `yonder.x11`. Clipboard text ends its lines in "\n" for the program and in "\r\n" on the Windows clipboard.
+
 ## 1.6.1
 
 - `yonder.win32` windows have their title bar buttons and can be minimised, maximised and resized: they were created

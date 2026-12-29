@@ -475,8 +475,11 @@ win32: fn key_name(key: Int, scan: Int, extended: Bool, plain: Int) -> String
 win32: fn open(title: view String, width: Int, height: Int) -> Result<Window, String>
 win32: fn x_keycode(scan: Int, extended: Bool) -> Int
 win32: impl Drop for Window
+win32: impl Window.fn accept_files(mut self) -> Result<Int, String>
 win32: impl Window.fn button(mut self, button: Int, pressed: Bool, at: Int)
+win32: impl Window.fn clipboard(mut self) -> Result<String, String>
 win32: impl Window.fn close(mut self)
+win32: impl Window.fn dropped(mut self, handle: Int)
 win32: impl Window.fn handle_message(mut self, message: Ptr<UInt8>)
 win32: impl Window.fn key(mut self, message: Ptr<UInt8>, kind: Int, virtual: Int, detail: Int)
 win32: impl Window.fn look(mut self)
@@ -486,6 +489,7 @@ win32: impl Window.fn poll_devices(mut self, timeout_ms: Int) -> Result<List<inp
 win32: impl Window.fn present(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String>
 win32: impl Window.fn present_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String>
 win32: impl Window.fn resize(mut self, width: Int, height: Int) -> Result<Int, String>
+win32: impl Window.fn set_clipboard(mut self, text: view String) -> Result<Int, String>
 win32: impl Window.fn set_title(mut self, title: view String) -> Result<Int, String>
 win32: impl Window.fn typed(mut self, message: Ptr<UInt8>, system: Bool) -> String
 win32: struct Window { handle: Int, context: Int, width: Int, height: Int, focused: Bool, held: Int, surrogate: Int, devices: List<input.DeviceEvent>, gone: Bool, }

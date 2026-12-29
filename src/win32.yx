@@ -11,6 +11,7 @@ import yolk
 link "kernel32.dll"
 link "user32.dll"
 link "gdi32.dll"
+link "shell32.dll"
 
 extern "C" {
   fn GetModuleHandleW(name: Ptr<UInt8>) -> Ptr<UInt8>
@@ -40,6 +41,21 @@ extern "C" {
   fn ReleaseCapture() -> Int32
   fn SetDIBitsToDevice(context: Ptr<UInt8>, x: Int32, y: Int32, width: UInt32, height: UInt32, source_x: Int32, source_y: Int32, first_line: UInt32, lines: UInt32, bits: Ptr<UInt8>, info: Ptr<UInt8>, usage: UInt32) -> Int32
   fn GetPixel(context: Ptr<UInt8>, x: Int32, y: Int32) -> UInt32
+  fn Sleep(milliseconds: UInt32)
+  fn OpenClipboard(owner: Ptr<UInt8>) -> Int32
+  fn CloseClipboard() -> Int32
+  fn EmptyClipboard() -> Int32
+  fn GetClipboardData(format: UInt32) -> Ptr<UInt8>
+  fn SetClipboardData(format: UInt32, memory: Ptr<UInt8>) -> Ptr<UInt8>
+  fn GlobalAlloc(flags: UInt32, bytes: Int) -> Ptr<UInt8>
+  fn GlobalFree(memory: Ptr<UInt8>) -> Ptr<UInt8>
+  fn GlobalLock(memory: Ptr<UInt8>) -> Ptr<UInt8>
+  fn GlobalUnlock(memory: Ptr<UInt8>) -> Int32
+  fn GlobalSize(memory: Ptr<UInt8>) -> Int
+  fn DragAcceptFiles(window: Ptr<UInt8>, accept: Int32)
+  fn DragQueryFileW(drop: Ptr<UInt8>, index: UInt32, name: Ptr<UInt8>, size: UInt32) -> UInt32
+  fn DragQueryPoint(drop: Ptr<UInt8>, point: Ptr<UInt8>) -> Int32
+  fn DragFinish(drop: Ptr<UInt8>)
 }
 
 const WM_CLOSE: Int = 16
@@ -62,6 +78,9 @@ const WM_MOUSEWHEEL: Int = 522
 const WM_XBUTTONDOWN: Int = 523
 const WM_XBUTTONUP: Int = 524
 const WM_MOUSEHWHEEL: Int = 526
+const WM_DROPFILES: Int = 563
+const CF_UNICODETEXT: Int = 13
+const CLIPBOARD_LIMIT: Int = 1048576
 // WS_OVERLAPPEDWINDOW and WS_VISIBLE
 const STYLE: Int = 282001408
 const HTCLOSE: Int = 20
@@ -180,6 +199,59 @@ fn wide(text: view String) -> Ptr<UInt8> {
   let out = zeroed(units.len() * 2 + 2)
   for k in 0..units.len() { put(out, k * 2, 2, units.at(k)) }
   return out
+}
+
+// UTF-8 from at most `units` UTF-16 units, up to a terminator; a surrogate without its pair becomes U+FFFD
+fn narrow(at: Ptr<UInt8>, units: Int) -> String {
+  var out = String.new()
+  var i = 0
+  while i < units {
+    var scalar = get(at, i * 2, 2)
+    if scalar == 0 { break }
+    i = i + 1
+    if scalar >= 55296 && scalar < 57344 {
+      let low = if scalar < 56320 && i < units { get(at, i * 2, 2) } else { 0 }
+      if low >= 56320 && low < 57344 {
+        scalar = 65536 + (scalar - 55296) * 1024 + low - 56320
+        i = i + 1
+      } else {
+        scalar = 65533
+      }
+    }
+    out.push_char(Char.from_int(scalar))
+  }
+  return move out
+}
+
+// another program may hold the clipboard for a moment
+fn open_clipboard(window: Ptr<UInt8>) -> Bool {
+  unsafe {
+    for _ in 0..20 {
+      if OpenClipboard(window) != 0 { return true }
+      Sleep(10u32)
+    }
+  }
+  return false
+}
+
+// the text of the open clipboard, lines ending in "\n"
+fn clipboard_text() -> Result<String, String> {
+  unsafe {
+    // none: the clipboard is empty or holds no text
+    let memory = GetClipboardData(CF_UNICODETEXT.to_uint32())
+    if memory.is_null() { return Ok(String.new()) }
+    let units = GlobalSize(memory) / 2
+    let data = GlobalLock(memory)
+    if data.is_null() { return Err("Cannot read the clipboard") }
+    var length = 0
+    while length < units && length <= CLIPBOARD_LIMIT * 2 && get(data, length * 2, 2) != 0 { length = length + 1 }
+    var text = String.new()
+    if length <= CLIPBOARD_LIMIT * 2 { text = narrow(data, length).replace("\r\n", "\n") }
+    let _unlocked = GlobalUnlock(memory)
+    if length > CLIPBOARD_LIMIT * 2 || text.len() > CLIPBOARD_LIMIT { return Err("Clipboard text exceeds 1 MiB") }
+    return Ok(move text)
+  }
+  return Err("unreachable")
 }
 
 // the outer size of a window whose client area is `width` by `height`
@@ -386,6 +458,38 @@ impl Window {
     self.devices.push(move event)
   }
 
+  // the files released on the window; `handle` is the HDROP of the message
+  fn dropped(mut self, handle: Int) {
+    unsafe {
+      let drop = Ptr<UInt8>.from_addr(handle)
+      let none = Ptr<UInt8>.null()
+      // index -1 asks how many files there are
+      let count = DragQueryFileW(drop, 4294967295.to_uint32(), none, 0u32).to_int()
+      var paths = String.new()
+      for i in 0..count {
+        let units = DragQueryFileW(drop, i.to_uint32(), none, 0u32).to_int()
+        if units < 1 { continue }
+        let name = zeroed(units * 2 + 2)
+        let _copied = DragQueryFileW(drop, i.to_uint32(), name, (units + 1).to_uint32())
+        if !paths.is_empty() { paths.push_str("\n") }
+        paths.push_str(narrow(name, units))
+        name.free()
+      }
+      let point = zeroed(8)
+      let _inside = DragQueryPoint(drop, point)
+      var event = input.device(input.Action.Drop)
+      with_modifiers(event)
+      event.x = signed32(get(point, 0, 4))
+      event.y = signed32(get(point, 4, 4))
+      point.free()
+      DragFinish(drop)
+      if !paths.is_empty() {
+        event.text = move paths
+        self.devices.push(move event)
+      }
+    }
+  }
+
   // One message of the queue: the events it means, then Windows' own handling of it.
   fn handle_message(mut self, message: Ptr<UInt8>) {
     let kind = get(message, 8, 4)
@@ -436,6 +540,8 @@ impl Window {
           if kind == WM_MOUSEWHEEL { event.rows = if turn > 0 { -3 } else { 3 } } else { event.columns = if turn > 0 { 3 } else { -3 } }
           self.devices.push(move event)
         }
+      } else if kind == WM_DROPFILES {
+        self.dropped(first)
       } else if kind == WM_PAINT {
         self.devices.push(input.device(input.Action.Expose))
       }
@@ -477,6 +583,53 @@ impl Window {
       }
       self.focused = focused
     }
+  }
+
+  /// Let other programs drop files on the window: `poll_devices` then reports them as `Drop` events. A program run as
+  /// administrator gets no drops from programs that are not.
+  fn accept_files(mut self) -> Result<Int, String> {
+    unsafe { DragAcceptFiles(Ptr<UInt8>.from_addr(self.handle), 1.to_int32()) }
+    return Ok(0)
+  }
+
+  /// Put UTF-8 text, up to 1 MiB, on the clipboard. Its lines go as Windows ends them, with "\r\n".
+  fn set_clipboard(mut self, text: view String) -> Result<Int, String> {
+    if text.len() > CLIPBOARD_LIMIT { return Err("Clipboard text exceeds 1 MiB") }
+    let lines = text.replace("\r\n", "\n").replace("\n", "\r\n")
+    let units = wide(lines)
+    var length = 0
+    while get(units, length * 2, 2) != 0 { length = length + 1 }
+    let bytes = length * 2 + 2
+    var failed = true
+    unsafe {
+      // GMEM_MOVEABLE: the clipboard takes the memory over
+      let memory = GlobalAlloc(2u32, bytes)
+      if !memory.is_null() {
+        let data = GlobalLock(memory)
+        if !data.is_null() {
+          for i in 0..bytes { data.add(i).write(units.add(i).read()) }
+          let _unlocked = GlobalUnlock(memory)
+          if open_clipboard(Ptr<UInt8>.from_addr(self.handle)) {
+            failed = EmptyClipboard() == 0 || SetClipboardData(CF_UNICODETEXT.to_uint32(), memory).is_null()
+            let _closed = CloseClipboard()
+          }
+        }
+        if failed { let _freed = GlobalFree(memory) }
+      }
+      units.free()
+    }
+    if failed { return Err("Cannot write the clipboard") }
+    return Ok(0)
+  }
+
+  /// Read the clipboard as UTF-8 text, up to 1 MiB, lines ending in "\n". Empty when it holds no text.
+  fn clipboard(mut self) -> Result<String, String> {
+    var opened = false
+    unsafe { opened = open_clipboard(Ptr<UInt8>.from_addr(self.handle)) }
+    if !opened { return Err("Another program is holding the clipboard") }
+    let text = clipboard_text()
+    unsafe { let _closed = CloseClipboard() }
+    return move text
   }
 
   /// Wait up to `timeout_ms` for input and return everything pending, oldest first: the events of `x11.poll_devices`.

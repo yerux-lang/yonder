@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 
 Needs Yerux 3.11.0 or newer (it was 3.5.0). `check.sh`, the CI workflow, the examples and the docs now use 3.11.0.
 

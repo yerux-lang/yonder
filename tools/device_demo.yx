@@ -76,6 +76,7 @@ fn run() -> Result<Int, String> {
         }
         input.Action.Close => { return Ok(0) }
         input.Action.FocusLost => {}
+        input.Action.FocusGained => {}
         input.Action.Move => { say("at {event.x},{event.y}") }
         input.Action.Drop => { say("drop {event.x},{event.y} [{event.text}]") }
       }

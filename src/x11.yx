@@ -12,6 +12,7 @@ const KEY_RELEASE: Int = 3
 const BUTTON_PRESS: Int = 4
 const BUTTON_RELEASE: Int = 5
 const MOTION_NOTIFY: Int = 6
+const FOCUS_IN: Int = 9
 const FOCUS_OUT: Int = 10
 const EXPOSE: Int = 12
 const DESTROY_NOTIFY: Int = 17
@@ -544,6 +545,13 @@ pub fn device_event(board: view Keyboard, data: view List<UInt8>) -> Option<inpu
   }
   if kind == DESTROY_NOTIFY { return Some(input.device(input.Action.Close)) }
   if kind == FOCUS_OUT { return Some(input.device(input.Action.FocusLost)) }
+  if kind == FOCUS_IN {
+    // a keyboard grab starting or ending (modes 1 and 2) moves no focus, and neither does the pointer passing over
+    // a window while the focus follows it (details 5 to 7)
+    let mode = byte_of(data, 8)
+    if mode == 1 || mode == 2 || detail >= 5 { return None }
+    return Some(input.device(input.Action.FocusGained))
+  }
   return None
 }
 
@@ -567,6 +575,7 @@ pub struct Window {
   targets_atom: Int,
   clipboard_property: Int,
   motif_hints: Int,
+  active_atom: Int,
   clip_text: String,
   owns_clipboard: Bool,
   big_requests: Bool,
@@ -849,6 +858,7 @@ fn connect_window(display: view String, title: view String, width: Int, height: 
     targets_atom: 0,
     clipboard_property: 0,
     motif_hints: 0,
+    active_atom: 0,
     clip_text: String.new(),
     owns_clipboard: false,
     big_requests: false,
@@ -903,12 +913,14 @@ impl Window {
     self.drag_atoms()?
     // asked for now for the same reason as the drag atoms: `set_decorated` then needs no reply
     self.motif_hints = self.atom("_MOTIF_WM_HINTS")?
+    self.active_atom = self.atom("_NET_ACTIVE_WINDOW")?
     // the window manager decides when it first sees the window: say it before showing it
     if !decorated { self.set_decorated(false)? }
     var delete = List<UInt8>.new()
     put32(delete, self.delete_atom)
     self.property(self.protocols, 4, 32, delete)?
     self.set_title(title)?
+    self.set_class(title, title)?
     var gc = request(55, 0, 4)
     put32(gc, self.gc)
     put32(gc, self.id)
@@ -920,7 +932,7 @@ impl Window {
     return send(self.fd, map)
   }
 
-  /// Change the window title (also used as the class name).
+  /// Change the window title. The class of `set_class` stays.
   fn set_title(mut self, title: view String) -> Result<Int, String> {
     let text = bytes_of(title)
     if text.len() > 4096 { return Err("Window title exceeds 4096 bytes") }
@@ -928,6 +940,46 @@ impl Window {
     let name = self.atom("_NET_WM_NAME")?
     let utf8 = self.utf8_atom
     return self.property(name, utf8, 8, text)
+  }
+
+  /// Set `WM_CLASS`, by which task bars and window rules tell programs apart. `open` uses its title for both names.
+  /// The names are Latin-1: what it lacks becomes "?".
+  fn set_class(mut self, instance: view String, class: view String) -> Result<Int, String> {
+    var data = List<UInt8>.new()
+    for name in [String.from(instance), String.from(class)] {
+      if name.len() > 4096 { return Err("Window class exceeds 4096 bytes") }
+      for c in name.chars() {
+        let code = c.to_int()
+        if code != 0 { put8(data, if code < 256 { code } else { 63 }) }
+      }
+      put8(data, 0)
+    }
+    // the predefined atoms WM_CLASS and STRING
+    return self.property(67, STRING, 8, data)
+  }
+
+  /// Ask for the window to be raised and to take the keyboard, as a task bar does (`_NET_ACTIVE_WINDOW`). The window
+  /// manager decides; if it agrees, a `FocusGained` event follows.
+  fn activate(mut self) -> Result<Int, String> {
+    var raise = request(12, 0, 4)
+    put32(raise, self.id)
+    // the stacking mode alone: above
+    put16(raise, 64)
+    put16(raise, 0)
+    put32(raise, 0)
+    send(self.fd, raise)?
+    var out = request(25, 0, 11)
+    put32(out, self.setup.root)
+    // SubstructureNotify and SubstructureRedirect: the window manager is who listens
+    put32(out, 0x180000)
+    put8(out, CLIENT_MESSAGE)
+    put8(out, 32)
+    put16(out, 0)
+    put32(out, self.id)
+    put32(out, self.active_atom)
+    // asked by a pager: the user's own doing
+    for value in [2, 0, 0, 0, 0] { put32(out, value) }
+    return send(self.fd, out)
   }
 
   fn property(mut self, name: Int, kind: Int, format: Int, data: view List<UInt8>) -> Result<Int, String> {

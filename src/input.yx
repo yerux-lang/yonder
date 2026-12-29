@@ -50,10 +50,12 @@ pub fn resize(width: Int, height: Int) -> Input {
 }
 
 /// What happened in a `DeviceEvent`.
-pub enum Action { PointerDown, PointerMove, PointerUp, Wheel, KeyDown, KeyUp, Resize, Expose, Close, FocusLost, Drop, Move }
+pub enum Action { PointerDown, PointerMove, PointerUp, Wheel, KeyDown, KeyUp, Resize, Expose, Close, FocusLost, Drop, Move, FocusGained }
 
 /// One event of `x11.Window.poll_devices`, for programs that need the devices themselves (a remote desktop, an
 /// emulator) rather than what a widget does with them.
+///
+/// `FocusGained` is the window taking the keyboard, and `FocusLost` losing it.
 ///
 /// A `Drop` is files dragged from another program and released on the window, after `Window.accept_files`: `x`, `y` say
 /// where and `text` holds their absolute paths, one per line.

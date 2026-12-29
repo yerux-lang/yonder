@@ -429,6 +429,16 @@ test "keys go down and up, modifiers included" {
   assert(x11.device_key_name(0xffe4).eq("ControlRight") && x11.device_key_name(0xff95).eq("Home") && x11.device_key_name(0).is_empty())
 }
 
+test "the focus arriving is told, and a grab or a passing pointer is not the focus" {
+  let board = x11.Keyboard { first: 8, per: 1, syms: List<Int>.new() }
+  let gained = x11.device_event(board, server_event(9, 3, 0, 0, 0, 0)).unwrap()
+  assert(gained.action == input.Action.FocusGained)
+  assert(x11.device_event(board, server_event(9, 5, 0, 0, 0, 0)).is_none())
+  var grabbed = server_event(9, 3, 0, 0, 0, 0)
+  grabbed.set(8, 2u8)
+  assert(x11.device_event(board, grabbed).is_none())
+}
+
 test "a release followed by a press at the same time is a held key" {
   let release = server_event(3, 38, 500, 0, 0, 0)
   assert(x11.auto_repeat(release, server_event(2, 38, 500, 0, 0, 0)))

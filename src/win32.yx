@@ -717,6 +717,7 @@ impl Window {
         }
         self.devices.push(input.device(input.Action.FocusLost))
       }
+      if focused && !self.focused { self.devices.push(input.device(input.Action.FocusGained)) }
       self.focused = focused
     }
   }

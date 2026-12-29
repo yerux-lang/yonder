@@ -95,6 +95,10 @@ app.move_to(120, 80)?                               // the screen pixel of the t
 app.present_crop(screen, 0x000000, (120, 80, 640, 400))?
 ```
 
+A `FocusGained` event says which of the windows has the keyboard, `activate()` asks the window manager to raise one
+and give it the keyboard, and `set_class(instance, class)` sets the `WM_CLASS` that task bars group windows by (a new
+window has its title there). The last two are `yonder.x11` only.
+
 `set_decorated(false)` and `set_decorated(true)` hide and show the frame of an open window. On X11 it is the
 `_MOTIF_WM_HINTS` request, which most window managers follow and none is obliged to.
 

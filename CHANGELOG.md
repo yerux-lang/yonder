@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.0
+
+- `poll_devices` reports `input.Action.FocusGained` when a window takes the keyboard, on `yonder.x11` and
+  `yonder.win32`. A `match` over every `input.Action` needs the new arm.
+- `yonder.x11.Window.activate()` asks the window manager to raise a window and give it the keyboard.
+- `yonder.x11` windows have a `WM_CLASS`, their title, and `set_class(instance, class)` changes it.
+
 ## 1.8.0
 
 - `yonder.x11` and `yonder.win32` have what a program with a window per application needs: `open_bare` and

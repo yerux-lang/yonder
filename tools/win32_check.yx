@@ -60,6 +60,7 @@ fn line(event: view input.DeviceEvent) -> String {
     input.Action.Expose => { return String.from("expose") }
     input.Action.Close => { return String.from("close") }
     input.Action.FocusLost => { return String.from("focus lost") }
+    input.Action.FocusGained => { return String.from("focus gained") }
     input.Action.Drop => { return "drop {event.text}" }
     input.Action.Move => { return "at {event.x},{event.y}" }
   }

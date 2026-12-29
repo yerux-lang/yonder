@@ -123,13 +123,20 @@ fn several(window: mut win32.Window) -> Result<Int, String> {
   let point = bare.crop_point((25, 0, 50, 50), 10, 20)
   if point.0 != 30 || point.1 != 10 { return Err("wrong pixel under the pointer: {point.0},{point.1}") }
 
-  drain(window)?
-  drain(bare)?
   var watches = List<input.Watch>.new()
   watches.push(window.watch())
   watches.push(bare.watch())
-  let none = win32.wait(watches, 100)?
-  if !none.is_empty() { return Err("something was ready with nothing to read: {none.at(0)}") }
+  // Windows may still be sending messages for what was just painted: a few tries to find the queue quiet
+  var quiet = false
+  for attempt in 0..20 {
+    drain(window)?
+    drain(bare)?
+    if win32.wait(watches, 100)?.is_empty() {
+      quiet = true
+      break
+    }
+  }
+  if !quiet { return Err("something was always ready with nothing to read") }
   post(bare, 256, 65, 1 + 30 * 65536)
   let ready = win32.wait(watches, 5000)?
   if ready.len() != 1 || ready.at(0) != 1 { return Err("the wait did not name the second window") }

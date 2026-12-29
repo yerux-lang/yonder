@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
 
 - `yonder.x11.Window.accept_files()` lets other programs drop files on the window: `poll_devices` reports
   `input.Action.Drop` with the local paths in `text`, one per line. A `match` over every `input.Action` needs the new arm.

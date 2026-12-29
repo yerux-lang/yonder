@@ -3,6 +3,7 @@
 import input
 import std.env
 import std.fs
+import std.time
 import yolk
 
 const KEY_PRESS: Int = 2
@@ -15,12 +16,19 @@ const EXPOSE: Int = 12
 const DESTROY_NOTIFY: Int = 17
 const CONFIGURE_NOTIFY: Int = 22
 const CLIENT_MESSAGE: Int = 33
+const SELECTION_CLEAR: Int = 29
+const SELECTION_REQUEST: Int = 30
+const SELECTION_NOTIFY: Int = 31
 const MAPPING_NOTIFY: Int = 34
 const GENERIC_EVENT: Int = 35
 // KeyPress, KeyRelease, ButtonPress, ButtonRelease, ButtonMotion, Exposure, StructureNotify, FocusChange
 const EVENT_MASK: Int = 0x22a00f
 // and PointerMotion, for `poll_devices`: moves with no button held
 const DEVICE_MASK: Int = 0x22a04f
+const CLIPBOARD_LIMIT: Int = 1048576
+// predefined atoms ATOM and STRING
+const ATOM: Int = 4
+const STRING: Int = 31
 
 /// Where `DISPLAY` points: the socket path and the display number used to pick the authority cookie.
 pub struct Address { path: String, number: String }
@@ -85,6 +93,38 @@ fn bytes_of(value: view String) -> List<UInt8> {
   var out = List<UInt8>.new()
   for i in 0..value.len() { put8(out, value.byte(i)) }
   return move out
+}
+
+fn valid_utf8(data: view List<UInt8>) -> Bool {
+  var i = 0
+  while i < data.len() {
+    let first = byte_of(data, i)
+    if first < 0x80 { i = i + 1; continue }
+    var need = 0
+    var low = 0x80
+    var high = 0xbf
+    if first >= 0xc2 && first <= 0xdf { need = 1 }
+    else if first >= 0xe0 && first <= 0xef {
+      need = 2
+      if first == 0xe0 { low = 0xa0 }
+      if first == 0xed { high = 0x9f }
+    } else if first >= 0xf0 && first <= 0xf4 {
+      need = 3
+      if first == 0xf0 { low = 0x90 }
+      if first == 0xf4 { high = 0x8f }
+    } else { return false }
+    if i + need >= data.len() { return false }
+    var k = 1
+    while k <= need {
+      let value = byte_of(data, i + k)
+      if k == 1 {
+        if value < low || value > high { return false }
+      } else if value < 0x80 || value > 0xbf { return false }
+      k = k + 1
+    }
+    i = i + need + 1
+  }
+  return true
 }
 
 /// The cookie for display `number` on `host` from the bytes of an authority file, empty when none applies.
@@ -453,6 +493,13 @@ pub struct Window {
   gc: Int,
   protocols: Int,
   delete_atom: Int,
+  clipboard_selection: Int,
+  utf8_atom: Int,
+  targets_atom: Int,
+  clipboard_property: Int,
+  clip_text: String,
+  owns_clipboard: Bool,
+  big_requests: Bool,
   keyboard: Keyboard,
   queue: List<input.Input>,
   pending: Int,
@@ -650,11 +697,14 @@ pub fn open_on(display: view String, title: view String, width: Int, height: Int
       depth: link.1.depth, blue_first: link.1.blue_first,
     },
     id: link.1.id_base, gc: 0, protocols: 0, delete_atom: 0,
+    clipboard_selection: 0, utf8_atom: 0, targets_atom: 0, clipboard_property: 0,
+    clip_text: String.new(), owns_clipboard: false, big_requests: false,
     keyboard: Keyboard { first: 8, per: 0, syms: List<Int>.new() },
     pending: 0,
     queue: List<input.Input>.new(), detailed: false, devices: List<input.DeviceEvent>.new(),
     release: List<List<UInt8>>.new(), width: width, height: height,
   }
+  window.enable_big_requests()?
   window.create(title)?
   return Ok(move window)
 }
@@ -681,6 +731,10 @@ impl Window {
     send(self.fd, create)?
     self.protocols = self.atom("WM_PROTOCOLS")?
     self.delete_atom = self.atom("WM_DELETE_WINDOW")?
+    self.clipboard_selection = self.atom("CLIPBOARD")?
+    self.utf8_atom = self.atom("UTF8_STRING")?
+    self.targets_atom = self.atom("TARGETS")?
+    self.clipboard_property = self.atom("YONDER_CLIPBOARD")?
     var delete = List<UInt8>.new()
     put32(delete, self.delete_atom)
     self.property(self.protocols, 4, 32, delete)?
@@ -702,19 +756,185 @@ impl Window {
     if text.len() > 4096 { return Err("Window title exceeds 4096 bytes") }
     self.property(39, 31, 8, text)?
     let name = self.atom("_NET_WM_NAME")?
-    let utf8 = self.atom("UTF8_STRING")?
+    let utf8 = self.utf8_atom
     return self.property(name, utf8, 8, text)
   }
 
   fn property(mut self, name: Int, kind: Int, format: Int, data: view List<UInt8>) -> Result<Int, String> {
-    var out = request(18, 0, 6 + (data.len() + 3) / 4)
-    put32(out, self.id)
+    let window = self.id
+    return self.property_on(window, name, kind, format, data)
+  }
+
+  fn send_request(mut self, out: view List<UInt8>, units: Int) -> Result<Int, String> {
+    if units <= 65535 { return send(self.fd, out) }
+    if !self.big_requests || units + 1 > self.setup.max_request {
+      return Err("X request of {units} units exceeds the server limit")
+    }
+    var big = List<UInt8>.new()
+    put8(big, byte_of(out, 0))
+    put8(big, byte_of(out, 1))
+    put16(big, 0)
+    put32(big, units + 1)
+    for i in 4..out.len() { big.push(out.at(i)) }
+    return send(self.fd, big)
+  }
+
+  fn property_on(mut self, window: Int, name: Int, kind: Int, format: Int, data: view List<UInt8>) -> Result<Int, String> {
+    let units = 6 + (data.len() + 3) / 4
+    var out = request(18, 0, units)
+    put32(out, window)
     put32(out, name)
     put32(out, kind)
     put32(out, format)
     put32(out, data.len() * 8 / format)
     put_padded(out, data)
+    return self.send_request(out, units)
+  }
+
+  fn enable_big_requests(mut self) -> Result<Int, String> {
+    let name = String.from("BIG-REQUESTS")
+    var query = request(98, 0, 2 + (name.len() + 3) / 4)
+    put16(query, name.len())
+    put16(query, 0)
+    put_padded(query, bytes_of(name))
+    send(self.fd, query)?
+    let info = self.reply()?
+    if byte_of(info, 8) == 0 { return Ok(0) }
+    var enable = List<UInt8>.new()
+    put8(enable, byte_of(info, 9))
+    put8(enable, 0)
+    put16(enable, 1)
+    send(self.fd, enable)?
+    let answer = self.reply()?
+    let limit = u32_at(answer, 8)
+    if limit > self.setup.max_request { self.setup.max_request = limit }
+    self.big_requests = true
+    return Ok(limit)
+  }
+
+  fn selection_notify(mut self, data: view List<UInt8>, property: Int) -> Result<Int, String> {
+    let requestor = u32_at(data, 12)
+    let selection = u32_at(data, 16)
+    let target = u32_at(data, 20)
+    let time = u32_at(data, 4)
+    var out = request(25, 0, 11)
+    put32(out, requestor)
+    put32(out, 0)
+    put8(out, SELECTION_NOTIFY)
+    put8(out, 0)
+    put16(out, 0)
+    put32(out, time)
+    put32(out, requestor)
+    put32(out, selection)
+    put32(out, target)
+    put32(out, property)
+    put32(out, 0)
+    put32(out, 0)
     return send(self.fd, out)
+  }
+
+  fn answer_selection(mut self, data: view List<UInt8>) -> Result<Int, String> {
+    let requestor = u32_at(data, 12)
+    let selection = u32_at(data, 16)
+    let target = u32_at(data, 20)
+    var property = u32_at(data, 24)
+    if selection != self.clipboard_selection || !self.owns_clipboard {
+      return self.selection_notify(data, 0)
+    }
+    if property == 0 { property = target }
+    if target == self.utf8_atom {
+      let content = bytes_of(self.clip_text)
+      self.property_on(requestor, property, self.utf8_atom, 8, content)?
+      return self.selection_notify(data, property)
+    }
+    if target == self.targets_atom {
+      var atoms = List<UInt8>.new()
+      put32(atoms, self.targets_atom)
+      put32(atoms, self.utf8_atom)
+      self.property_on(requestor, property, ATOM, 32, atoms)?
+      return self.selection_notify(data, property)
+    }
+    return self.selection_notify(data, 0)
+  }
+
+  /// Put `text` in the CLIPBOARD selection as UTF-8, up to 1 MiB, and own it. The window answers `SelectionRequest`
+  /// while it lives and its events are read; another program taking the selection replaces it.
+  fn set_clipboard(mut self, text: view String) -> Result<Int, String> {
+    if text.len() > CLIPBOARD_LIMIT { return Err("Clipboard text exceeds 1 MiB") }
+    var out = request(22, 0, 4)
+    put32(out, self.id)
+    put32(out, self.clipboard_selection)
+    put32(out, 0)
+    let sent = send(self.fd, out)?
+    self.clip_text = String.from(text)
+    self.owns_clipboard = true
+    return Ok(sent)
+  }
+
+  fn read_property(mut self, property: Int) -> Result<String, String> {
+    var out = request(20, 1, 6)
+    put32(out, self.id)
+    put32(out, property)
+    put32(out, 0)
+    put32(out, 0)
+    put32(out, CLIPBOARD_LIMIT / 4)
+    send(self.fd, out)?
+    let data = self.reply()?
+    let format = byte_of(data, 1)
+    let kind = u32_at(data, 8)
+    let after = u32_at(data, 12)
+    let count = u32_at(data, 16)
+    if after > 0 { return Err("Clipboard text exceeds 1 MiB") }
+    if kind == 0 || count == 0 { return Ok(String.new()) }
+    if format != 8 || (kind != self.utf8_atom && kind != STRING) {
+      return Err("The clipboard does not hold UTF-8 text")
+    }
+    if count > CLIPBOARD_LIMIT { return Err("Clipboard text exceeds 1 MiB") }
+    if 32 + count > data.len() { return Err("The clipboard reply is shorter than its text") }
+    var bytes = List<UInt8>.new()
+    for i in 0..count { bytes.push(data.at(32 + i)) }
+    if !valid_utf8(bytes) { return Err("The clipboard is not valid UTF-8") }
+    var text = String.new()
+    for i in 0..count { text.push_byte(byte_of(bytes, i)) }
+    return Ok(move text)
+  }
+
+  /// Read the current CLIPBOARD selection as UTF-8 text, up to 1 MiB. Empty when it has no owner or offers no text.
+  fn clipboard(mut self) -> Result<String, String> {
+    var out = request(24, 0, 6)
+    put32(out, self.id)
+    put32(out, self.clipboard_selection)
+    put32(out, self.utf8_atom)
+    put32(out, self.clipboard_property)
+    put32(out, 0)
+    send(self.fd, out)?
+    let deadline = time.monotonic_ns() + 2000000000
+    while true {
+      let now = time.monotonic_ns()
+      if now >= deadline { return Err("Timed out waiting for the clipboard") }
+      var wait = (deadline - now) / 1000000
+      if wait < 1 { wait = 1 }
+      if !readable(self.fd, wait) { continue }
+      let data = packet(self.fd)?
+      let kind = byte_of(data, 0)
+      if kind == 0 {
+        let code = byte_of(data, 1)
+        if code == 3 || code == 9 { continue }
+        return Err("X request {byte_of(data, 10)} failed with error {code}")
+      }
+      if kind == 1 { continue }
+      if kind % 128 == SELECTION_NOTIFY {
+        if u32_at(data, 8) == self.id && u32_at(data, 12) == self.clipboard_selection &&
+          u32_at(data, 16) == self.utf8_atom {
+          let property = u32_at(data, 20)
+          if property == 0 { return Ok(String.new()) }
+          return self.read_property(property)
+        }
+      } else {
+        self.translate(data)?
+      }
+    }
+    return Err("unreachable")
   }
 
   fn reply(mut self) -> Result<List<UInt8>, String> {
@@ -806,8 +1026,20 @@ impl Window {
 
   // Turn one server event into queued input.
   fn translate(mut self, data: view List<UInt8>) -> Result<Int, String> {
-    if self.detailed { return self.translate_device(data) }
     let kind = byte_of(data, 0) % 128
+    if kind == SELECTION_REQUEST {
+      self.answer_selection(data)?
+      return Ok(kind)
+    }
+    if kind == SELECTION_CLEAR {
+      if u32_at(data, 12) == self.clipboard_selection {
+        self.owns_clipboard = false
+        self.clip_text = String.new()
+      }
+      return Ok(kind)
+    }
+    if kind == SELECTION_NOTIFY { return Ok(kind) }
+    if self.detailed { return self.translate_device(data) }
     let detail = byte_of(data, 1)
     if kind == KEY_PRESS {
       let state = u16_at(data, 28)

@@ -32,6 +32,18 @@ class Event(C.Union):
     _fields_ = [("client", ClientMessage), ("pad", C.c_long * 24)]
 
 
+class SelectionEvent(C.Structure):
+    _fields_ = [("type", C.c_int), ("serial", C.c_ulong), ("send_event", C.c_int), ("display", C.c_void_p),
+                ("requestor", C.c_ulong), ("selection", C.c_ulong), ("target", C.c_ulong),
+                ("property", C.c_ulong), ("time", C.c_ulong)]
+
+
+class SelectionRequestEvent(C.Structure):
+    _fields_ = [("type", C.c_int), ("serial", C.c_ulong), ("send_event", C.c_int), ("display", C.c_void_p),
+                ("owner", C.c_ulong), ("requestor", C.c_ulong), ("selection", C.c_ulong),
+                ("target", C.c_ulong), ("property", C.c_ulong), ("time", C.c_ulong)]
+
+
 def load():
     x = C.CDLL("libX11.so.6")
     t = C.CDLL("libXtst.so.6")
@@ -44,6 +56,14 @@ def load():
         "XResizeWindow": (I, [P, U, C.c_uint, C.c_uint]), "XInternAtom": (U, [P, C.c_char_p, I]),
         "XSendEvent": (I, [P, U, I, C.c_long, C.POINTER(Event)]), "XKeysymToKeycode": (C.c_ubyte, [P, U]),
         "XCloseDisplay": (I, [P]),
+        "XCreateSimpleWindow": (U, [P, U, I, I, C.c_uint, C.c_uint, C.c_uint, U, U]),
+        "XDestroyWindow": (I, [P, U]), "XFlush": (I, [P]), "XPending": (I, [P]),
+        "XConnectionNumber": (I, [P]), "XNextEvent": (I, [P, C.c_void_p]),
+        "XSetSelectionOwner": (I, [P, U, U, U]), "XGetSelectionOwner": (U, [P, U]),
+        "XConvertSelection": (I, [P, U, U, U, U, U]),
+        "XGetWindowProperty": (I, [P, U, U, C.c_long, C.c_long, I, U, C.POINTER(U), C.POINTER(I),
+                                   C.POINTER(C.c_ulong), C.POINTER(C.c_ulong), C.POINTER(C.c_void_p)]),
+        "XChangeProperty": (I, [P, U, U, U, I, I, C.c_void_p, I]),
     }
     for name, (result, arguments) in signatures.items():
         function = getattr(x, name)
@@ -299,9 +319,180 @@ def devices(demo, display):
         screen.x.XCloseDisplay(screen.d)
 
 
+def selection_setup(screen):
+    x, d = screen.x, screen.d
+    return {
+        "x": x, "d": d,
+        "clipboard": x.XInternAtom(d, b"CLIPBOARD", 0),
+        "utf8": x.XInternAtom(d, b"UTF8_STRING", 0),
+        "targets": x.XInternAtom(d, b"TARGETS", 0),
+        "property": x.XInternAtom(d, b"YONDER_TEST_CLIP", 0),
+        "window": x.XCreateSimpleWindow(d, screen.root, 0, 0, 1, 1, 0, 0, 0),
+    }
+
+
+def read_selection(screen, target=None, timeout=10):
+    info = selection_setup(screen)
+    x, d = info["x"], info["d"]
+    window = info["window"]
+    property = info["property"]
+    target = target or info["utf8"]
+    x.XConvertSelection(d, info["clipboard"], target, property, window, 0)
+    x.XFlush(d)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        left = deadline - time.monotonic()
+        if not select.select([x.XConnectionNumber(d)], [], [], max(0, left))[0]:
+            continue
+        buf = C.create_string_buffer(192)
+        x.XNextEvent(d, buf)
+        if struct.unpack_from("<i", buf, 0)[0] != 31:
+            continue
+        event = C.cast(buf, C.POINTER(SelectionEvent)).contents
+        if event.requestor != window or event.selection != info["clipboard"]:
+            continue
+        if event.property == 0:
+            return None
+        actual_type, actual_format = C.c_ulong(), C.c_int()
+        count, after, value = C.c_ulong(), C.c_ulong(), C.c_void_p()
+        status = x.XGetWindowProperty(d, window, event.property, 0, 262145, 1, 0, C.byref(actual_type),
+                                      C.byref(actual_format), C.byref(count), C.byref(after), C.byref(value))
+        assert status == 0, "XGetWindowProperty failed"
+        try:
+            if actual_type.value == 0 or count.value == 0:
+                return b""
+            if actual_format.value == 32:
+                items = C.cast(value, C.POINTER(C.c_ulong))
+                return [items[i] for i in range(count.value)]
+            return C.string_at(value, count.value)
+        finally:
+            if value:
+                x.XFree(value)
+            x.XDestroyWindow(d, window)
+
+
+def clipboard(demo, display):
+    screen = Screen(display)
+    x, d = screen.x, screen.d
+    info = selection_setup(screen)
+    x.XDestroyWindow(d, info["window"])
+    clipboard, utf8, targets = info["clipboard"], info["utf8"], info["targets"]
+    text = "portapapeles X11: ñandú, Ω, 🎉\nsegunda línea".encode()
+    try:
+        child = subprocess.Popen([demo, "serve", text.decode()], env=dict(os.environ, DISPLAY=display),
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            out = Lines(child.stdout)
+            out.expect("ready")
+            owner = x.XGetSelectionOwner(d, clipboard)
+            assert owner, "the demo did not take the CLIPBOARD selection"
+            assert read_selection(screen) == text, "the clipboard text did not survive a round trip"
+            assert read_selection(screen) == text, "a second request failed"
+            offered = read_selection(screen, target=targets)
+            assert offered is not None and targets in offered and utf8 in offered, offered
+            window = screen.find(b"Yonder clipboard demo")
+            screen.close_window(window)
+            out.expect("closed")
+            assert child.wait(timeout=10) == 0
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+        settle(lambda: x.XGetSelectionOwner(d, clipboard) == 0, "the selection owner to clear")
+
+        child = subprocess.Popen([demo, "roundtrip", text.decode()], env=dict(os.environ, DISPLAY=display),
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        got, err = child.communicate(timeout=20)
+        assert child.returncode == 0, err
+        assert got.decode().strip() == "text=" + text.decode(), (got, err)
+
+        x.XSetSelectionOwner(d, clipboard, 0, 0)
+        x.XFlush(d)
+        child = subprocess.Popen([demo, "read"], env=dict(os.environ, DISPLAY=display),
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        got, err = child.communicate(timeout=20)
+        assert child.returncode == 0 and got.decode().strip() == "text=", (got, err)
+
+        owner_window = x.XCreateSimpleWindow(d, screen.root, 0, 0, 1, 1, 0, 0, 0)
+        payload = "dueño externo: café 🚀".encode()
+        x.XSetSelectionOwner(d, clipboard, owner_window, 0)
+        x.XSync(d, 0)
+        assert x.XGetSelectionOwner(d, clipboard) == owner_window
+        child = subprocess.Popen([demo, "read"], env=dict(os.environ, DISPLAY=display),
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        deadline = time.monotonic() + 20
+        while child.poll() is None and time.monotonic() < deadline:
+            if not x.XPending(d):
+                time.sleep(0.01)
+                continue
+            buf = C.create_string_buffer(192)
+            x.XNextEvent(d, buf)
+            if struct.unpack_from("<i", buf, 0)[0] != 30:
+                continue
+            request = C.cast(buf, C.POINTER(SelectionRequestEvent)).contents
+            property = request.property or request.target
+            if request.selection == clipboard and request.target == utf8:
+                data = C.create_string_buffer(payload, len(payload))
+                x.XChangeProperty(d, request.requestor, property, utf8, 8, 0, data, len(payload))
+            else:
+                property = 0
+            answer = C.create_string_buffer(192)
+            reply = C.cast(answer, C.POINTER(SelectionEvent)).contents
+            reply.type, reply.send_event, reply.display = 31, 1, d
+            reply.requestor, reply.selection, reply.target = request.requestor, request.selection, request.target
+            reply.property, reply.time = property, request.time
+            x.XSendEvent(d, request.requestor, 0, 0, C.cast(answer, C.POINTER(Event)))
+            x.XFlush(d)
+        got, err = child.communicate(timeout=20)
+        assert child.returncode == 0 and got.decode().strip() == "text=" + payload.decode(), (got, err)
+        x.XDestroyWindow(d, owner_window)
+
+        owner_window = x.XCreateSimpleWindow(d, screen.root, 0, 0, 1, 1, 0, 0, 0)
+        bad = b"bad \xff\xfe bytes"
+        x.XSetSelectionOwner(d, clipboard, owner_window, 0)
+        x.XSync(d, 0)
+        child = subprocess.Popen([demo, "read"], env=dict(os.environ, DISPLAY=display),
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        deadline = time.monotonic() + 20
+        while child.poll() is None and time.monotonic() < deadline:
+            if not x.XPending(d):
+                time.sleep(0.01)
+                continue
+            buf = C.create_string_buffer(192)
+            x.XNextEvent(d, buf)
+            if struct.unpack_from("<i", buf, 0)[0] != 30:
+                continue
+            request = C.cast(buf, C.POINTER(SelectionRequestEvent)).contents
+            property = request.property or request.target
+            if request.selection == clipboard and request.target == utf8:
+                data = C.create_string_buffer(bad, len(bad))
+                x.XChangeProperty(d, request.requestor, property, utf8, 8, 0, data, len(bad))
+            else:
+                property = 0
+            answer = C.create_string_buffer(192)
+            reply = C.cast(answer, C.POINTER(SelectionEvent)).contents
+            reply.type, reply.send_event, reply.display = 31, 1, d
+            reply.requestor, reply.selection, reply.target = request.requestor, request.selection, request.target
+            reply.property, reply.time = property, request.time
+            x.XSendEvent(d, request.requestor, 0, 0, C.cast(answer, C.POINTER(Event)))
+            x.XFlush(d)
+        got, err = child.communicate(timeout=20)
+        assert child.returncode == 1 and b"UTF-8" in err, (got, err)
+        x.XDestroyWindow(d, owner_window)
+
+        child = subprocess.Popen([demo, "limit"], env=dict(os.environ, DISPLAY=display),
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        got, err = child.communicate(timeout=30)
+        assert child.returncode == 0, err
+        assert got.decode().splitlines() == ["exact=1048576", "over=refused"], (got, err)
+    finally:
+        screen.x.XCloseDisplay(screen.d)
+
+
 def main():
     demo = os.path.abspath(sys.argv[1])
     device_demo = os.path.abspath(sys.argv[2])
+    clipboard_demo = os.path.abspath(sys.argv[3]) if len(sys.argv) > 3 else None
     shot = sys.argv[sys.argv.index("--shot") + 1] if "--shot" in sys.argv else None
     # a private authority file, so the cookie handshake is exercised too
     handle, authority = tempfile.mkstemp()
@@ -321,6 +512,8 @@ def main():
         assert number, "Xvfb did not start"
         run(demo, ":" + number, shot)
         devices(device_demo, ":" + number)
+        if clipboard_demo:
+            clipboard(clipboard_demo, ":" + number)
         refused(demo, ":" + number)
     finally:
         server.terminate()

@@ -1,0 +1,70 @@
+// A small window that sets and reads the CLIPBOARD selection for tools/window_x11_check.py.
+import input
+import std.env
+import std.io
+import x11
+
+fn say(line: view String) { let _ = io.write_stdout("{line}\n") }
+
+fn serve(window: mut x11.Window, text: view String) -> Result<Int, String> {
+  let _ = window.set_clipboard(text)?
+  say("ready")
+  while true {
+    let events = window.poll(100)?
+    for i in 0..events.len() {
+      if events.at(i).kind == input.Kind.Close {
+        say("closed")
+        return Ok(0)
+      }
+    }
+  }
+  return Ok(0)
+}
+
+fn limit(window: mut x11.Window) -> Result<Int, String> {
+  var exact = String.new()
+  while exact.len() < 1048576 { exact.push_str("0123456789abcdef") }
+  let _ = window.set_clipboard(exact)?
+  let back = window.clipboard()?
+  say("exact={back.len()}")
+  exact.push_str("x")
+  match window.set_clipboard(exact) {
+    Ok(_) => { say("over=accepted") }
+    Err(_) => { say("over=refused") }
+  }
+  return Ok(0)
+}
+
+fn run() -> Result<Int, String> {
+  let args = env.args()
+  let mode = if args.len() > 1 { String.from(args.at(1)) } else { String.from("serve") }
+  var window = x11.open("Yonder clipboard demo", 200, 100)?
+  if mode.eq("serve") {
+    let text = if args.len() > 2 { String.from(args.at(2)) } else { String.from("hola") }
+    return serve(window, text)
+  }
+  if mode.eq("read") {
+    let text = window.clipboard()?
+    say("text={text}")
+    return Ok(0)
+  }
+  if mode.eq("roundtrip") {
+    let text = if args.len() > 2 { String.from(args.at(2)) } else { String.from("hola") }
+    let _ = window.set_clipboard(text)?
+    let back = window.clipboard()?
+    say("text={back}")
+    return Ok(0)
+  }
+  if mode.eq("limit") { return limit(window) }
+  return Err("Unknown clipboard demo mode '{mode}'")
+}
+
+fn main() {
+  match run() {
+    Ok(_) => {}
+    Err(reason) => {
+      let _ = io.write_stderr("{reason}\n")
+      env.exit(1)
+    }
+  }
+}

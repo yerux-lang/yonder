@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `yonder.x11.Window.set_clipboard(text)` and `Window.clipboard()` use the X11 `CLIPBOARD` selection for UTF-8 text,
+  up to 1 MiB. The window answers `SelectionRequest` events for its text while it lives and its events are read;
+  `clipboard()` returns empty when no owner or no text, and large transfers use `BIG-REQUESTS` when available.
+
 ## 1.4.0
 
 Needs Yerux 3.11.0 or newer (it was 3.5.0). `check.sh`, the CI workflow, the examples and the docs now use 3.11.0.

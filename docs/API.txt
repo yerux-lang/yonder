@@ -503,8 +503,11 @@ x11: fn parse_display(value: view String) -> Result<Address, String>
 x11: fn parse_setup(data: view List<UInt8>) -> Result<Setup, String>
 x11: fn selected_sym(board: view Keyboard, code: Int, state: Int) -> Int
 x11: impl Drop for Window
+x11: impl Window.fn answer_selection(mut self, data: view List<UInt8>) -> Result<Int, String>
 x11: impl Window.fn atom(mut self, name: view String) -> Result<Int, String>
+x11: impl Window.fn clipboard(mut self) -> Result<String, String>
 x11: impl Window.fn create(mut self, title: view String) -> Result<Int, String>
+x11: impl Window.fn enable_big_requests(mut self) -> Result<Int, String>
 x11: impl Window.fn flush_release(mut self)
 x11: impl Window.fn load_keyboard(mut self) -> Result<Int, String>
 x11: impl Window.fn poll(mut self, timeout_ms: Int) -> Result<List<input.Input>, String>
@@ -512,16 +515,21 @@ x11: impl Window.fn poll_devices(mut self, timeout_ms: Int) -> Result<List<input
 x11: impl Window.fn present(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String>
 x11: impl Window.fn present_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String>
 x11: impl Window.fn property(mut self, name: Int, kind: Int, format: Int, data: view List<UInt8>) -> Result<Int, String>
+x11: impl Window.fn property_on(mut self, window: Int, name: Int, kind: Int, format: Int, data: view List<UInt8>) -> Result<Int, String>
 x11: impl Window.fn pump(mut self, timeout_ms: Int) -> Result<Int, String>
+x11: impl Window.fn read_property(mut self, property: Int) -> Result<String, String>
 x11: impl Window.fn reply(mut self) -> Result<List<UInt8>, String>
 x11: impl Window.fn resize(mut self, width: Int, height: Int) -> Result<Int, String>
+x11: impl Window.fn selection_notify(mut self, data: view List<UInt8>, property: Int) -> Result<Int, String>
+x11: impl Window.fn send_request(mut self, out: view List<UInt8>, units: Int) -> Result<Int, String>
+x11: impl Window.fn set_clipboard(mut self, text: view String) -> Result<Int, String>
 x11: impl Window.fn set_title(mut self, title: view String) -> Result<Int, String>
 x11: impl Window.fn translate(mut self, data: view List<UInt8>) -> Result<Int, String>
 x11: impl Window.fn translate_device(mut self, data: view List<UInt8>) -> Result<Int, String>
 x11: struct Address { path: String, number: String }
 x11: struct Keyboard { first: Int, per: Int, syms: List<Int> }
 x11: struct Setup { id_base: Int, id_mask: Int, max_request: Int, min_keycode: Int, max_keycode: Int, root: Int, depth: Int, blue_first: Bool, }
-x11: struct Window { fd: Int, setup: Setup, id: Int, gc: Int, protocols: Int, delete_atom: Int, keyboard: Keyboard, queue: List<input.Input>, pending: Int, detailed: Bool, devices: List<input.DeviceEvent>, release: List<List<UInt8>>, width: Int, height: Int, }
+x11: struct Window { fd: Int, setup: Setup, id: Int, gc: Int, protocols: Int, delete_atom: Int, clipboard_selection: Int, utf8_atom: Int, targets_atom: Int, clipboard_property: Int, clip_text: String, owns_clipboard: Bool, big_requests: Bool, keyboard: Keyboard, queue: List<input.Input>, pending: Int, detailed: Bool, devices: List<input.DeviceEvent>, release: List<List<UInt8>>, width: Int, height: Int, }
 yonder: derive Clone for Face
 yonder: derive Clone for Ink
 yonder: derive Show for Kind

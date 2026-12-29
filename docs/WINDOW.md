@@ -75,10 +75,26 @@ releasing them all. The keyboard is not grabbed: chords the window manager takes
 `screen.resize(width, height)` asks for another size without opening the window again. The size the window gets
 arrives as a `Resize` event (a window manager may choose another one); `present` uses the old size until then.
 
+## Clipboard
+
+`x11.Window` moves UTF-8 text through the X11 `CLIPBOARD` selection, up to 1 MiB:
+
+```yerux
+screen.set_clipboard("Hola, ñandú")?   // owns CLIPBOARD while the window lives
+let copied = screen.clipboard()?        // "" when there is no owner or no text
+```
+
+`set_clipboard` refuses text over 1 MiB. While the window owns the selection it answers `SelectionRequest` events
+from other programs as its events are read (`poll` or `poll_devices`), offering `UTF8_STRING` and `TARGETS`; large
+transfers use the `BIG-REQUESTS` extension when the display supports it. `clipboard` reads the current selection,
+waiting up to two seconds for its owner; it returns an empty string when there is no owner, an error when the owner
+does not answer, offers no UTF-8 text or the text exceeds 1 MiB. Another program taking the selection releases this
+window's ownership.
+
 ## Limits
 
-- A text field has no caret or selection; `textwork.Editor` is not wired to the keyboard by `run`.
-- No clipboard or input method. Dead keys compose only the grave, acute, circumflex, tilde, diaeresis and cedilla
+- A text field has no caret or selection and is not wired to the clipboard; `textwork.Editor` is not wired to the keyboard by `run`.
+- No input method. Dead keys compose only the grave, acute, circumflex, tilde, diaeresis and cedilla
   accents, with the Latin-1 letters they make; other dead keys (ring, caron, macron, ...) type nothing. Keyboard
   layouts that send the legacy non-Latin keysyms (some Cyrillic and Greek ones) type nothing.
 - A frame repaints and sends only the rectangles of cells that changed. The first frame, a resize, and a change that reaches
@@ -89,4 +105,5 @@ arrives as a `Resize` event (a window manager may choose another one); `present`
 ## Checking it
 
 `tools/window_x11_check.py` starts a private Xvfb server, drives `tools/window_demo.yx` and `tools/device_demo.yx`
-with real pointer and keyboard input and reads the pixels back. `check.sh` runs it when `Xvfb` is available.
+with real pointer and keyboard input, reads the pixels back, and exercises `tools/clipboard_demo.yx` against an
+external X client. `check.sh` runs it when `Xvfb` is available.

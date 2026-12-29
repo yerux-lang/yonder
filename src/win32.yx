@@ -63,7 +63,7 @@ const WM_XBUTTONDOWN: Int = 523
 const WM_XBUTTONUP: Int = 524
 const WM_MOUSEHWHEEL: Int = 526
 // WS_OVERLAPPEDWINDOW and WS_VISIBLE
-const STYLE: Int = 281018368
+const STYLE: Int = 282001408
 const HTCLOSE: Int = 20
 
 /// An open window. Dropping it destroys the window.

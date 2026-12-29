@@ -314,6 +314,21 @@ def devices(demo, display):
         assert seen == {"press r [r] repeat=false ", "release r ", "resize 400x300"}, seen
         settle(lambda: screen.image(window, 400, 300)(390, 290) == (0x33, 0x66, 0x99), "paint at the new size")
 
+        # 100 by 50 pixels in 400 by 300: four times as large, with bars of 50 above and below; the white pixel
+        # is smoothed into the blue around it
+        screen.press(ord("s"), True)
+        screen.press(ord("s"), False)
+        seen = {out.next(), out.next(), out.next()}
+        assert seen == {"press s [s] repeat=false ", "release s ", "scaled 75,10"}, seen
+
+        def scaled():
+            pixel = screen.image(window, 400, 300)
+            want = {(10, 10): (0, 255, 0), (10, 299): (0, 255, 0), (10, 150): (255, 0, 0),
+                    (390, 150): (0, 0, 255), (10, 51): (255, 0, 0), (302, 92): (195, 195, 255)}
+            return all(pixel(*at) == color for at, color in want.items())
+
+        settle(scaled, "a scaled picture")
+
         screen.close_window(window)
         out.expect("closed")
         assert child.wait(timeout=10) == 0

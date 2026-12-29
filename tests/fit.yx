@@ -1,0 +1,37 @@
+import std.fs
+import yolk
+import fit
+
+test "a picture keeps its proportions in a window of another size" {
+  let wide = fit.place(1920, 1080, 1280, 800)
+  assert(wide.left == 96 && wide.top == 0 && wide.width == 1728 && wide.height == 1080)
+  let tall = fit.place(640, 900, 1280, 800)
+  assert(tall.left == 0 && tall.top == 250 && tall.width == 640 && tall.height == 400)
+  let same = fit.place(1280, 800, 1280, 800)
+  assert(same.left == 0 && same.top == 0 && same.width == 1280 && same.height == 800)
+  let thin = fit.place(1, 500, 1000, 10)
+  assert(thin.width == 1 && thin.height == 1)
+}
+
+test "a point of the window names the pixel shown under it" {
+  let shown = fit.place(1920, 1080, 1280, 800)
+  let first = shown.point(96, 0, 1280, 800)
+  assert(first.0 == 0 && first.1 == 0)
+  let last = shown.point(96 + 1727, 1079, 1280, 800)
+  assert(last.0 == 1279 && last.1 == 799)
+  let middle = shown.point(960, 540, 1280, 800)
+  assert(middle.0 == 640 && middle.1 == 400)
+  let bar = shown.point(3, 2000, 1280, 800)
+  assert(bar.0 == 0 && bar.1 == 799)
+  let twice = fit.place(200, 100, 100, 50).point(151, 1, 100, 50)
+  assert(twice.0 == 75 && twice.1 == 0)
+}
+
+test "a change of the picture covers the window pixels it can alter" {
+  let shown = fit.place(1920, 1080, 1280, 800)
+  let all = shown.area(0, 0, 1280, 800, 1280, 800)
+  assert(all.0 == 96 && all.1 == 0 && all.2 == 96 + 1728 && all.3 == 1080)
+  let dot = shown.area(640, 400, 1, 1, 1280, 800)
+  assert(dot.0 <= 960 && dot.2 >= 962 && dot.1 <= 540 && dot.3 >= 542)
+  assert(dot.2 - dot.0 <= 6 && dot.3 - dot.1 <= 6)
+}

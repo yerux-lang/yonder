@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+
+- `yonder.x11` and `yonder.win32` windows draw a surface scaled to their size with its proportions kept:
+  `present_scaled`, `present_scaled_area` for a part that changed, and `surface_point` for the pointer. The new
+  `yonder.fit` module holds the arithmetic.
+
 ## 1.6.1
 
 - `yonder.win32` windows have their title bar buttons and can be minimised, maximised and resized: they were created

@@ -100,6 +100,17 @@ fn run() -> Result<Int, String> {
   one(window, "resize 400x300")?
   window.present(surface, 0x336699)?
   if window.pixel(390, 290) != 0x336699 { return Err("the new size is not drawn: {window.pixel(390, 290)}") }
+  // a red picture of 100 by 50 in 400 by 300: four times as large, with bars of 50 above and below
+  var picture = yolk.new_surface(100, 50)?
+  for at in 0..100 * 50 {
+    picture.pixels.set(at * 4, 255.to_uint8())
+    picture.pixels.set(at * 4 + 3, 255.to_uint8())
+  }
+  window.present_scaled(picture, 0x00ff00)?
+  if window.pixel(200, 10) != 0x00ff00 || window.pixel(200, 290) != 0x00ff00 { return Err("the bars are not drawn") }
+  if window.pixel(10, 51) != 0xff0000 || window.pixel(390, 249) != 0xff0000 { return Err("the picture is not scaled") }
+  let point = window.surface_point(picture, 302, 92)
+  if point.0 != 75 || point.1 != 10 { return Err("wrong pixel under the pointer: {point.0},{point.1}") }
   window.set_title("done")?
 
   post(window, 16, 0, 0)

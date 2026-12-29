@@ -5,6 +5,7 @@ import std.env
 import std.fs
 import std.time
 import yolk
+import fit
 
 const KEY_PRESS: Int = 2
 const KEY_RELEASE: Int = 3
@@ -1402,10 +1403,7 @@ impl Window {
     let width = if x + w < self.width { x + w - from_x } else { self.width - from_x }
     let height = if y + h < self.height { y + h - from_y } else { self.height - from_y }
     if width < 1 || height < 1 { return Ok(0) }
-    var limit = self.setup.max_request
-    if limit > 65535 { limit = 65535 }
-    var rows = (limit - 6) / width
-    if rows < 1 { return Err("The X server's request limit is too small for a {width} pixel row") }
+    var rows = self.rows_per_request(width)?
     if rows > height { rows = height }
     let under_red = under / 65536 % 256
     let under_green = under / 256 % 256
@@ -1417,17 +1415,7 @@ impl Window {
       while top < height {
         let strip = if rows < height - top { rows } else { height - top }
         let size = 24 + strip * width * 4
-        var head = request(72, 2, size / 4)
-        put32(head, self.id)
-        put32(head, self.gc)
-        put16(head, width)
-        put16(head, strip)
-        put16(head, from_x)
-        put16(head, from_y + top)
-        put8(head, 0)
-        put8(head, self.setup.depth)
-        put16(head, 0)
-        for i in 0..24 { __store8(buffer + i, head.at(i).to_int()) }
+        self.image_header(buffer, width, strip, from_x, from_y + top)
         var at = buffer + 24
         for y in from_y + top..from_y + top + strip {
           let inside = if y < surface.height { surface.width } else { 0 }
@@ -1458,6 +1446,103 @@ impl Window {
           }
         }
         send_raw(self.fd, buffer, size)?
+        top = top + strip
+      }
+    }
+    return Ok(height)
+  }
+
+  /// Show `surface` as large as the window holds it with its proportions, centred, the bars in the color `under`.
+  /// `surface_point` says which pixel of it the pointer is on.
+  fn present_scaled(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String> {
+    if self.width < 1 || self.height < 1 || self.width > 8192 || self.height > 8192 { return Ok(0) }
+    let shown = fit.place(self.width, self.height, surface.width, surface.height)
+    // the bars: an area of the window that an empty rectangle of the surface cannot reach
+    let bars = [(0, 0, self.width, shown.top), (0, shown.top + shown.height, self.width, self.height - shown.top - shown.height), (0, shown.top, shown.left, shown.height), (shown.left + shown.width, shown.top, self.width - shown.left - shown.width, shown.height)]
+    for bar in bars {
+      self.fill(under, bar.0, bar.1, bar.2, bar.3)?
+    }
+    return self.present_scaled_area(surface, under, 0, 0, surface.width, surface.height)
+  }
+
+  /// `present_scaled` for one rectangle of the surface, in its pixels: only the part of the window it changes is
+  /// sent. A window of the surface's own size shows it pixel for pixel.
+  fn present_scaled_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> {
+    if self.width < 1 || self.height < 1 || self.width > 8192 || self.height > 8192 || w < 1 || h < 1 { return Ok(0) }
+    if self.width == surface.width && self.height == surface.height { return self.present_area(surface, under, x, y, w, h) }
+    let shown = fit.place(self.width, self.height, surface.width, surface.height)
+    let area = shown.area(x, y, w, h, surface.width, surface.height)
+    let width = area.2 - area.0
+    let height = area.3 - area.1
+    if width < 1 || height < 1 { return Ok(0) }
+    var rows = self.rows_per_request(width)?
+    if rows > height { rows = height }
+    unsafe {
+      let buffer = __alloc(24 + rows * width * 4)
+      defer __free(buffer)
+      var top = 0
+      while top < height {
+        let strip = if rows < height - top { rows } else { height - top }
+        self.image_header(buffer, width, strip, area.0, area.1 + top)
+        fit.render(surface, shown, under, area.0, area.1 + top, area.2, area.1 + top + strip, self.setup.blue_first, buffer + 24)
+        send_raw(self.fd, buffer, 24 + strip * width * 4)?
+        top = top + strip
+      }
+    }
+    return Ok(height)
+  }
+
+  /// The pixel of `surface`, as `present_scaled` shows it, at the point `x`, `y` of the window.
+  fn surface_point(view self, surface: view yolk.Surface, x: Int, y: Int) -> (Int, Int) {
+    return fit.place(self.width, self.height, surface.width, surface.height).point(x, y, surface.width, surface.height)
+  }
+
+  // How many rows of `width` pixels one PutImage takes.
+  fn rows_per_request(view self, width: Int) -> Result<Int, String> {
+    var limit = self.setup.max_request
+    if limit > 65535 { limit = 65535 }
+    let rows = (limit - 6) / width
+    if rows < 1 { return Err("The X server's request limit is too small for a {width} pixel row") }
+    return Ok(rows)
+  }
+
+  // The 24 bytes of a PutImage of `width` by `strip` pixels at `x`, `y`, at the address `buffer`.
+  fn image_header(view self, buffer: Int, width: Int, strip: Int, x: Int, y: Int) {
+    var head = request(72, 2, (24 + strip * width * 4) / 4)
+    put32(head, self.id)
+    put32(head, self.gc)
+    put16(head, width)
+    put16(head, strip)
+    put16(head, x)
+    put16(head, y)
+    put8(head, 0)
+    put8(head, self.setup.depth)
+    put16(head, 0)
+    unsafe {
+      for i in 0..24 { __store8(buffer + i, head.at(i).to_int()) }
+    }
+  }
+
+  // A rectangle of the window in one color.
+  fn fill(mut self, color: Int, x: Int, y: Int, width: Int, height: Int) -> Result<Int, String> {
+    if width < 1 || height < 1 { return Ok(0) }
+    var rows = self.rows_per_request(width)?
+    if rows > height { rows = height }
+    unsafe {
+      let buffer = __alloc(24 + rows * width * 4)
+      defer __free(buffer)
+      for i in 0..rows * width {
+        let at = buffer + 24 + i * 4
+        __store8(at, if self.setup.blue_first { color % 256 } else { color / 65536 % 256 })
+        __store8(at + 1, color / 256 % 256)
+        __store8(at + 2, if self.setup.blue_first { color / 65536 % 256 } else { color % 256 })
+        __store8(at + 3, 255)
+      }
+      var top = 0
+      while top < height {
+        let strip = if rows < height - top { rows } else { height - top }
+        self.image_header(buffer, width, strip, x, y + top)
+        send_raw(self.fd, buffer, 24 + strip * width * 4)?
         top = top + strip
       }
     }

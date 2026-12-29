@@ -1,5 +1,5 @@
 // A window that prints what `x11.Window.poll_devices` reports, for tools/window_x11_check.py. The key "r" asks for
-// another size.
+// another size, the key "s" for a scaled picture.
 import input
 import std.env
 import std.io
@@ -15,6 +15,18 @@ fn held(event: view input.DeviceEvent) -> String {
   if event.alt { out.push_str("A") }
   if event.super_key { out.push_str("W") }
   return move out
+}
+
+// a picture of 100 by 50 pixels, red on the left and blue on the right
+fn halves() -> Result<yolk.Surface, String> {
+  var picture = yolk.new_surface(100, 50)?
+  for at in 0..100 * 50 {
+    let left = at % 100 < 50
+    picture.pixels.set(at * 4, (if left { 255 } else { 0 }).to_uint8())
+    picture.pixels.set(at * 4 + 2, (if left { 0 } else { 255 }).to_uint8())
+    picture.pixels.set(at * 4 + 3, 255.to_uint8())
+  }
+  return Ok(move picture)
 }
 
 fn run() -> Result<Int, String> {
@@ -36,6 +48,17 @@ fn run() -> Result<Int, String> {
         input.Action.KeyDown => {
           say("press {event.key} [{event.text}] repeat={event.repeat} {held(event)}")
           if event.key.eq("r") && !event.ctrl { window.resize(400, 300)? }
+          if event.key.eq("s") {
+            var picture = halves()?
+            window.present_scaled(picture, 0x00ff00)?
+            // one pixel turns white, and only what it reaches is sent
+            for k in 0..4 {
+              picture.pixels.set((10 * 100 + 75) * 4 + k, 255.to_uint8())
+            }
+            window.present_scaled_area(picture, 0x00ff00, 75, 10, 1, 1)?
+            let point = window.surface_point(picture, 302, 92)
+            say("scaled {point.0},{point.1}")
+          }
         }
         input.Action.KeyUp => { say("release {event.key} {held(event)}") }
         input.Action.Resize => {

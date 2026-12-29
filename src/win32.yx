@@ -7,6 +7,7 @@
 // `poll_devices` returns when the button is released. A window belongs to the thread that opened it.
 import input
 import yolk
+import fit
 
 link "kernel32.dll"
 link "user32.dll"
@@ -550,6 +551,55 @@ impl Window {
           at = at + 4
         }
       }
+      sent = self.put_pixels(pixels, from_x, from_y, width, height)
+      pixels.free()
+    }
+    if sent == 0 { return Err("Cannot draw on the window") }
+    return Ok(height)
+  }
+
+  /// Show `surface` as large as the window holds it with its proportions, centred, the bars in the color `under`.
+  /// `surface_point` says which pixel of it the pointer is on.
+  fn present_scaled(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String> {
+    if self.gone { return Ok(0) }
+    let shown = fit.place(self.width, self.height, surface.width, surface.height)
+    let bars = [(0, 0, self.width, shown.top), (0, shown.top + shown.height, self.width, self.height - shown.top - shown.height), (0, shown.top, shown.left, shown.height), (shown.left + shown.width, shown.top, self.width - shown.left - shown.width, shown.height)]
+    for bar in bars {
+      self.fill(under, bar.0, bar.1, bar.2, bar.3)?
+    }
+    return self.present_scaled_area(surface, under, 0, 0, surface.width, surface.height)
+  }
+
+  /// `present_scaled` for one rectangle of the surface, in its pixels: only the part of the window it changes is
+  /// sent. A window of the surface's own size shows it pixel for pixel.
+  fn present_scaled_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> {
+    if self.gone || w < 1 || h < 1 { return Ok(0) }
+    if self.width == surface.width && self.height == surface.height { return self.present_area(surface, under, x, y, w, h) }
+    let shown = fit.place(self.width, self.height, surface.width, surface.height)
+    let area = shown.area(x, y, w, h, surface.width, surface.height)
+    let width = area.2 - area.0
+    let height = area.3 - area.1
+    if width < 1 || height < 1 { return Ok(0) }
+    var sent = 0
+    unsafe {
+      let pixels = Ptr<UInt8>.alloc(width * height * 4)
+      fit.render(surface, shown, under, area.0, area.1, area.2, area.3, true, pixels.addr())
+      sent = self.put_pixels(pixels, area.0, area.1, width, height)
+      pixels.free()
+    }
+    if sent == 0 { return Err("Cannot draw on the window") }
+    return Ok(height)
+  }
+
+  /// The pixel of `surface`, as `present_scaled` shows it, at the point `x`, `y` of the window.
+  fn surface_point(view self, surface: view yolk.Surface, x: Int, y: Int) -> (Int, Int) {
+    return fit.place(self.width, self.height, surface.width, surface.height).point(x, y, surface.width, surface.height)
+  }
+
+  // Draw `width` by `height` pixels of blue, green, red and one spare byte, the top row first, at `x`, `y`.
+  fn put_pixels(view self, pixels: Ptr<UInt8>, x: Int, y: Int, width: Int, height: Int) -> Int {
+    var sent = 0
+    unsafe {
       // a BITMAPINFOHEADER; a negative height means the first row is the top one
       let info = zeroed(44)
       put(info, 0, 4, 40)
@@ -557,8 +607,25 @@ impl Window {
       put(info, 8, 4, 0 - height)
       put(info, 12, 2, 1)
       put(info, 14, 2, 32)
-      sent = SetDIBitsToDevice(Ptr<UInt8>.from_addr(self.context), from_x.to_int32(), from_y.to_int32(), width.to_uint32(), height.to_uint32(), 0, 0, 0u32, height.to_uint32(), pixels, info, 0u32).to_int()
+      sent = SetDIBitsToDevice(Ptr<UInt8>.from_addr(self.context), x.to_int32(), y.to_int32(), width.to_uint32(), height.to_uint32(), 0, 0, 0u32, height.to_uint32(), pixels, info, 0u32).to_int()
       info.free()
+    }
+    return sent
+  }
+
+  // A rectangle of the window in one color.
+  fn fill(view self, color: Int, x: Int, y: Int, width: Int, height: Int) -> Result<Int, String> {
+    if width < 1 || height < 1 { return Ok(0) }
+    var sent = 0
+    unsafe {
+      let pixels = Ptr<UInt8>.alloc(width * height * 4)
+      for i in 0..width * height {
+        pixels.add(i * 4).write((color % 256).to_uint8())
+        pixels.add(i * 4 + 1).write((color / 256 % 256).to_uint8())
+        pixels.add(i * 4 + 2).write((color / 65536 % 256).to_uint8())
+        pixels.add(i * 4 + 3).write(255u8)
+      }
+      sent = self.put_pixels(pixels, x, y, width, height)
       pixels.free()
     }
     if sent == 0 { return Err("Cannot draw on the window") }

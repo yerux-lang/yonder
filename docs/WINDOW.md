@@ -75,6 +75,15 @@ releasing them all. The keyboard is not grabbed: chords the window manager takes
 `screen.resize(width, height)` asks for another size without opening the window again. The size the window gets
 arrives as a `Resize` event (a window manager may choose another one); `present` uses the old size until then.
 
+## Scaling
+
+`present` draws a surface pixel for pixel. A program with a picture of its own size, such as the screen of another
+machine, draws it with `present_scaled(picture, under)`: as large as the window holds it with its proportions, centred
+and smoothed, the bars in the color `under`. `present_scaled_area(picture, under, x, y, w, h)` sends only what a change
+of that rectangle of the picture alters, and `surface_point(picture, x, y)` gives the pixel of the picture under a point
+of the window, the nearest edge for a point on the bars. Draw whole again after a `Resize`. `yonder.fit` has the same
+arithmetic on its own. `yonder.win32` has the three methods too.
+
 ## Clipboard
 
 `x11.Window` moves UTF-8 text through the X11 `CLIPBOARD` selection, up to 1 MiB:

@@ -1,0 +1,113 @@
+// A picture scaled to a window of another size, keeping its proportions: where it lands, which pixel of it a point
+// of the window shows, and the rows a window sends. `x11` and `win32` draw and aim with the same numbers.
+import yolk
+
+/// Where the picture lands in the window. Outside it are the bars.
+pub struct Place { left: Int, top: Int, width: Int, height: Int }
+
+/// The largest place with the proportions of a `width` by `height` picture, centred in a window of
+/// `window_width` by `window_height`. Every side is at least 1.
+pub fn place(window_width: Int, window_height: Int, width: Int, height: Int) -> Place {
+  var shown_width = window_width
+  var shown_height = window_width * height / width
+  if shown_height > window_height {
+    shown_height = window_height
+    shown_width = window_height * width / height
+  }
+  if shown_width < 1 { shown_width = 1 }
+  if shown_height < 1 { shown_height = 1 }
+  return Place { left: (window_width - shown_width) / 2, top: (window_height - shown_height) / 2, width: shown_width, height: shown_height }
+}
+
+// the pixel of a side of `size` under the centre of the pixel `at` of a side of `shown`
+fn source(at: Int, shown: Int, size: Int) -> Int {
+  if at < 0 { return 0 }
+  if at >= shown { return size - 1 }
+  return (2 * at + 1) * size / (2 * shown)
+}
+
+impl Place {
+  /// The pixel of a `width` by `height` picture shown at the point `x`, `y` of the window: a point on the bars
+  /// gives the nearest pixel of the edge.
+  fn point(view self, x: Int, y: Int, width: Int, height: Int) -> (Int, Int) {
+    return (source(x - self.left, self.width, width), source(y - self.top, self.height, height))
+  }
+
+  /// The part of the window, as left, top, right and bottom, that a change of the pixels `x` to `x + w` and `y` to
+  /// `y + h` of a `width` by `height` picture can alter. It takes in the neighbours that smoothing mixes.
+  fn area(view self, x: Int, y: Int, w: Int, h: Int, width: Int, height: Int) -> (Int, Int, Int, Int) {
+    let left = (x - 1).max(0) * self.width / width
+    let top = (y - 1).max(0) * self.height / height
+    let right = ((x + w + 1).min(width) * self.width + width - 1) / width
+    let bottom = ((y + h + 1).min(height) * self.height + height - 1) / height
+    return (self.left + left, self.top + top, self.left + right, self.top + bottom)
+  }
+}
+
+// The two pixels of a side that the pixel `at` of the place lies between, and how far into the second, of 256.
+fn between(at: Int, shown: Int, size: Int) -> (Int, Int, Int) {
+  var position = ((2 * at + 1) * size - shown) * 128 / shown
+  if position < 0 { position = 0 }
+  let first = position / 256
+  if first >= size - 1 { return (size - 1, size - 1, 0) }
+  return (first, first + 1, position % 256)
+}
+
+/// Write the pixels `left` to `right` and `top` to `bottom` of the window, which must lie inside `shown`, at the
+/// address `out`: four bytes each, row after row, smoothed from the four nearest pixels of `surface`. Transparent
+/// parts take the color `under` (0xRRGGBB).
+pub fn render(surface: view yolk.Surface, shown: view Place, under: Int, left: Int, top: Int, right: Int, bottom: Int, blue_first: Bool, out: Int) {
+  let under_red = under / 65536 % 256
+  let under_green = under / 256 % 256
+  let under_blue = under % 256
+  // the columns are the same for every row
+  var near = List<Int>.new()
+  var far = List<Int>.new()
+  var part = List<Int>.new()
+  for x in left..right {
+    let column = between(x - shown.left, shown.width, surface.width)
+    near.push(column.0 * 4)
+    far.push(column.1 * 4)
+    part.push(column.2)
+  }
+  let red_at = if blue_first { 2 } else { 0 }
+  var at = out
+  for y in top..bottom {
+    let row = between(y - shown.top, shown.height, surface.height)
+    let upper = row.0 * surface.width * 4
+    let lower = row.1 * surface.width * 4
+    let down = row.2
+    for i in 0..right - left {
+      let a = upper + near.at(i)
+      let b = upper + far.at(i)
+      let c = lower + near.at(i)
+      let d = lower + far.at(i)
+      let across = part.at(i)
+      let wa = (256 - across) * (256 - down)
+      let wb = across * (256 - down)
+      let wc = (256 - across) * down
+      let wd = across * down
+      var alpha = 255
+      let solid = surface.pixels.at(a + 3).to_int() == 255 && surface.pixels.at(d + 3).to_int() == 255
+      if !solid {
+        alpha = (surface.pixels.at(a + 3).to_int() * wa + surface.pixels.at(b + 3).to_int() * wb + surface.pixels.at(c + 3).to_int() * wc + surface.pixels.at(d + 3).to_int() * wd) / 65536
+      }
+      var red = (surface.pixels.at(a).to_int() * wa + surface.pixels.at(b).to_int() * wb + surface.pixels.at(c).to_int() * wc + surface.pixels.at(d).to_int() * wd) / 65536
+      var green = (surface.pixels.at(a + 1).to_int() * wa + surface.pixels.at(b + 1).to_int() * wb + surface.pixels.at(c + 1).to_int() * wc + surface.pixels.at(d + 1).to_int() * wd) / 65536
+      var blue = (surface.pixels.at(a + 2).to_int() * wa + surface.pixels.at(b + 2).to_int() * wb + surface.pixels.at(c + 2).to_int() * wc + surface.pixels.at(d + 2).to_int() * wd) / 65536
+      if alpha != 255 {
+        let keep = 255 - alpha
+        red = red + under_red * keep / 255
+        green = green + under_green * keep / 255
+        blue = blue + under_blue * keep / 255
+      }
+      unsafe {
+        __store8(at + red_at, red)
+        __store8(at + 1, green)
+        __store8(at + 2 - red_at, blue)
+        __store8(at + 3, 255)
+      }
+      at = at + 4
+    }
+  }
+}

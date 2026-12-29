@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.0
 
 - `yonder.x11` and `yonder.win32` have what a program with a window per application needs: `open_bare` and
   `set_decorated` for windows without a frame, `move_to` and `position`, `present_crop`, `present_crop_area` and

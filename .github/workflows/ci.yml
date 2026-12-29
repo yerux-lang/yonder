@@ -28,3 +28,37 @@ jobs:
           path: |
             examples/*/golden/*.svg
             examples/*/golden/*.ascii
+  # `yonder.win32` needs a compiler that imports the functions of system DLLs, which no release has yet: the Windows
+  # compiler is built from that commit of the language. Replace both jobs' setup with the release once there is one.
+  windows-compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: yerux-lang/yerux
+          ref: 215bf4676ebdbffbd7c8787356cea22560f498e5
+          fetch-depth: 0
+      - run: bash tools/build_windows_selfhost.sh target/yerux-windows-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yerux-windows-x64
+          path: target/yerux-windows-x64/
+          retention-days: 3
+          if-no-files-found: error
+  windows:
+    needs: windows-compiler
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: yerux-windows-x64
+          path: compiler
+      - name: Open a window, post input to it and read its pixels
+        shell: bash
+        run: |
+          ./compiler/yerux.exe build tools/win32_check.yx -o win32-check.exe
+          ./win32-check.exe

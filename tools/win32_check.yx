@@ -1,0 +1,117 @@
+// Drives `yonder.win32` on a Windows desktop, for CI: it posts the messages that devices would, reads the events back,
+// and reads the pixels of its own window. Not real devices: modifiers held and the window manager are not exercised.
+import input
+import std.env
+import std.io
+import win32
+import yolk
+
+link "user32.dll"
+
+extern "C" {
+  fn PostMessageW(window: Ptr<UInt8>, message: UInt32, first: Int, second: Int) -> Int32
+}
+
+fn post(window: view win32.Window, message: Int, first: Int, second: Int) {
+  unsafe {
+    let posted = PostMessageW(Ptr<UInt8>.from_addr(window.native_handle()), message.to_uint32(), first, second)
+    assert(posted != 0)
+  }
+}
+
+fn line(event: view input.DeviceEvent) -> String {
+  match event.action {
+    input.Action.KeyDown => { return "press {event.key} [{event.text}] code={event.code} repeat={event.repeat}" }
+    input.Action.KeyUp => { return "release {event.key} code={event.code}" }
+    input.Action.PointerDown => { return "down {event.button} {event.x},{event.y}" }
+    input.Action.PointerUp => { return "up {event.button} {event.x},{event.y}" }
+    input.Action.PointerMove => { return "move {event.x},{event.y}" }
+    input.Action.Wheel => { return "wheel {event.rows} {event.columns}" }
+    input.Action.Resize => { return "resize {event.width}x{event.height}" }
+    input.Action.Expose => { return String.from("expose") }
+    input.Action.Close => { return String.from("close") }
+    input.Action.FocusLost => { return String.from("focus lost") }
+  }
+}
+
+// waits until every line of `wanted` has arrived, in that order, other events between them
+fn expect(window: mut win32.Window, wanted: view List<String>) -> Result<Int, String> {
+  var found = 0
+  var seen = String.new()
+  for _ in 0..100 {
+    let events = window.poll_devices(50)?
+    for i in 0..events.len() {
+      let got = line(events.at(i))
+      seen.push_str(" | {got}")
+      if found < wanted.len() && got.eq(wanted.at(found)) { found = found + 1 }
+    }
+    if found == wanted.len() { return Ok(found) }
+  }
+  return Err("expected '{wanted.at(found)}', saw{seen}")
+}
+
+fn one(window: mut win32.Window, wanted: view String) -> Result<Int, String> {
+  var list = List<String>.new()
+  list.push(wanted.clone())
+  return expect(window, list)
+}
+
+fn run() -> Result<Int, String> {
+  var window = win32.open("Yonder win32 check ñ", 320, 240)?
+  let surface = yolk.new_surface(8, 8)?
+  one(window, "expose")?
+  window.present(surface, 0x336699)?
+  print("pixel {window.pixel(100, 100)}")
+  if window.pixel(100, 100) != 0x336699 { return Err("the window does not show what was presented") }
+
+  // a, its repeat and release; scan code 30
+  post(window, 256, 65, 1 + 30 * 65536)
+  one(window, "press a [a] code=38 repeat=false")?
+  post(window, 256, 65, 1 + 30 * 65536 + 1073741824)
+  one(window, "press a [a] code=38 repeat=true")?
+  post(window, 257, 65, 1 + 30 * 65536 + 3221225472)
+  one(window, "release a code=38")?
+  // the right control key is an extended one
+  post(window, 256, 17, 1 + 29 * 65536 + 16777216)
+  one(window, "press ControlRight [] code=105 repeat=false")?
+  post(window, 257, 17, 1 + 29 * 65536 + 16777216 + 3221225472)
+  one(window, "release ControlRight code=105")?
+
+  let at = 10 + 20 * 65536
+  post(window, 512, 0, at)
+  one(window, "move 10,20")?
+  for pair in [(513, 1), (519, 2), (516, 3)] {
+    post(window, pair.0, 0, at)
+    one(window, "down {pair.1} 10,20")?
+    post(window, pair.0 + 1, 0, at)
+    one(window, "up {pair.1} 10,20")?
+  }
+  post(window, 523, 65536, at)
+  one(window, "down 8 10,20")?
+  post(window, 524, 65536, at)
+  one(window, "up 8 10,20")?
+  post(window, 522, 120 * 65536, at)
+  one(window, "wheel -3 0")?
+  post(window, 526, 120 * 65536, at)
+  one(window, "wheel 0 3")?
+
+  window.resize(400, 300)?
+  one(window, "resize 400x300")?
+  window.present(surface, 0x336699)?
+  if window.pixel(390, 290) != 0x336699 { return Err("the new size is not drawn: {window.pixel(390, 290)}") }
+  window.set_title("done")?
+
+  post(window, 16, 0, 0)
+  one(window, "close")?
+  return Ok(0)
+}
+
+fn main() {
+  match run() {
+    Ok(_) => { print("win32 check passed") }
+    Err(reason) => {
+      print(reason)
+      env.exit(1)
+    }
+  }
+}

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `yonder.win32`: a native window on Windows with the calls and events of `yonder.x11` (`open`, `present`,
+  `present_area`, `poll_devices`, `resize`), and `set_title`. It needs a compiler that imports functions of system
+  DLLs, the release after Yerux 3.11.0; see `docs/WINDOW.md`.
+
 ## 1.4.0
 
 Needs Yerux 3.11.0 or newer (it was 3.5.0). `check.sh`, the CI workflow, the examples and the docs now use 3.11.0.

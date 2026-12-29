@@ -18,7 +18,7 @@ Then depend on this repository from your `yerux.toml`:
 
 ```toml
 [dependencies]
-yonder = { git = "https://github.com/yerux-lang/yonder.git", tag = "v1.8.0" }
+yonder = { git = "https://github.com/yerux-lang/yonder.git", tag = "v1.9.0" }
 ```
 
 ## A window

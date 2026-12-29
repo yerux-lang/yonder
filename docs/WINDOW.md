@@ -84,6 +84,57 @@ of that rectangle of the picture alters, and `surface_point(picture, x, y)` give
 of the window, the nearest edge for a point on the bars. Draw whole again after a `Resize`. `yonder.fit` has the same
 arithmetic on its own. `yonder.win32` has the three methods too.
 
+## Frames, places and parts
+
+A program that shows windows of another system, each with its own title bar in the picture, opens one window for
+each with `open_bare`, puts it where it belongs and paints its part of the picture:
+
+```yerux
+var app = x11.open_bare("Editor", 640, 400)?        // no title bar, no border
+app.move_to(120, 80)?                               // the screen pixel of the top left corner of its inside
+app.present_crop(screen, 0x000000, (120, 80, 640, 400))?
+```
+
+`set_decorated(false)` and `set_decorated(true)` hide and show the frame of an open window. On X11 it is the
+`_MOTIF_WM_HINTS` request, which most window managers follow and none is obliged to.
+
+`move_to(x, y)` asks for a place; both numbers may be negative. A window manager may choose another one, for example
+to keep a window on the screen. `poll_devices` reports `input.Action.Move` with the `x`, `y` of the inside of the
+window each time they differ from the last reported ones, whoever moved it: a program that moves its own windows
+must expect its own moves back. `position()` is the last place heard. On X11 it is 0, 0 until the first `Move`; a
+window manager that places the window sends one. On Windows it is known from `open`. `poll` reports no moves.
+
+`present_crop(picture, under, (left, top, width, height))` shows that part of the picture as the whole window: pixel
+for pixel when the window has its size, else as large as it fits with its proportions, centred, smoothed without
+mixing in what is outside the part. Where the part reaches outside the picture the window takes `under`.
+`present_crop_area(picture, under, part, x, y, w, h)` takes a changed rectangle of the picture and sends only what
+it alters in the window, nothing when it does not touch the part, so one damaged rectangle can be given to every
+window. `crop_point(part, x, y)` is the pixel of the picture under a point of the window.
+
+## Several windows
+
+`x11.open` can be called once per window; each has its own connection. To sleep until any of them has something,
+take `watch()` of each and give the list to `x11.wait`, which returns the places in the list of those to read:
+
+```yerux
+var watches = List<input.Watch>.new()
+watches.push(first.watch())
+watches.push(second.watch())
+watches.push(input.watch(socket))          // Linux only: any other descriptor of the program
+let ready = x11.wait(watches, 1000)?       // none after a second; -1 waits without limit
+for i in 0..ready.len() {
+  if ready.at(i) == 0 {
+    for event in first.poll_devices(0)? {
+      // ..
+    }
+  }
+}
+```
+
+Take `watch()` again before every wait: it knows about events the window has already read and not handed over. A
+window reported ready may give no events, for example after an event that means nothing to the program.
+`win32.wait` is the same call for windows of one thread; it cannot watch descriptors.
+
 ## Clipboard
 
 `x11.Window` moves UTF-8 text through the X11 `CLIPBOARD` selection, up to 1 MiB:
@@ -115,8 +166,8 @@ not report drops.
 
 ## On Windows
 
-`yonder.win32` is the same window over user32 and gdi32: `open`, `present`, `present_area`, `poll_devices`, `resize`
-and `set_title`, with the same `input.DeviceEvent` values, so a program picks the module for its system and the rest of
+`yonder.win32` is the same window over user32 and gdi32: `open`, `open_bare`, `present`, `present_area`,
+`present_crop`, `poll_devices`, `resize`, `move_to`, `set_decorated`, `wait` and `set_title`, with the same `input.DeviceEvent` values, so a program picks the module for its system and the rest of
 its code is shared. `code` is the X key code of the physical key on both, and `key` the same names (the X module calls
 the right Alt key of some layouts `AltGr`; here it is `AltRight`, and AltGr also reports Control, as Windows sends it).
 A program that imports it builds for Windows only, with a compiler that imports system DLLs (Yerux
@@ -128,7 +179,8 @@ program run as administrator gets no drops from programs that are not.
 
 - There is no `window.run` for widgets on Windows yet.
 - While the user drags a border or the title bar, Windows runs its own loop: `poll_devices` returns when the button is
-  released.
+  released. A drag therefore gives one `Move`, at its end.
+- A window made with `open_bare` starts at 100, 100. Minimising it reports no `Move`.
 - Closing the window (its button, Alt+F4) only reports `Close`; the window goes when it is dropped.
 - The keyboard is not grabbed, so Alt+Tab and the Windows key combinations do not arrive.
 
@@ -141,10 +193,11 @@ program run as administrator gets no drops from programs that are not.
 - A frame repaints and sends only the rectangles of cells that changed. The first frame, a resize, and a change that reaches
   most of the window (three quarters of its cells) are drawn whole: about 30 ms at 1280x720 on a desktop machine.
   Scrolling a list that fills the window repaints the list.
-- One window, no cursor shapes, no display scaling, no remote displays.
+- `window.run` has one window. No menus or tooltips (windows that take no focus over their parent), no cursor shapes, no display scaling, no remote displays.
 
 ## Checking it
 
-`tools/window_x11_check.py` starts a private Xvfb server, drives `tools/window_demo.yx` and `tools/device_demo.yx`
-with real pointer and keyboard input, reads the pixels back, and exercises `tools/clipboard_demo.yx` against an
-external X client. `check.sh` runs it when `Xvfb` is available.
+`tools/window_x11_check.py` starts a private Xvfb server, drives `tools/window_demo.yx`, `tools/device_demo.yx` and
+`tools/windows_demo.yx` (two windows without frames, with no window manager) with real pointer and keyboard input,
+reads the pixels back, and exercises `tools/clipboard_demo.yx` against an external X client. `check.sh` runs it when
+`Xvfb` is available.

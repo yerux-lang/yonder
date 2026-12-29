@@ -61,6 +61,7 @@ fn line(event: view input.DeviceEvent) -> String {
     input.Action.Close => { return String.from("close") }
     input.Action.FocusLost => { return String.from("focus lost") }
     input.Action.Drop => { return "drop {event.text}" }
+    input.Action.Move => { return "at {event.x},{event.y}" }
   }
 }
 
@@ -84,6 +85,60 @@ fn one(window: mut win32.Window, wanted: view String) -> Result<Int, String> {
   var list = List<String>.new()
   list.push(wanted.clone())
   return expect(window, list)
+}
+
+// reads until nothing has arrived for a while
+fn drain(window: mut win32.Window) -> Result<Int, String> {
+  var quiet = 0
+  for _ in 0..100 {
+    let events = window.poll_devices(20)?
+    quiet = if events.is_empty() { quiet + 1 } else { 0 }
+    if quiet == 3 { break }
+  }
+  return Ok(quiet)
+}
+
+// a second window without a frame: its place, a part of a picture, and waiting on both
+fn several(window: mut win32.Window) -> Result<Int, String> {
+  var bare = win32.open_bare("Yonder win32 check bare", 100, 100)?
+  bare.move_to(200, 150)?
+  one(bare, "at 200,150")?
+  let place = bare.position()
+  if place.0 != 200 || place.1 != 150 { return Err("wrong position: {place.0},{place.1}") }
+  // red on the left half of the picture, blue on the right
+  var picture = yolk.new_surface(100, 50)?
+  for at in 0..100 * 50 {
+    let left = at % 100 < 50
+    picture.pixels.set(at * 4, (if left { 255 } else { 0 }).to_uint8())
+    picture.pixels.set(at * 4 + 2, (if left { 0 } else { 255 }).to_uint8())
+    picture.pixels.set(at * 4 + 3, 255.to_uint8())
+  }
+  // 50 by 50 pixels around the middle, twice as large
+  bare.present_crop(picture, 0x00ff00, (25, 0, 50, 50))?
+  if bare.pixel(10, 10) != 0xff0000 || bare.pixel(90, 90) != 0x0000ff { return Err("the part is not drawn: {bare.pixel(10, 10)}") }
+  // half of the part is left of the picture
+  bare.present_crop(picture, 0x00ff00, (-25, 0, 50, 50))?
+  if bare.pixel(10, 10) != 0x00ff00 || bare.pixel(90, 90) != 0xff0000 { return Err("outside is not the color under: {bare.pixel(10, 10)}") }
+  let point = bare.crop_point((25, 0, 50, 50), 10, 20)
+  if point.0 != 30 || point.1 != 10 { return Err("wrong pixel under the pointer: {point.0},{point.1}") }
+
+  drain(window)?
+  drain(bare)?
+  var watches = List<input.Watch>.new()
+  watches.push(window.watch())
+  watches.push(bare.watch())
+  let none = win32.wait(watches, 100)?
+  if !none.is_empty() { return Err("something was ready with nothing to read: {none.at(0)}") }
+  post(bare, 256, 65, 1 + 30 * 65536)
+  let ready = win32.wait(watches, 5000)?
+  if ready.len() != 1 || ready.at(0) != 1 { return Err("the wait did not name the second window") }
+  one(bare, "press a [a] code=38 repeat=false")?
+
+  bare.set_decorated(true)?
+  drain(bare)?
+  let framed = bare.position()
+  if framed.0 != 200 || framed.1 != 150 { return Err("the frame moved the inside: {framed.0},{framed.1}") }
+  return Ok(0)
 }
 
 fn run() -> Result<Int, String> {
@@ -154,6 +209,8 @@ fn run() -> Result<Int, String> {
   window.accept_files()?
   post(window, 563, dropped_files(), 0)
   one(window, "drop C:\\año\\a.txt\nC:\\b c.txt")?
+
+  several(window)?
 
   post(window, 16, 0, 0)
   one(window, "close")?

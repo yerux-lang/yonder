@@ -1,0 +1,118 @@
+// Two windows without frames that show parts of one picture, waited on together, for tools/window_x11_check.py.
+// The keys, in the window that has them: "m" moves it, "c" shows a part that reaches outside the picture, "d" gives
+// the window a frame, "u" takes it away, "p" changes a corner of the picture. The wait is far longer than the check's patience: only the windows can end it.
+import input
+import std.env
+import std.io
+import x11
+import yolk
+
+fn say(line: view String) { let _ = io.write_stdout("{line}\n") }
+
+fn dot(picture: mut yolk.Surface, x: Int, y: Int, red: Int, green: Int, blue: Int) {
+  let at = (y * picture.width + x) * 4
+  picture.pixels.set(at, red.to_uint8())
+  picture.pixels.set(at + 1, green.to_uint8())
+  picture.pixels.set(at + 2, blue.to_uint8())
+  picture.pixels.set(at + 3, 255.to_uint8())
+}
+
+// 300 by 200 pixels: red at the top left, green at the top right, blue below on the left, white below on the right
+fn quarters() -> Result<yolk.Surface, String> {
+  var picture = yolk.new_surface(300, 200)?
+  for y in 0..200 {
+    for x in 0..300 {
+      let left = x < 150
+      let top = y < 100
+      let white = !left && !top
+      dot(picture, x, y, if (left && top) || white { 255 } else { 0 }, if (!left && top) || white { 255 } else { 0 }, if (left && !top) || white { 255 } else { 0 })
+    }
+  }
+  return Ok(move picture)
+}
+
+// false once the window asked to close
+fn serve(window: mut x11.Window, name: view String, picture: view yolk.Surface, part: (Int, Int, Int, Int)) -> Result<Bool, String> {
+  let events = window.poll_devices(0)?
+  for i in 0..events.len() {
+    let event = events.at(i)
+    match event.action {
+      input.Action.Expose => {
+        window.present_crop(picture, 0x808080, part)?
+        say("{name} drawn")
+      }
+      input.Action.Move => {
+        let place = window.position()
+        say("{name} at {event.x},{event.y} {place.0},{place.1}")
+      }
+      input.Action.Resize => { say("{name} resize {event.width}x{event.height}") }
+      input.Action.KeyDown => {
+        if event.key.eq("m") {
+          let place = window.position()
+          window.move_to(place.0 + 10, place.1 + 5)?
+        }
+        if event.key.eq("c") {
+          // half of it is to the left of the picture and above it
+          window.present_crop(picture, 0x808080, (-100, -75, 200, 150))?
+          say("{name} outside")
+        }
+        if event.key.eq("d") {
+          window.set_decorated(true)?
+          say("{name} framed")
+        }
+        if event.key.eq("u") {
+          window.set_decorated(false)?
+          say("{name} bare")
+        }
+        if event.key.eq("p") {
+          // one corner of the part changes: only that is sent
+          var changed = quarters()?
+          for y in 50..60 {
+            for x in 50..60 { dot(changed, x, y, 0, 0, 0) }
+          }
+          window.present_crop_area(changed, 0x808080, part, 50, 50, 10, 10)?
+          window.present_crop_area(changed, 0x808080, part, 0, 0, 20, 20)?
+          let point = window.crop_point(part, 7, 9)
+          say("{name} patched {point.0},{point.1}")
+        }
+      }
+      input.Action.PointerDown => { say("{name} down {event.x},{event.y}") }
+      input.Action.Close => { return Ok(false) }
+      _ => {}
+    }
+  }
+  return Ok(true)
+}
+
+fn run() -> Result<Int, String> {
+  var first = x11.open_bare("Yonder windows A", 200, 150)?
+  var second = x11.open_bare("Yonder windows B", 100, 100)?
+  first.move_to(40, 60)?
+  second.move_to(400, 300)?
+  let picture = quarters()?
+  while true {
+    var watches = List<input.Watch>.new()
+    watches.push(first.watch())
+    watches.push(second.watch())
+    let ready = x11.wait(watches, 60000)?
+    for i in 0..ready.len() {
+      if ready.at(i) == 0 {
+        if !serve(first, "A", picture, (50, 50, 200, 150))? { return Ok(0) }
+      } else {
+        // the same size as the part would be 50 by 50: the window is twice that
+        if !serve(second, "B", picture, (125, 75, 50, 50))? { return Ok(0) }
+      }
+    }
+  }
+  return Ok(0)
+}
+
+fn main() {
+  match run() {
+    Ok(_) => { say("closed") }
+    Err(reason) => {
+      let _ = io.write_stderr("{reason}\n")
+      env.exit(1)
+    }
+  }
+}

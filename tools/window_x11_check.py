@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Drive the window demo on a private Xvfb server with real X input and read the pixels back.
 
-Usage: window_x11_check.py DEMO_BINARY DEVICE_BINARY [--shot FILE.ppm]
+Usage: window_x11_check.py DEMO_BINARY DEVICE_BINARY [CLIPBOARD_BINARY [WINDOWS_BINARY]] [--shot FILE.ppm]
 Needs Xvfb (on PATH or named by $XVFB), libX11 and libXtst. It never touches the session's own DISPLAY.
 """
 import ctypes as C
@@ -55,7 +55,8 @@ def load():
         "XGetImage": (C.POINTER(XImage), [P, U, I, I, C.c_uint, C.c_uint, U, I]),
         "XResizeWindow": (I, [P, U, C.c_uint, C.c_uint]), "XInternAtom": (U, [P, C.c_char_p, I]),
         "XSendEvent": (I, [P, U, I, C.c_long, C.POINTER(Event)]), "XKeysymToKeycode": (C.c_ubyte, [P, U]),
-        "XCloseDisplay": (I, [P]),
+        "XCloseDisplay": (I, [P]), "XMoveWindow": (I, [P, U, I, I]),
+        "XTranslateCoordinates": (I, [P, U, U, I, I, C.POINTER(I), C.POINTER(I), C.POINTER(U)]),
         "XCreateSimpleWindow": (U, [P, U, I, I, C.c_uint, C.c_uint, C.c_uint, U, U]),
         "XDestroyWindow": (I, [P, U]), "XFlush": (I, [P]), "XPending": (I, [P]),
         "XConnectionNumber": (I, [P]), "XNextEvent": (I, [P, C.c_void_p]),
@@ -339,6 +340,107 @@ def devices(demo, display):
         screen.x.XCloseDisplay(screen.d)
 
 
+def several(demo, display):
+    """Two undecorated windows showing parts of one picture, with no window manager."""
+    screen = Screen(display)
+    x, d = screen.x, screen.d
+    screen.move(900, 700)
+    child = subprocess.Popen([demo], env=dict(os.environ, DISPLAY=display), stdout=subprocess.PIPE)
+    try:
+        out = Lines(child.stdout)
+        first = screen.find(b"Yonder windows A")
+        second = screen.find(b"Yonder windows B")
+
+        def expect(*wanted):
+            missing = set(wanted)
+            while missing:
+                line = out.next(missing)
+                missing.discard(line)
+
+        def origin(window):
+            left, top, child_window = C.c_int(), C.c_int(), C.c_ulong()
+            x.XTranslateCoordinates(d, window, screen.root, 0, 0, C.byref(left), C.byref(top), C.byref(child_window))
+            return left.value, top.value
+
+        def shows(window, width, height, want):
+            def check():
+                pixel = screen.image(window, width, height)
+                return all(pixel(*at) == color for at, color in want.items())
+            settle(check, "%r in %d" % (want, window))
+
+        expect("A drawn", "B drawn", "A at 40,60 40,60", "B at 400,300 400,300")
+        assert origin(first) == (40, 60) and origin(second) == (400, 300), (origin(first), origin(second))
+
+        kind, form, count, after, value = C.c_ulong(), C.c_int(), C.c_ulong(), C.c_ulong(), C.c_void_p()
+        hints = x.XInternAtom(d, b"_MOTIF_WM_HINTS", 0)
+
+        def frame(window):
+            x.XGetWindowProperty(d, window, hints, 0, 5, 0, 0, C.byref(kind), C.byref(form), C.byref(count),
+                                 C.byref(after), C.byref(value))
+            assert kind.value == hints and form.value == 32 and count.value == 5, (kind.value, form.value, count.value)
+            words = C.cast(value, C.POINTER(C.c_ulong))
+            result = (words[0], words[2])
+            x.XFree(value)
+            return result
+
+        assert frame(first) == (2, 0) and frame(second) == (2, 0)
+
+        red, green, blue, white, grey = (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255), (128, 128, 128)
+        # pixel for pixel: the part starts at 50,50 of the picture, so the middle of the picture is at 100,50
+        shows(first, 200, 150, {(0, 0): red, (99, 49): red, (100, 49): green, (99, 50): blue, (100, 50): white,
+                                (199, 149): white})
+        # twice as large
+        shows(second, 100, 100, {(0, 0): red, (99, 0): green, (0, 99): blue, (99, 99): white, (47, 47): red,
+                                 (52, 52): white})
+
+        # each window gets its own input, and waking does not wait for the other one
+        screen.click(410, 320)
+        expect("B down 10,20")
+        screen.click(45, 66)
+        expect("A down 5,6")
+
+        screen.press(ord("m"), True)
+        screen.press(ord("m"), False)
+        expect("A at 50,65 50,65")
+        assert origin(first) == (50, 65) and origin(second) == (400, 300)
+
+        # moved by another program
+        x.XMoveWindow(d, second, 500, -20)
+        x.XSync(d, 0)
+        expect("B at 500,-20 500,-20")
+
+        # keys go to the window under the pointer: A has moved, so has where it is
+        screen.move(60, 80)
+        screen.press(ord("p"), True)
+        screen.press(ord("p"), False)
+        expect("A patched 57,59")
+        shows(first, 200, 150, {(0, 0): (0, 0, 0), (9, 9): (0, 0, 0), (11, 11): red, (100, 50): white})
+
+        screen.press(ord("c"), True)
+        screen.press(ord("c"), False)
+        expect("A outside")
+        shows(first, 200, 150, {(0, 0): grey, (99, 149): grey, (199, 74): grey, (100, 75): red, (199, 149): red})
+
+        screen.press(ord("d"), True)
+        screen.press(ord("d"), False)
+        expect("A framed")
+        x.XSync(d, 0)
+        settle(lambda: frame(first) == (2, 1), "the frame asked back")
+        screen.press(ord("u"), True)
+        screen.press(ord("u"), False)
+        expect("A bare")
+        settle(lambda: frame(first) == (2, 0), "the frame taken away")
+
+        screen.close_window(second)
+        out.expect("closed")
+        assert child.wait(timeout=10) == 0
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        x.XCloseDisplay(d)
+
+
 def selection_setup(screen):
     x, d = screen.x, screen.d
     return {
@@ -568,6 +670,7 @@ def main():
     demo = os.path.abspath(sys.argv[1])
     device_demo = os.path.abspath(sys.argv[2])
     clipboard_demo = os.path.abspath(sys.argv[3]) if len(sys.argv) > 3 else None
+    windows_demo = os.path.abspath(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] != "--shot" else None
     shot = sys.argv[sys.argv.index("--shot") + 1] if "--shot" in sys.argv else None
     # a private authority file, so the cookie handshake is exercised too
     handle, authority = tempfile.mkstemp()
@@ -589,6 +692,8 @@ def main():
         devices(device_demo, ":" + number)
         if clipboard_demo:
             clipboard(clipboard_demo, ":" + number)
+        if windows_demo:
+            several(windows_demo, ":" + number)
         refused(demo, ":" + number)
     finally:
         server.terminate()

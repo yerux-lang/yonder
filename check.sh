@@ -19,8 +19,9 @@ python3 tools/bundle_smoke.py
 yerux build --native tools/window_demo.yx -o "$temp/window-demo"
 yerux build --native tools/device_demo.yx -o "$temp/device-demo"
 yerux build --native tools/clipboard_demo.yx -o "$temp/clipboard-demo"
+yerux build --native tools/windows_demo.yx -o "$temp/windows-demo"
 if command -v "${XVFB:-Xvfb}" > /dev/null; then
-  timeout --kill-after=2s 90s python3 tools/window_x11_check.py "$temp/window-demo" "$temp/device-demo" "$temp/clipboard-demo"
+  timeout --kill-after=2s 90s python3 tools/window_x11_check.py "$temp/window-demo" "$temp/device-demo" "$temp/clipboard-demo" "$temp/windows-demo"
 else
   printf 'Xvfb not found: live window check skipped\n'
 fi

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- `yonder.x11` and `yonder.win32` have what a program with a window per application needs: `open_bare` and
+  `set_decorated` for windows without a frame, `move_to` and `position`, `present_crop`, `present_crop_area` and
+  `crop_point` to show a part of a surface (scaled when the window has another size), and `wait` with
+  `Window.watch` to sleep on several windows at once (on Linux also on other descriptors).
+- `poll_devices` reports `input.Action.Move` when the window's place changes. A `match` over every `input.Action`
+  needs the new arm.
+- `yonder.fit.render_part` draws a part of a surface.
+
 ## 1.7.0
 
 - `yonder.x11` and `yonder.win32` windows draw a surface scaled to their size with its proportions kept:

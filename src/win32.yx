@@ -6,6 +6,7 @@
 // is dispatched. While the user drags a border or the title bar Windows runs a loop of its own inside the dispatch, so
 // `poll_devices` returns when the button is released. A window belongs to the thread that opened it.
 import input
+import std.time
 import yolk
 import fit
 
@@ -29,6 +30,8 @@ extern "C" {
   fn SetWindowPos(window: Ptr<UInt8>, after: Ptr<UInt8>, x: Int32, y: Int32, width: Int32, height: Int32, flags: UInt32) -> Int32
   fn GetClientRect(window: Ptr<UInt8>, rect: Ptr<UInt8>) -> Int32
   fn ScreenToClient(window: Ptr<UInt8>, point: Ptr<UInt8>) -> Int32
+  fn ClientToScreen(window: Ptr<UInt8>, point: Ptr<UInt8>) -> Int32
+  fn SetWindowLongPtrW(window: Ptr<UInt8>, index: Int32, value: Int) -> Int
   fn GetDC(window: Ptr<UInt8>) -> Ptr<UInt8>
   fn ReleaseDC(window: Ptr<UInt8>, context: Ptr<UInt8>) -> Int32
   fn MsgWaitForMultipleObjectsEx(count: UInt32, handles: Ptr<UInt8>, milliseconds: UInt32, mask: UInt32, flags: UInt32) -> UInt32
@@ -85,6 +88,8 @@ const CLIPBOARD_LIMIT: Int = 1048576
 // WS_OVERLAPPEDWINDOW and WS_VISIBLE
 const STYLE: Int = 282001408
 const HTCLOSE: Int = 20
+// WS_POPUP, WS_VISIBLE, WS_SYSMENU and WS_MINIMIZEBOX: no frame, still minimised from the task bar
+const BARE_STYLE: Int = 2416574464
 
 /// An open window. Dropping it destroys the window.
 pub struct Window {
@@ -99,6 +104,10 @@ pub struct Window {
   surrogate: Int,
   devices: List<input.DeviceEvent>,
   gone: Bool,
+  /// where the inside of the window is on the screen
+  x: Int,
+  y: Int,
+  style: Int,
 }
 
 impl Drop for Window {
@@ -255,23 +264,77 @@ fn clipboard_text() -> Result<String, String> {
   return Err("unreachable")
 }
 
-// the outer size of a window whose client area is `width` by `height`
-fn outer(width: Int, height: Int) -> (Int, Int) {
+// the outer rectangle, as left, top, width and height, of a window of `style` whose client area is `width` by
+// `height` at 0, 0
+fn outer(width: Int, height: Int, style: Int) -> (Int, Int, Int, Int) {
   let rect = zeroed(16)
   put(rect, 8, 4, width)
   put(rect, 12, 4, height)
-  var size = (width, height)
+  var around = (0, 0, width, height)
   unsafe {
-    if AdjustWindowRectEx(rect, STYLE.to_uint32(), 0, 0u32) != 0 {
-      size = (signed32(get(rect, 8, 4)) - signed32(get(rect, 0, 4)), signed32(get(rect, 12, 4)) - signed32(get(rect, 4, 4)))
+    if AdjustWindowRectEx(rect, style.to_uint32(), 0, 0u32) != 0 {
+      let left = signed32(get(rect, 0, 4))
+      let top = signed32(get(rect, 4, 4))
+      around = (left, top, signed32(get(rect, 8, 4)) - left, signed32(get(rect, 12, 4)) - top)
     }
     rect.free()
   }
-  return size
+  return around
+}
+
+// where the inside of `window` starts on the screen
+fn origin(window: Ptr<UInt8>) -> (Int, Int) {
+  let point = zeroed(8)
+  var at = (0, 0)
+  unsafe {
+    if ClientToScreen(window, point) != 0 { at = (signed32(get(point, 0, 4)), signed32(get(point, 4, 4))) }
+    point.free()
+  }
+  return at
 }
 
 /// Open a window whose inside is `width` by `height` pixels.
 pub fn open(title: view String, width: Int, height: Int) -> Result<Window, String> {
+  return open_styled(title, width, height, STYLE)
+}
+
+/// `open` with no title bar and no border, for a picture that brings its own. See `Window.set_decorated`.
+pub fn open_bare(title: view String, width: Int, height: Int) -> Result<Window, String> {
+  return open_styled(title, width, height, BARE_STYLE)
+}
+
+/// Sleep until one of `watches`, each from `Window.watch`, has something to read or `timeout_ms` passes, and return
+/// the places in the list of those that do, none after a timeout. A negative timeout waits without limit. The windows
+/// must be of the calling thread; only windows can be watched on Windows.
+pub fn wait(watches: view List<input.Watch>, timeout_ms: Int) -> Result<List<Int>, String> {
+  let message = zeroed(48)
+  var out = List<Int>.new()
+  let deadline = time.monotonic_ns() + timeout_ms * 1000000
+  var woken = false
+  unsafe {
+    while true {
+      for i in 0..watches.len() {
+        let watched = watches.at(i)
+        // PM_NOREMOVE: leave the message for `poll_devices`
+        if watched.ready || PeekMessageW(message, Ptr<UInt8>.from_addr(watched.handle), 0u32, 0u32, 0u32) != 0 { out.push(i) }
+      }
+      if !out.is_empty() { break }
+      var left = 4294967295
+      if timeout_ms >= 0 {
+        left = (deadline - time.monotonic_ns() + 999999) / 1000000
+        if left <= 0 { break }
+      }
+      // a message of a window that is not watched ends the sleep at once, again and again: rest a moment
+      if woken { Sleep(1u32) }
+      // QS_ALLINPUT, and MWMO_INPUTAVAILABLE: what is queued already counts. 258 is WAIT_TIMEOUT
+      woken = MsgWaitForMultipleObjectsEx(0u32, Ptr<UInt8>.null(), left.to_uint32(), 1279u32, 4u32).to_int() != 258
+    }
+    message.free()
+  }
+  return Ok(move out)
+}
+
+fn open_styled(title: view String, width: Int, height: Int, style: Int) -> Result<Window, String> {
   if width < 1 || height < 1 || width > 8192 || height > 8192 { return Err("Window sides must be 1 to 8192 pixels") }
   unsafe {
     let _aware = SetProcessDPIAware()
@@ -289,11 +352,12 @@ pub fn open(title: view String, width: Int, height: Int) -> Result<Window, Strin
     // the second window of a program finds the class registered already
     let _class = RegisterClassExW(definition)
     definition.free()
-    let size = outer(width, height)
+    let around = outer(width, height, style)
     let caption = wide(title)
     // CW_USEDEFAULT
-    let anywhere = -2147483648
-    let window = CreateWindowExW(0u32, class_name, caption, STYLE.to_uint32(), anywhere.to_int32(), anywhere.to_int32(), size.0.to_int32(), size.1.to_int32(), none, none, instance, none)
+    // a window without a frame takes no default place: it starts at 100, 100
+    let anywhere = if style == BARE_STYLE { 100 } else { -2147483648 }
+    let window = CreateWindowExW(0u32, class_name, caption, style.to_uint32(), anywhere.to_int32(), anywhere.to_int32(), around.2.to_int32(), around.3.to_int32(), none, none, instance, none)
     caption.free()
     class_name.free()
     if window.is_null() { return Err("Cannot create a window") }
@@ -302,7 +366,8 @@ pub fn open(title: view String, width: Int, height: Int) -> Result<Window, Strin
       let _destroyed = DestroyWindow(window)
       return Err("Cannot get the drawing context of the window")
     }
-    return Ok(Window { handle: window.addr(), context: context.addr(), width: width, height: height, focused: false, held: 0, surrogate: 0, devices: List<input.DeviceEvent>.new(), gone: false })
+    let at = origin(window)
+    return Ok(Window { handle: window.addr(), context: context.addr(), width: width, height: height, focused: false, held: 0, surrogate: 0, devices: List<input.DeviceEvent>.new(), gone: false, x: at.0, y: at.1, style: style })
   }
 }
 
@@ -380,14 +445,72 @@ impl Window {
   /// arrives as a `Resize` event; until then `present` draws at the old size.
   fn resize(mut self, width: Int, height: Int) -> Result<Int, String> {
     if width < 1 || height < 1 || width > 8192 || height > 8192 { return Err("Window sides must be 1 to 8192 pixels") }
-    let size = outer(width, height)
+    let around = outer(width, height, self.style)
     // SWP_NOMOVE, SWP_NOZORDER and SWP_NOACTIVATE
     unsafe {
-      if SetWindowPos(Ptr<UInt8>.from_addr(self.handle), Ptr<UInt8>.null(), 0, 0, size.0.to_int32(), size.1.to_int32(), 22u32) == 0 {
+      if SetWindowPos(Ptr<UInt8>.from_addr(self.handle), Ptr<UInt8>.null(), 0, 0, around.2.to_int32(), around.3.to_int32(), 22u32) == 0 {
         return Err("Cannot resize the window")
       }
     }
     return Ok(0)
+  }
+
+  /// Show or hide the title bar and the border, keeping the inside of the window where it is and as large.
+  fn set_decorated(mut self, on: Bool) -> Result<Int, String> {
+    let style = if on { STYLE } else { BARE_STYLE }
+    unsafe {
+      let window = Ptr<UInt8>.from_addr(self.handle)
+      let at = origin(window)
+      let around = outer(self.width, self.height, style)
+      // GWL_STYLE, then SWP_NOZORDER, SWP_NOACTIVATE and SWP_FRAMECHANGED
+      let _previous = SetWindowLongPtrW(window, (0 - 16).to_int32(), style)
+      if SetWindowPos(window, Ptr<UInt8>.null(), (at.0 + around.0).to_int32(), (at.1 + around.1).to_int32(), around.2.to_int32(), around.3.to_int32(), 52u32) == 0 {
+        return Err("Cannot change the frame of the window")
+      }
+    }
+    self.style = style
+    return Ok(0)
+  }
+
+  /// Put the top left corner of the inside of the window at the screen pixel `x`, `y`; both may be negative. The
+  /// place the window gets arrives as a `Move` event.
+  fn move_to(mut self, x: Int, y: Int) -> Result<Int, String> {
+    if x < -32768 || y < -32768 || x > 32767 || y > 32767 { return Err("Window places must be -32768 to 32767") }
+    let around = outer(self.width, self.height, self.style)
+    // SWP_NOSIZE, SWP_NOZORDER and SWP_NOACTIVATE
+    unsafe {
+      if SetWindowPos(Ptr<UInt8>.from_addr(self.handle), Ptr<UInt8>.null(), (x + around.0).to_int32(), (y + around.1).to_int32(), 0, 0, 21u32) == 0 {
+        return Err("Cannot move the window")
+      }
+    }
+    return Ok(0)
+  }
+
+  /// The screen pixel of the top left corner of the inside of the window, as last seen by `open` or `poll_devices`.
+  fn position(view self) -> (Int, Int) { return (self.x, self.y) }
+
+  /// What `win32.wait` needs to watch this window; take it again for every wait.
+  fn watch(view self) -> input.Watch {
+    var ready = !self.devices.is_empty()
+    // a change the program made itself posts no message: `poll_devices` would see it
+    unsafe {
+      let window = Ptr<UInt8>.from_addr(self.handle)
+      if !self.gone {
+        if IsWindow(window) == 0 { ready = true } else {
+          let rect = zeroed(16)
+          if GetClientRect(window, rect) != 0 {
+            let width = signed32(get(rect, 8, 4))
+            let height = signed32(get(rect, 12, 4))
+            if width > 0 && height > 0 {
+              let at = origin(window)
+              if width != self.width || height != self.height || at.0 != self.x || at.1 != self.y { ready = true }
+            }
+          }
+          rect.free()
+        }
+      }
+    }
+    return input.Watch { handle: self.handle, ready: ready }
   }
 
   fn close(mut self) {
@@ -572,6 +695,18 @@ impl Window {
           event.height = height
           self.devices.push(move event)
         }
+        // a minimised window is parked far off the screen: not a move
+        if width > 0 && height > 0 {
+          let at = origin(window)
+          if at.0 != self.x || at.1 != self.y {
+            self.x = at.0
+            self.y = at.1
+            var event = input.device(input.Action.Move)
+            event.x = at.0
+            event.y = at.1
+            self.devices.push(move event)
+          }
+        }
       }
       rect.free()
       let focused = GetFocus().addr() == self.handle
@@ -728,20 +863,51 @@ impl Window {
   fn present_scaled_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> {
     if self.gone || w < 1 || h < 1 { return Ok(0) }
     if self.width == surface.width && self.height == surface.height { return self.present_area(surface, under, x, y, w, h) }
-    let shown = fit.place(self.width, self.height, surface.width, surface.height)
-    let area = shown.area(x, y, w, h, surface.width, surface.height)
+    return self.present_crop_area(surface, under, (0, 0, surface.width, surface.height), x, y, w, h)
+  }
+
+  /// Show the rectangle `part` of `surface` (left, top, width and height in its pixels) as the whole window: pixel
+  /// for pixel when the window has its size, else scaled with its proportions like `present_scaled`. Where the part
+  /// reaches outside the surface the window takes the color `under`.
+  fn present_crop(mut self, surface: view yolk.Surface, under: Int, part: (Int, Int, Int, Int)) -> Result<Int, String> {
+    if self.gone || part.2 < 1 || part.3 < 1 { return Ok(0) }
+    let shown = fit.place(self.width, self.height, part.2, part.3)
+    let bars = [(0, 0, self.width, shown.top), (0, shown.top + shown.height, self.width, self.height - shown.top - shown.height), (0, shown.top, shown.left, shown.height), (shown.left + shown.width, shown.top, self.width - shown.left - shown.width, shown.height)]
+    for bar in bars {
+      self.fill(under, bar.0, bar.1, bar.2, bar.3)?
+    }
+    return self.present_crop_area(surface, under, part, part.0, part.1, part.2, part.3)
+  }
+
+  /// `present_crop` after a change of the rectangle `x`, `y`, `w`, `h` of the surface, in its pixels: only what it
+  /// alters in the window is sent, nothing when it does not touch `part`.
+  fn present_crop_area(mut self, surface: view yolk.Surface, under: Int, part: (Int, Int, Int, Int), x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> {
+    if self.gone { return Ok(0) }
+    let from_x = x.max(part.0) - part.0
+    let from_y = y.max(part.1) - part.1
+    let to_x = (x + w).min(part.0 + part.2) - part.0
+    let to_y = (y + h).min(part.1 + part.3) - part.1
+    if w < 1 || h < 1 || to_x <= from_x || to_y <= from_y { return Ok(0) }
+    let shown = fit.place(self.width, self.height, part.2, part.3)
+    let area = shown.area(from_x, from_y, to_x - from_x, to_y - from_y, part.2, part.3)
     let width = area.2 - area.0
     let height = area.3 - area.1
     if width < 1 || height < 1 { return Ok(0) }
     var sent = 0
     unsafe {
       let pixels = Ptr<UInt8>.alloc(width * height * 4)
-      fit.render(surface, shown, under, area.0, area.1, area.2, area.3, true, pixels.addr())
+      fit.render_part(surface, part, shown, under, area.0, area.1, area.2, area.3, true, pixels.addr())
       sent = self.put_pixels(pixels, area.0, area.1, width, height)
       pixels.free()
     }
     if sent == 0 { return Err("Cannot draw on the window") }
     return Ok(height)
+  }
+
+  /// The pixel of the surface, as `present_crop` shows `part`, at the point `x`, `y` of the window.
+  fn crop_point(view self, part: (Int, Int, Int, Int), x: Int, y: Int) -> (Int, Int) {
+    let at = fit.place(self.width, self.height, part.2, part.3).point(x, y, part.2, part.3)
+    return (part.0 + at.0, part.1 + at.1)
   }
 
   /// The pixel of `surface`, as `present_scaled` shows it, at the point `x`, `y` of the window.

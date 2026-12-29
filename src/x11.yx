@@ -15,6 +15,7 @@ const MOTION_NOTIFY: Int = 6
 const FOCUS_OUT: Int = 10
 const EXPOSE: Int = 12
 const DESTROY_NOTIFY: Int = 17
+const REPARENT_NOTIFY: Int = 21
 const CONFIGURE_NOTIFY: Int = 22
 const CLIENT_MESSAGE: Int = 33
 const SELECTION_CLEAR: Int = 29
@@ -42,6 +43,9 @@ const XDND_PROPERTY: Int = 10
 // predefined atoms ATOM and STRING
 const ATOM: Int = 4
 const STRING: Int = 31
+// predefined atoms WM_NORMAL_HINTS and WM_SIZE_HINTS
+const NORMAL_HINTS: Int = 40
+const SIZE_HINTS: Int = 41
 
 /// Where `DISPLAY` points: the socket path and the display number used to pick the authority cookie.
 pub struct Address { path: String, number: String }
@@ -562,6 +566,7 @@ pub struct Window {
   utf8_atom: Int,
   targets_atom: Int,
   clipboard_property: Int,
+  motif_hints: Int,
   clip_text: String,
   owns_clipboard: Bool,
   big_requests: Bool,
@@ -580,6 +585,11 @@ pub struct Window {
   release: List<List<UInt8>>,
   width: Int,
   height: Int,
+  /// where the inside of the window is on the screen, as far as `poll_devices` has heard
+  x: Int,
+  y: Int,
+  /// the server told of a change without saying where on the screen: ask
+  lost: Bool,
 }
 
 impl Drop for Window {
@@ -750,13 +760,71 @@ fn request(opcode: Int, detail: Int, units: Int) -> List<UInt8> {
 
 /// Open a window of `width` by `height` pixels on the display named by `DISPLAY`.
 pub fn open(title: view String, width: Int, height: Int) -> Result<Window, String> {
+  return open_framed(title, width, height, true)
+}
+
+/// `open` with no title bar and no border, for a picture that brings its own. See `Window.set_decorated`.
+pub fn open_bare(title: view String, width: Int, height: Int) -> Result<Window, String> {
+  return open_framed(title, width, height, false)
+}
+
+fn open_framed(title: view String, width: Int, height: Int, decorated: Bool) -> Result<Window, String> {
   let display = env.get("DISPLAY").unwrap_or("")
   if display.is_empty() { return Err("DISPLAY is not set: there is no X server to open a window on") }
-  return open_on(display, title, width, height)
+  return connect_window(display, title, width, height, decorated)
 }
 
 /// Same as `open` for an explicit display string.
 pub fn open_on(display: view String, title: view String, width: Int, height: Int) -> Result<Window, String> {
+  return connect_window(display, title, width, height, true)
+}
+
+/// Sleep until one of `watches` has something to read or `timeout_ms` passes, and return the places in the list of
+/// those that do, none after a timeout. Read a window that is returned with `poll_devices(0)`. A negative timeout
+/// waits without limit.
+pub fn wait(watches: view List<input.Watch>, timeout_ms: Int) -> Result<List<Int>, String> {
+  let count = watches.len()
+  if count > 1024 { return Err("Cannot wait on more than 1024 things") }
+  var limit = timeout_ms
+  for i in 0..count {
+    if watches.at(i).ready { limit = 0 }
+  }
+  let deadline = time.monotonic_ns() + limit * 1000000
+  var out = List<Int>.new()
+  unsafe {
+    let entries = __alloc(count * 8 + 8)
+    defer __free(entries)
+    for i in 0..count {
+      var handle = watches.at(i).handle
+      // a negative number is one poll ignores
+      if handle < 0 { handle = handle + 4294967296 }
+      // an entry of poll: the descriptor, POLLIN, and what happened
+      var place = 1
+      for k in 0..4 {
+        __store8(entries + i * 8 + k, handle / place % 256)
+        place = place * 256
+      }
+      __store8(entries + i * 8 + 4, 1)
+      __store8(entries + i * 8 + 5, 0)
+      __store8(entries + i * 8 + 6, 0)
+      __store8(entries + i * 8 + 7, 0)
+    }
+    var left = limit
+    while true {
+      let got = __syscall(7, entries, count, left, 0, 0, 0)
+      if got >= 0 { break }
+      // a signal interrupted the sleep: sleep what is left
+      if got != -4 { return Err("Cannot wait on the windows (error {0 - got})") }
+      if limit > 0 { left = ((deadline - time.monotonic_ns()) / 1000000).max(0) }
+    }
+    for i in 0..count {
+      if watches.at(i).ready || __load8(entries + i * 8 + 6) != 0 || __load8(entries + i * 8 + 7) != 0 { out.push(i) }
+    }
+  }
+  return Ok(move out)
+}
+
+fn connect_window(display: view String, title: view String, width: Int, height: Int, decorated: Bool) -> Result<Window, String> {
   if width < 1 || height < 1 || width > 8192 || height > 8192 { return Err("Window sides must be 1 to 8192 pixels") }
   let address = parse_display(display)?
   let link = connect(address)?
@@ -780,6 +848,7 @@ pub fn open_on(display: view String, title: view String, width: Int, height: Int
     utf8_atom: 0,
     targets_atom: 0,
     clipboard_property: 0,
+    motif_hints: 0,
     clip_text: String.new(),
     owns_clipboard: false,
     big_requests: false,
@@ -796,14 +865,17 @@ pub fn open_on(display: view String, title: view String, width: Int, height: Int
     release: List<List<UInt8>>.new(),
     width: width,
     height: height,
+    x: 0,
+    y: 0,
+    lost: false,
   }
   window.enable_big_requests()?
-  window.create(title)?
+  window.create(title, decorated)?
   return Ok(move window)
 }
 
 impl Window {
-  fn create(mut self, title: view String) -> Result<Int, String> {
+  fn create(mut self, title: view String, decorated: Bool) -> Result<Int, String> {
     // resource ids are the base plus a counter placed at the lowest bit of the mask
     var step = 1
     while step <= self.setup.id_mask && self.setup.id_mask / step % 2 == 0 { step = step * 2 }
@@ -829,6 +901,10 @@ impl Window {
     self.targets_atom = self.atom("TARGETS")?
     self.clipboard_property = self.atom("YONDER_CLIPBOARD")?
     self.drag_atoms()?
+    // asked for now for the same reason as the drag atoms: `set_decorated` then needs no reply
+    self.motif_hints = self.atom("_MOTIF_WM_HINTS")?
+    // the window manager decides when it first sees the window: say it before showing it
+    if !decorated { self.set_decorated(false)? }
     var delete = List<UInt8>.new()
     put32(delete, self.delete_atom)
     self.property(self.protocols, 4, 32, delete)?
@@ -963,6 +1039,85 @@ impl Window {
     self.clip_text = String.from(text)
     self.owns_clipboard = true
     return Ok(sent)
+  }
+
+  /// Show or hide the title bar and the border the window manager draws. It is a request: most window managers
+  /// follow it (the `_MOTIF_WM_HINTS` property), and with none there is nothing to hide.
+  fn set_decorated(mut self, on: Bool) -> Result<Int, String> {
+    var hints = List<UInt8>.new()
+    // only the decorations field counts (flag 2): all of them, or none
+    for value in [2, 0, if on { 1 } else { 0 }, 0, 0] { put32(hints, value) }
+    let name = self.motif_hints
+    return self.property(name, name, 32, hints)
+  }
+
+  /// Ask for the inside of the window to have its top left corner at the screen pixel `x`, `y`; both may be
+  /// negative. The window manager may choose another place: the one the window gets arrives as a `Move` event.
+  fn move_to(mut self, x: Int, y: Int) -> Result<Int, String> {
+    if x < -32768 || y < -32768 || x > 32767 || y > 32767 { return Err("Window places must be -32768 to 32767") }
+    // WM_NORMAL_HINTS: the place is the program's (USPosition, PPosition) and it is that of the inside of the window,
+    // not of the frame (PWinGravity, StaticGravity)
+    var hints = List<UInt8>.new()
+    put32(hints, 517)
+    put32(hints, x + 4294967296)
+    put32(hints, y + 4294967296)
+    for i in 0..14 { put32(hints, 0) }
+    put32(hints, 10)
+    self.property(NORMAL_HINTS, SIZE_HINTS, 32, hints)?
+    var out = request(12, 0, 5)
+    put32(out, self.id)
+    put16(out, 3)
+    put16(out, 0)
+    put32(out, x + 4294967296)
+    put32(out, y + 4294967296)
+    return send(self.fd, out)
+  }
+
+  /// The screen pixel of the top left corner of the inside of the window, as the last `Move` of `poll_devices` said:
+  /// 0, 0 until one arrives. `poll` does not follow the position.
+  fn position(view self) -> (Int, Int) { return (self.x, self.y) }
+
+  /// What `x11.wait` needs to watch this window; take it again for every wait.
+  fn watch(view self) -> input.Watch {
+    let ready = !self.devices.is_empty() || !self.queue.is_empty() || !self.release.is_empty() || self.lost
+    return input.Watch { handle: self.fd, ready: ready }
+  }
+
+  fn moved(mut self, x: Int, y: Int) {
+    if x == self.x && y == self.y { return }
+    self.x = x
+    self.y = y
+    var event = input.device(input.Action.Move)
+    event.x = x
+    event.y = y
+    self.devices.push(move event)
+  }
+
+  // Where the window is on the screen, for an event that did not say.
+  fn find_position(mut self) -> Result<Int, String> {
+    self.lost = false
+    var out = request(40, 0, 4)
+    put32(out, self.id)
+    put32(out, self.setup.root)
+    put16(out, 0)
+    put16(out, 0)
+    send(self.fd, out)?
+    while true {
+      let data = packet(self.fd)?
+      let kind = byte_of(data, 0)
+      if kind == 0 {
+        // the window is gone: its Close event follows
+        let code = byte_of(data, 1)
+        if code == 3 || code == 9 { return Ok(0) }
+        return Err("X request {byte_of(data, 10)} failed with error {code}")
+      }
+      if kind == 1 {
+        self.moved(i16_at(data, 12), i16_at(data, 14))
+        return Ok(0)
+      }
+      self.translate(data)?
+    }
+    return Err("unreachable")
   }
 
   /// Let other programs drop files on the window: `poll_devices` then reports them as `Drop` events (`poll` does not).
@@ -1246,6 +1401,8 @@ impl Window {
       }
     } else if kind == MAPPING_NOTIFY && byte_of(data, 4) == 1 {
       self.load_keyboard()?
+    } else if kind == REPARENT_NOTIFY {
+      self.lost = true
     } else {
       match device_event(self.keyboard, data) {
         Some(made) => {
@@ -1261,6 +1418,15 @@ impl Window {
           if news { self.devices.push(move event) }
         }
         None => {}
+      }
+      if kind == CONFIGURE_NOTIFY {
+        // a window manager's own notice (the top bit) is in screen pixels; the server's is relative to the frame
+        if byte_of(data, 0) >= 128 {
+          self.lost = false
+          self.moved(i16_at(data, 16), i16_at(data, 18))
+        } else {
+          self.lost = true
+        }
       }
     }
     return Ok(kind)
@@ -1369,6 +1535,7 @@ impl Window {
       self.detailed = true
     }
     self.pump(if self.devices.is_empty() { timeout_ms } else { 0 })?
+    if self.lost { self.find_position()? }
     // a release whose repeat has not come with it is a release
     if !self.release.is_empty() && !readable(self.fd, 1) { self.flush_release() }
     var out = List<input.DeviceEvent>.new()
@@ -1470,8 +1637,34 @@ impl Window {
   fn present_scaled_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> {
     if self.width < 1 || self.height < 1 || self.width > 8192 || self.height > 8192 || w < 1 || h < 1 { return Ok(0) }
     if self.width == surface.width && self.height == surface.height { return self.present_area(surface, under, x, y, w, h) }
-    let shown = fit.place(self.width, self.height, surface.width, surface.height)
-    let area = shown.area(x, y, w, h, surface.width, surface.height)
+    return self.present_crop_area(surface, under, (0, 0, surface.width, surface.height), x, y, w, h)
+  }
+
+  /// Show the rectangle `part` of `surface` (left, top, width and height in its pixels) as the whole window: pixel
+  /// for pixel when the window has its size, else scaled with its proportions like `present_scaled`. Where the part
+  /// reaches outside the surface the window takes the color `under`.
+  fn present_crop(mut self, surface: view yolk.Surface, under: Int, part: (Int, Int, Int, Int)) -> Result<Int, String> {
+    if self.width < 1 || self.height < 1 || self.width > 8192 || self.height > 8192 || part.2 < 1 || part.3 < 1 { return Ok(0) }
+    let shown = fit.place(self.width, self.height, part.2, part.3)
+    let bars = [(0, 0, self.width, shown.top), (0, shown.top + shown.height, self.width, self.height - shown.top - shown.height), (0, shown.top, shown.left, shown.height), (shown.left + shown.width, shown.top, self.width - shown.left - shown.width, shown.height)]
+    for bar in bars {
+      self.fill(under, bar.0, bar.1, bar.2, bar.3)?
+    }
+    return self.present_crop_area(surface, under, part, part.0, part.1, part.2, part.3)
+  }
+
+  /// `present_crop` after a change of the rectangle `x`, `y`, `w`, `h` of the surface, in its pixels: only what it
+  /// alters in the window is sent, nothing when it does not touch `part`. So one damaged rectangle of a picture can
+  /// be given to every window that shows a part of it.
+  fn present_crop_area(mut self, surface: view yolk.Surface, under: Int, part: (Int, Int, Int, Int), x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> {
+    if self.width < 1 || self.height < 1 || self.width > 8192 || self.height > 8192 { return Ok(0) }
+    let from_x = x.max(part.0) - part.0
+    let from_y = y.max(part.1) - part.1
+    let to_x = (x + w).min(part.0 + part.2) - part.0
+    let to_y = (y + h).min(part.1 + part.3) - part.1
+    if w < 1 || h < 1 || to_x <= from_x || to_y <= from_y { return Ok(0) }
+    let shown = fit.place(self.width, self.height, part.2, part.3)
+    let area = shown.area(from_x, from_y, to_x - from_x, to_y - from_y, part.2, part.3)
     let width = area.2 - area.0
     let height = area.3 - area.1
     if width < 1 || height < 1 { return Ok(0) }
@@ -1484,12 +1677,18 @@ impl Window {
       while top < height {
         let strip = if rows < height - top { rows } else { height - top }
         self.image_header(buffer, width, strip, area.0, area.1 + top)
-        fit.render(surface, shown, under, area.0, area.1 + top, area.2, area.1 + top + strip, self.setup.blue_first, buffer + 24)
+        fit.render_part(surface, part, shown, under, area.0, area.1 + top, area.2, area.1 + top + strip, self.setup.blue_first, buffer + 24)
         send_raw(self.fd, buffer, 24 + strip * width * 4)?
         top = top + strip
       }
     }
     return Ok(height)
+  }
+
+  /// The pixel of the surface, as `present_crop` shows `part`, at the point `x`, `y` of the window.
+  fn crop_point(view self, part: (Int, Int, Int, Int), x: Int, y: Int) -> (Int, Int) {
+    let at = fit.place(self.width, self.height, part.2, part.3).point(x, y, part.2, part.3)
+    return (part.0 + at.0, part.1 + at.1)
   }
 
   /// The pixel of `surface`, as `present_scaled` shows it, at the point `x`, `y` of the window.

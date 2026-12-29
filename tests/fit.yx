@@ -35,3 +35,32 @@ test "a change of the picture covers the window pixels it can alter" {
   assert(dot.0 <= 960 && dot.2 >= 962 && dot.1 <= 540 && dot.3 >= 542)
   assert(dot.2 - dot.0 <= 6 && dot.3 - dot.1 <= 6)
 }
+
+test "a part of a picture is drawn without its neighbours, and nothing where the picture ends" {
+  var picture = yolk.new_surface(4, 4).unwrap()
+  // white everywhere but the two by two in the middle, which is red
+  for at in 0..16 {
+    let middle = (at % 4 == 1 || at % 4 == 2) && (at / 4 == 1 || at / 4 == 2)
+    picture.pixels.set(at * 4, 255.to_uint8())
+    picture.pixels.set(at * 4 + 1, (if middle { 0 } else { 255 }).to_uint8())
+    picture.pixels.set(at * 4 + 2, (if middle { 0 } else { 255 }).to_uint8())
+    picture.pixels.set(at * 4 + 3, 255.to_uint8())
+  }
+  let shown = fit.place(6, 6, 2, 2)
+  unsafe {
+    let out = __alloc(6 * 6 * 4)
+    defer __free(out)
+    fit.render_part(picture, (1, 1, 2, 2), shown, 0x00ff00, 0, 0, 6, 6, false, out)
+    for at in 0..36 {
+      assert(__load8(out + at * 4) == 255 && __load8(out + at * 4 + 1) == 0 && __load8(out + at * 4 + 2) == 0)
+    }
+    // one column and one row of the part are outside the picture: they take the color under
+    fit.render_part(picture, (-1, -1, 2, 2), shown, 0x00ff00, 0, 0, 6, 6, false, out)
+    assert(__load8(out) == 0 && __load8(out + 1) == 255 && __load8(out + 2) == 0)
+    let corner = 5 * 6 * 4 + 5 * 4
+    assert(__load8(out + corner) == 255 && __load8(out + corner + 1) == 255 && __load8(out + corner + 2) == 255)
+    // wholly outside
+    fit.render_part(picture, (10, 10, 2, 2), shown, 0x00ff00, 0, 0, 6, 6, false, out)
+    assert(__load8(out + corner) == 0 && __load8(out + corner + 1) == 255)
+  }
+}

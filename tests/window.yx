@@ -436,3 +436,18 @@ test "a release followed by a press at the same time is a held key" {
   assert(!x11.auto_repeat(release, server_event(2, 50, 500, 0, 0, 0)))
   assert(!x11.auto_repeat(release, server_event(4, 38, 500, 0, 0, 0)))
 }
+
+test "waiting on several things returns what is ready, and nothing after the time" {
+  let none = x11.wait(List<input.Watch>.new(), 1).unwrap()
+  assert(none.is_empty())
+  var watches = List<input.Watch>.new()
+  // the system ignores a negative descriptor number; one with events queued is ready without it
+  watches.push(input.watch(-1))
+  watches.push(input.Watch { handle: -1, ready: true })
+  let ready = x11.wait(watches, 60000).unwrap()
+  assert(ready.len() == 1 && ready.at(0) == 1)
+}
+
+test "a watched descriptor starts with nothing queued" {
+  assert(input.watch(7).handle == 7 && !input.watch(7).ready)
+}

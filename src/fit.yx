@@ -57,49 +57,69 @@ fn between(at: Int, shown: Int, size: Int) -> (Int, Int, Int) {
 /// address `out`: four bytes each, row after row, smoothed from the four nearest pixels of `surface`. Transparent
 /// parts take the color `under` (0xRRGGBB).
 pub fn render(surface: view yolk.Surface, shown: view Place, under: Int, left: Int, top: Int, right: Int, bottom: Int, blue_first: Bool, out: Int) {
+  render_part(surface, (0, 0, surface.width, surface.height), shown, under, left, top, right, bottom, blue_first, out)
+}
+
+/// `render` for one rectangle of the surface, `part` as left, top, width and height, shown at `shown`. Only pixels of
+/// the part are mixed. Where the part reaches outside the surface the window takes the color `under`.
+pub fn render_part(surface: view yolk.Surface, part: (Int, Int, Int, Int), shown: view Place, under: Int, left: Int, top: Int, right: Int, bottom: Int, blue_first: Bool, out: Int) {
   let under_red = under / 65536 % 256
   let under_green = under / 256 % 256
   let under_blue = under % 256
-  // the columns are the same for every row
+  // the pixels of the surface that the part has
+  let first_column = part.0.max(0)
+  let last_column = (part.0 + part.2).min(surface.width) - 1
+  let first_row = part.1.max(0)
+  let last_row = (part.1 + part.3).min(surface.height) - 1
+  // the columns are the same for every row; -1 marks one that the surface does not have
   var near = List<Int>.new()
   var far = List<Int>.new()
-  var part = List<Int>.new()
+  var mix = List<Int>.new()
   for x in left..right {
-    let column = between(x - shown.left, shown.width, surface.width)
-    near.push(column.0 * 4)
-    far.push(column.1 * 4)
-    part.push(column.2)
+    let column = between(x - shown.left, shown.width, part.2)
+    let nearest = part.0 + source(x - shown.left, shown.width, part.2)
+    let has = nearest >= first_column && nearest <= last_column
+    near.push(if has { (part.0 + column.0).max(first_column).min(last_column) * 4 } else { -1 })
+    far.push(if has { (part.0 + column.1).max(first_column).min(last_column) * 4 } else { -1 })
+    mix.push(column.2)
   }
   let red_at = if blue_first { 2 } else { 0 }
   var at = out
   for y in top..bottom {
-    let row = between(y - shown.top, shown.height, surface.height)
-    let upper = row.0 * surface.width * 4
-    let lower = row.1 * surface.width * 4
+    let row = between(y - shown.top, shown.height, part.3)
+    let nearest = part.1 + source(y - shown.top, shown.height, part.3)
+    let has = nearest >= first_row && nearest <= last_row
+    let upper = if has { (part.1 + row.0).max(first_row).min(last_row) * surface.width * 4 } else { 0 }
+    let lower = if has { (part.1 + row.1).max(first_row).min(last_row) * surface.width * 4 } else { 0 }
     let down = row.2
     for i in 0..right - left {
-      let a = upper + near.at(i)
-      let b = upper + far.at(i)
-      let c = lower + near.at(i)
-      let d = lower + far.at(i)
-      let across = part.at(i)
-      let wa = (256 - across) * (256 - down)
-      let wb = across * (256 - down)
-      let wc = (256 - across) * down
-      let wd = across * down
-      var alpha = 255
-      let solid = surface.pixels.at(a + 3).to_int() == 255 && surface.pixels.at(d + 3).to_int() == 255
-      if !solid {
-        alpha = (surface.pixels.at(a + 3).to_int() * wa + surface.pixels.at(b + 3).to_int() * wb + surface.pixels.at(c + 3).to_int() * wc + surface.pixels.at(d + 3).to_int() * wd) / 65536
-      }
-      var red = (surface.pixels.at(a).to_int() * wa + surface.pixels.at(b).to_int() * wb + surface.pixels.at(c).to_int() * wc + surface.pixels.at(d).to_int() * wd) / 65536
-      var green = (surface.pixels.at(a + 1).to_int() * wa + surface.pixels.at(b + 1).to_int() * wb + surface.pixels.at(c + 1).to_int() * wc + surface.pixels.at(d + 1).to_int() * wd) / 65536
-      var blue = (surface.pixels.at(a + 2).to_int() * wa + surface.pixels.at(b + 2).to_int() * wb + surface.pixels.at(c + 2).to_int() * wc + surface.pixels.at(d + 2).to_int() * wd) / 65536
-      if alpha != 255 {
-        let keep = 255 - alpha
-        red = red + under_red * keep / 255
-        green = green + under_green * keep / 255
-        blue = blue + under_blue * keep / 255
+      var red = under_red
+      var green = under_green
+      var blue = under_blue
+      if has && near.at(i) >= 0 {
+        let a = upper + near.at(i)
+        let b = upper + far.at(i)
+        let c = lower + near.at(i)
+        let d = lower + far.at(i)
+        let across = mix.at(i)
+        let wa = (256 - across) * (256 - down)
+        let wb = across * (256 - down)
+        let wc = (256 - across) * down
+        let wd = across * down
+        var alpha = 255
+        let solid = surface.pixels.at(a + 3).to_int() == 255 && surface.pixels.at(d + 3).to_int() == 255
+        if !solid {
+          alpha = (surface.pixels.at(a + 3).to_int() * wa + surface.pixels.at(b + 3).to_int() * wb + surface.pixels.at(c + 3).to_int() * wc + surface.pixels.at(d + 3).to_int() * wd) / 65536
+        }
+        red = (surface.pixels.at(a).to_int() * wa + surface.pixels.at(b).to_int() * wb + surface.pixels.at(c).to_int() * wc + surface.pixels.at(d).to_int() * wd) / 65536
+        green = (surface.pixels.at(a + 1).to_int() * wa + surface.pixels.at(b + 1).to_int() * wb + surface.pixels.at(c + 1).to_int() * wc + surface.pixels.at(d + 1).to_int() * wd) / 65536
+        blue = (surface.pixels.at(a + 2).to_int() * wa + surface.pixels.at(b + 2).to_int() * wb + surface.pixels.at(c + 2).to_int() * wc + surface.pixels.at(d + 2).to_int() * wd) / 65536
+        if alpha != 255 {
+          let keep = 255 - alpha
+          red = red + under_red * keep / 255
+          green = green + under_green * keep / 255
+          blue = blue + under_blue * keep / 255
+        }
       }
       unsafe {
         __store8(at + red_at, red)

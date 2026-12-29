@@ -50,13 +50,16 @@ pub fn resize(width: Int, height: Int) -> Input {
 }
 
 /// What happened in a `DeviceEvent`.
-pub enum Action { PointerDown, PointerMove, PointerUp, Wheel, KeyDown, KeyUp, Resize, Expose, Close, FocusLost, Drop }
+pub enum Action { PointerDown, PointerMove, PointerUp, Wheel, KeyDown, KeyUp, Resize, Expose, Close, FocusLost, Drop, Move }
 
 /// One event of `x11.Window.poll_devices`, for programs that need the devices themselves (a remote desktop, an
 /// emulator) rather than what a widget does with them.
 ///
 /// A `Drop` is files dragged from another program and released on the window, after `Window.accept_files`: `x`, `y` say
 /// where and `text` holds their absolute paths, one per line.
+///
+/// A `Move` is the window at another place: `x`, `y` are the screen pixel of the top left corner of its inside. It
+/// arrives whoever moved it, the user, the window manager or `Window.move_to`.
 ///
 /// `button` is 1 left, 2 middle, 3 right, 8 back, 9 forward (0 when the event is not a button). `rows` and `columns`
 /// are the turn of the wheel, negative towards the top and the left. For keys, `code` is the X key code of the physical
@@ -85,3 +88,10 @@ pub struct DeviceEvent {
 pub fn device(action: Action) -> DeviceEvent {
   return DeviceEvent { action: action, x: 0, y: 0, width: 0, height: 0, button: 0, rows: 0, columns: 0, code: 0, key: String.new(), text: String.new(), repeat: false, ctrl: false, alt: false, shift: false, super_key: false }
 }
+
+/// One thing `x11.wait` or `win32.wait` waits on: a window, as its `watch` method describes it, or on Linux any
+/// descriptor. `ready` says there is something to read already, so the wait must not sleep.
+pub struct Watch { handle: Int, ready: Bool }
+
+/// Watch a descriptor of the program's own, such as a socket, beside its windows. Linux only.
+pub fn watch(handle: Int) -> Watch { return Watch { handle: handle, ready: false } }

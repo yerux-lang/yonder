@@ -122,6 +122,10 @@ the right Alt key of some layouts `AltGr`; here it is `AltRight`, and AltGr also
 A program that imports it builds for Windows only, with a compiler that imports system DLLs (Yerux
 3.13.0 or newer).
 
+`clipboard`, `set_clipboard` and `accept_files` are there too, with the same limit of 1 MiB. Lines of clipboard text end
+in "\n" for the program and go to Windows as "\r\n". `Drop` text holds paths as Windows writes them (`C:\...`). A
+program run as administrator gets no drops from programs that are not.
+
 - There is no `window.run` for widgets on Windows yet.
 - While the user drags a border or the title bar, Windows runs its own loop: `poll_devices` returns when the button is
   released.

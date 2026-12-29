@@ -5,6 +5,8 @@
 - `yonder.x11` and `yonder.win32` windows draw a surface scaled to their size with its proportions kept:
   `present_scaled`, `present_scaled_area` for a part that changed, and `surface_point` for the pointer. The new
   `yonder.fit` module holds the arithmetic.
+- `yonder.win32.Window` has `clipboard()`, `set_clipboard(text)` and `accept_files()` with `input.Action.Drop`, the same
+  calls as `yonder.x11`. Clipboard text ends its lines in "\n" for the program and in "\r\n" on the Windows clipboard.
 
 ## 1.6.1
 

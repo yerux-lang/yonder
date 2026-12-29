@@ -28,3 +28,24 @@ jobs:
           path: |
             examples/*/golden/*.svg
             examples/*/golden/*.ascii
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - name: Install Yerux
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=yerux-self-3.13.0-windows-x86_64
+          gh release download v3.13.0 -R yerux-lang/yerux -p "$name.zip*"
+          sha256sum -c "$name.zip.sha256"
+          7z x -ocompiler "$name.zip" > /dev/null
+          dirname "$(find "$PWD/compiler" -name yerux.exe | head -1)" >> "$GITHUB_PATH"
+      - name: Open a window, post input to it and read its pixels
+        shell: bash
+        run: |
+          yerux.exe build tools/win32_check.yx -o win32-check.exe
+          ./win32-check.exe

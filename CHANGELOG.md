@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0
+
+- `yonder.win32`, a native window on Windows over user32 and gdi32: `open`, `present`, `present_area`, `poll_devices`,
+  `resize` and `set_title`, with the same `input.DeviceEvent` values as `yonder.x11`. It needs Yerux 3.13.0 or newer;
+  there is no `window.run` for widgets on Windows yet.
+
 ## 1.5.0
 
 - `yonder.x11.Window.accept_files()` lets other programs drop files on the window: `poll_devices` reports

@@ -104,6 +104,21 @@ Files dragged from a file manager (the XDND protocol) arrive as `input.Action.Dr
 reported: other schemes, bad escapes, names with a line break and names that are not UTF-8 are left out. `poll` does
 not report drops.
 
+## On Windows
+
+`yonder.win32` is the same window over user32 and gdi32: `open`, `present`, `present_area`, `poll_devices`, `resize`
+and `set_title`, with the same `input.DeviceEvent` values, so a program picks the module for its system and the rest of
+its code is shared. `code` is the X key code of the physical key on both, and `key` the same names (the X module calls
+the right Alt key of some layouts `AltGr`; here it is `AltRight`, and AltGr also reports Control, as Windows sends it).
+A program that imports it builds for Windows only, with a compiler that imports system DLLs (Yerux
+3.13.0 or newer).
+
+- There is no `window.run` for widgets on Windows yet.
+- While the user drags a border or the title bar, Windows runs its own loop: `poll_devices` returns when the button is
+  released.
+- Closing the window (its button, Alt+F4) only reports `Close`; the window goes when it is dropped.
+- The keyboard is not grabbed, so Alt+Tab and the Windows key combinations do not arrive.
+
 ## Limits
 
 - A text field has no caret or selection and is not wired to the clipboard; `textwork.Editor` is not wired to the keyboard by `run`.

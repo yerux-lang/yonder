@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: yerux-lang/yerux
-          ref: 215bf4676ebdbffbd7c8787356cea22560f498e5
+          ref: e298cf7b28d1eeaed2a6c88ad956d0fb35bc9804
           fetch-depth: 0
       - run: bash tools/build_windows_selfhost.sh target/yerux-windows-x64
       - uses: actions/upload-artifact@v4

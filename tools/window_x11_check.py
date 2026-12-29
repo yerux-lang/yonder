@@ -266,6 +266,11 @@ def devices(demo, display):
         screen.move(700, 500)
         out.expect("ready")
 
+        drop_files(screen, window, out,
+                   b"# comment\r\nfile:///tmp/a%20file.txt\r\nhttp://example.com/x\r\nfile://host/tmp/%C3%B1\r\n",
+                   ["drop 30,40 [/tmp/a file.txt", "/tmp/\u00f1]"])
+        drop_files(screen, window, out, b"http://example.com/only\r\n", [])
+
         screen.move(10, 20)  # no button held
         out.expect("move 10,20")
         for button in (1, 2, 3, 8, 9):
@@ -369,6 +374,61 @@ def read_selection(screen, target=None, timeout=10):
             if value:
                 x.XFree(value)
             x.XDestroyWindow(d, window)
+
+
+def drop_files(screen, window, out, uris, expected):
+    x, d = screen.x, screen.d
+    x.XInternAtom.restype = C.c_ulong
+    atom = {name: x.XInternAtom(d, name.encode(), 0) for name in (
+        "XdndAware", "XdndEnter", "XdndPosition", "XdndStatus", "XdndDrop", "XdndFinished", "XdndSelection",
+        "XdndActionCopy", "text/uri-list")}
+    source = x.XCreateSimpleWindow(d, screen.root, 0, 0, 1, 1, 0, 0, 0)
+    x.XSetSelectionOwner(d, atom["XdndSelection"], source, 0)
+
+    def send(kind, *words):
+        event = C.create_string_buffer(192)
+        struct.pack_into("<i", event, 0, 33)
+        struct.pack_into("<QQQi4x5q", event, 24, d, window, atom[kind], 32, *(list(words) + [0] * 5)[:5])
+        x.XSendEvent(d, window, 0, 0, C.cast(event, C.POINTER(Event)))
+        x.XFlush(d)
+
+    def answer(kind):
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            if not x.XPending(d):
+                time.sleep(0.01)
+                continue
+            event = C.create_string_buffer(192)
+            x.XNextEvent(d, event)
+            event_type = struct.unpack_from("<i", event, 0)[0]
+            if event_type == 30:
+                request = C.cast(event, C.POINTER(SelectionRequestEvent)).contents
+                data = C.create_string_buffer(uris, len(uris))
+                x.XChangeProperty(d, request.requestor, request.property, request.target, 8, 0, data, len(uris))
+                reply = C.create_string_buffer(192)
+                answer_event = C.cast(reply, C.POINTER(SelectionEvent)).contents
+                answer_event.type, answer_event.send_event, answer_event.display = 31, 1, d
+                answer_event.requestor, answer_event.selection = request.requestor, request.selection
+                answer_event.target, answer_event.property = request.target, request.property
+                answer_event.time = request.time
+                x.XSendEvent(d, request.requestor, 0, 0, C.cast(reply, C.POINTER(Event)))
+                x.XFlush(d)
+            elif event_type == 33 and struct.unpack_from("<Q", event, 40)[0] == atom[kind]:
+                return struct.unpack_from("<5q", event, 56)
+        raise AssertionError("no " + kind)
+
+    origin_x, origin_y, child = C.c_int(), C.c_int(), C.c_ulong()
+    x.XTranslateCoordinates(d, window, screen.root, 0, 0, C.byref(origin_x), C.byref(origin_y), C.byref(child))
+    send("XdndEnter", source, 5 << 24, atom["text/uri-list"])
+    send("XdndPosition", source, 0, ((origin_x.value + 30) << 16) | (origin_y.value + 40), 0, atom["XdndActionCopy"])
+    status = answer("XdndStatus")
+    assert status[0] == window and status[1] == 1 and status[4] == atom["XdndActionCopy"], status
+    send("XdndDrop", source, 0, 0)
+    finished = answer("XdndFinished")
+    assert finished[1] == (1 if expected else 0), finished
+    for line in expected:
+        out.expect(line)
+    x.XDestroyWindow(d, source)
 
 
 def clipboard(demo, display):

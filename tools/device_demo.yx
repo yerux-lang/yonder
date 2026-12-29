@@ -19,6 +19,7 @@ fn held(event: view input.DeviceEvent) -> String {
 
 fn run() -> Result<Int, String> {
   var window = x11.open("Yonder device demo", 320, 240)?
+  let _ = window.accept_files()?
   var surface = yolk.new_surface(8, 8)?
   var width = 320
   var height = 240
@@ -52,6 +53,7 @@ fn run() -> Result<Int, String> {
         }
         input.Action.Close => { return Ok(0) }
         input.Action.FocusLost => {}
+        input.Action.Drop => { say("drop {event.x},{event.y} [{event.text}]") }
       }
     }
   }

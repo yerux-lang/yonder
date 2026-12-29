@@ -91,6 +91,19 @@ waiting up to two seconds for its owner; it returns an empty string when there i
 does not answer, offers no UTF-8 text or the text exceeds 1 MiB. Another program taking the selection releases this
 window's ownership.
 
+## Dropped files
+
+```yerux
+screen.accept_files()?            // once, after opening
+for event in screen.poll_devices(16)? {
+  // a Drop: `x`, `y` say where, `text` holds the absolute paths, one per line
+}
+```
+
+Files dragged from a file manager (the XDND protocol) arrive as `input.Action.Drop`. Only local `file:` entries are
+reported: other schemes, bad escapes, names with a line break and names that are not UTF-8 are left out. `poll` does
+not report drops.
+
 ## Limits
 
 - A text field has no caret or selection and is not wired to the clipboard; `textwork.Editor` is not wired to the keyboard by `run`.

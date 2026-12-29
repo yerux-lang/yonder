@@ -26,6 +26,18 @@ const EVENT_MASK: Int = 0x22a00f
 // and PointerMotion, for `poll_devices`: moves with no button held
 const DEVICE_MASK: Int = 0x22a04f
 const CLIPBOARD_LIMIT: Int = 1048576
+// places in `Window.xdnd`, the atoms of the drag and drop protocol
+const XDND_AWARE: Int = 0
+const XDND_ENTER: Int = 1
+const XDND_POSITION: Int = 2
+const XDND_STATUS: Int = 3
+const XDND_LEAVE: Int = 4
+const XDND_DROP: Int = 5
+const XDND_FINISHED: Int = 6
+const XDND_SELECTION: Int = 7
+const XDND_COPY: Int = 8
+const XDND_URIS: Int = 9
+const XDND_PROPERTY: Int = 10
 // predefined atoms ATOM and STRING
 const ATOM: Int = 4
 const STRING: Int = 31
@@ -103,8 +115,7 @@ fn valid_utf8(data: view List<UInt8>) -> Bool {
     var need = 0
     var low = 0x80
     var high = 0xbf
-    if first >= 0xc2 && first <= 0xdf { need = 1 }
-    else if first >= 0xe0 && first <= 0xef {
+    if first >= 0xc2 && first <= 0xdf { need = 1 } else if first >= 0xe0 && first <= 0xef {
       need = 2
       if first == 0xe0 { low = 0xa0 }
       if first == 0xed { high = 0x9f }
@@ -125,6 +136,62 @@ fn valid_utf8(data: view List<UInt8>) -> Bool {
     i = i + need + 1
   }
   return true
+}
+
+fn hex_value(byte: Int) -> Int {
+  if byte >= 48 && byte <= 57 { return byte - 48 }
+  if byte >= 65 && byte <= 70 { return byte - 55 }
+  if byte >= 97 && byte <= 102 { return byte - 87 }
+  return -1
+}
+
+// The path of one `file:` line of a URI list, empty for anything else: another scheme, a bad escape, a path with a
+// NUL or a line break, or bytes that are not UTF-8.
+fn uri_path(data: view List<UInt8>, from: Int, to: Int) -> String {
+  let scheme = bytes_of(String.from("file://"))
+  if to - from <= scheme.len() { return String.new() }
+  for i in 0..scheme.len() {
+    if byte_of(data, from + i) != byte_of(scheme, i) { return String.new() }
+  }
+  var at = from + scheme.len()
+  // skip the host name, up to the slash that starts the path
+  while at < to && byte_of(data, at) != 47 { at = at + 1 }
+  var path = List<UInt8>.new()
+  while at < to {
+    var byte = byte_of(data, at)
+    if byte == 37 {
+      if at + 2 >= to { return String.new() }
+      let high = hex_value(byte_of(data, at + 1))
+      let low = hex_value(byte_of(data, at + 2))
+      if high < 0 || low < 0 { return String.new() }
+      byte = high * 16 + low
+      at = at + 2
+    }
+    if byte == 0 || byte == 10 || byte == 13 { return String.new() }
+    path.push(byte.to_uint8())
+    at = at + 1
+  }
+  if !valid_utf8(path) { return String.new() }
+  var text = String.new()
+  for i in 0..path.len() { text.push_byte(byte_of(path, i)) }
+  return move text
+}
+
+/// The local paths of a `text/uri-list`, one per line of the answer; what is not a local file is left out.
+pub fn uri_paths(data: view List<UInt8>) -> String {
+  var out = String.new()
+  var from = 0
+  for i in 0..data.len() + 1 {
+    let byte = if i < data.len() { byte_of(data, i) } else { 10 }
+    if byte != 10 && byte != 13 && byte != 0 { continue }
+    let path = uri_path(data, from, i)
+    if path.len() > 0 {
+      if out.len() > 0 { out.push_str("\n") }
+      out.push_str(path)
+    }
+    from = i + 1
+  }
+  return move out
 }
 
 /// The cookie for display `number` on `host` from the bytes of an authority file, empty when none applies.
@@ -208,8 +275,13 @@ pub fn parse_setup(data: view List<UInt8>) -> Result<Setup, String> {
         let red = u32_at(data, at + 8)
         if red != 0xff0000 && red != 0xff { return Err("Unsupported X visual (red mask {red})") }
         return Ok(Setup {
-          id_base: u32_at(data, 4), id_mask: u32_at(data, 8), max_request: u16_at(data, 18),
-          min_keycode: byte_of(data, 26), max_keycode: byte_of(data, 27), root: root, depth: depth,
+          id_base: u32_at(data, 4),
+          id_mask: u32_at(data, 8),
+          max_request: u16_at(data, 18),
+          min_keycode: byte_of(data, 26),
+          max_keycode: byte_of(data, 27),
+          root: root,
+          depth: depth,
           blue_first: red == 0xff0000,
         })
       }
@@ -274,12 +346,7 @@ fn pick(base: Int, pairs: view List<Int>) -> Int {
 /// The Latin-1 letter that `base` makes with the dead accent `accent`, or 0 when there is none.
 pub fn compose(accent: Int, base: Int) -> Int {
   var table = List<Int>.new()
-  if accent == 0xb4 { for v in [97, 225, 65, 193, 101, 233, 69, 201, 105, 237, 73, 205, 111, 243, 79, 211, 117, 250, 85, 218, 121, 253, 89, 221] { table.push(v) } }
-  else if accent == 0x60 { for v in [97, 224, 65, 192, 101, 232, 69, 200, 105, 236, 73, 204, 111, 242, 79, 210, 117, 249, 85, 217] { table.push(v) } }
-  else if accent == 0x5e { for v in [97, 226, 65, 194, 101, 234, 69, 202, 105, 238, 73, 206, 111, 244, 79, 212, 117, 251, 85, 219] { table.push(v) } }
-  else if accent == 0x7e { for v in [97, 227, 65, 195, 110, 241, 78, 209, 111, 245, 79, 213] { table.push(v) } }
-  else if accent == 0xa8 { for v in [97, 228, 65, 196, 101, 235, 69, 203, 105, 239, 73, 207, 111, 246, 79, 214, 117, 252, 85, 220, 121, 255] { table.push(v) } }
-  else if accent == 0xb8 { for v in [99, 231, 67, 199] { table.push(v) } }
+  if accent == 0xb4 { for v in [97, 225, 65, 193, 101, 233, 69, 201, 105, 237, 73, 205, 111, 243, 79, 211, 117, 250, 85, 218, 121, 253, 89, 221] { table.push(v) } } else if accent == 0x60 { for v in [97, 224, 65, 192, 101, 232, 69, 200, 105, 236, 73, 204, 111, 242, 79, 210, 117, 249, 85, 217] { table.push(v) } } else if accent == 0x5e { for v in [97, 226, 65, 194, 101, 234, 69, 202, 105, 238, 73, 206, 111, 244, 79, 212, 117, 251, 85, 219] { table.push(v) } } else if accent == 0x7e { for v in [97, 227, 65, 195, 110, 241, 78, 209, 111, 245, 79, 213] { table.push(v) } } else if accent == 0xa8 { for v in [97, 228, 65, 196, 101, 235, 69, 203, 105, 239, 73, 207, 111, 246, 79, 214, 117, 252, 85, 220, 121, 255] { table.push(v) } } else if accent == 0xb8 { for v in [99, 231, 67, 199] { table.push(v) } }
   return pick(base, table)
 }
 
@@ -344,8 +411,7 @@ pub fn selected_sym(board: view Keyboard, code: Int, state: Int) -> Int {
   let lock = state / 2 % 2 == 1
   let group = state / 8192 % 4
   var base = 0
-  if state / 128 % 2 == 1 && keysym(board, code, 4) != 0 { base = 4 }
-  else if group == 1 && keysym(board, code, 2) != 0 { base = 2 }
+  if state / 128 % 2 == 1 && keysym(board, code, 4) != 0 { base = 4 } else if group == 1 && keysym(board, code, 2) != 0 { base = 2 }
   let plain = keysym(board, code, base)
   var shifted = keysym(board, code, base + 1)
   if shifted == 0 { shifted = upper(plain) }
@@ -369,9 +435,7 @@ pub fn key_input(board: view Keyboard, code: Int, state: Int) -> input.Input {
     result.text.push_char(Char.from_int(typed))
     let unshifted = character(keysym(board, code, 0))
     let named = if unshifted != 0 { unshifted } else { typed }
-    if named == 32 { result.key = String.from("Space") }
-    else if named == 43 { result.key = String.from("Plus") }
-    else {
+    if named == 32 { result.key = String.from("Space") } else if named == 43 { result.key = String.from("Plus") } else {
       var name = String.new()
       name.push_char(Char.from_int(named))
       result.key = move name
@@ -500,6 +564,12 @@ pub struct Window {
   clip_text: String,
   owns_clipboard: Bool,
   big_requests: Bool,
+  // the atoms of the drag protocol, see XDND_AWARE
+  xdnd: List<Int>,
+  drag_source: Int,
+  drag_files: Bool,
+  drag_x: Int,
+  drag_y: Int,
   keyboard: Keyboard,
   queue: List<input.Input>,
   pending: Int,
@@ -613,7 +683,7 @@ fn packet(fd: Int) -> Result<List<UInt8>, String> {
   return Ok(move data)
 }
 
-fn connect(address: view Address) -> Result<(Int, Setup), String> {
+fn connect(address: view Address) -> Result < (Int, Setup), String > {
   var authority = env.get("XAUTHORITY").unwrap_or("")
   if authority.is_empty() {
     let home = env.get("HOME").unwrap_or("")
@@ -692,17 +762,39 @@ pub fn open_on(display: view String, title: view String, width: Int, height: Int
   var window = Window {
     fd: link.0,
     setup: Setup {
-      id_base: link.1.id_base, id_mask: link.1.id_mask, max_request: link.1.max_request,
-      min_keycode: link.1.min_keycode, max_keycode: link.1.max_keycode, root: link.1.root,
-      depth: link.1.depth, blue_first: link.1.blue_first,
+      id_base: link.1.id_base,
+      id_mask: link.1.id_mask,
+      max_request: link.1.max_request,
+      min_keycode: link.1.min_keycode,
+      max_keycode: link.1.max_keycode,
+      root: link.1.root,
+      depth: link.1.depth,
+      blue_first: link.1.blue_first,
     },
-    id: link.1.id_base, gc: 0, protocols: 0, delete_atom: 0,
-    clipboard_selection: 0, utf8_atom: 0, targets_atom: 0, clipboard_property: 0,
-    clip_text: String.new(), owns_clipboard: false, big_requests: false,
+    id: link.1.id_base,
+    gc: 0,
+    protocols: 0,
+    delete_atom: 0,
+    clipboard_selection: 0,
+    utf8_atom: 0,
+    targets_atom: 0,
+    clipboard_property: 0,
+    clip_text: String.new(),
+    owns_clipboard: false,
+    big_requests: false,
+    xdnd: List<Int>.new(),
+    drag_source: 0,
+    drag_files: false,
+    drag_x: 0,
+    drag_y: 0,
     keyboard: Keyboard { first: 8, per: 0, syms: List<Int>.new() },
     pending: 0,
-    queue: List<input.Input>.new(), detailed: false, devices: List<input.DeviceEvent>.new(),
-    release: List<List<UInt8>>.new(), width: width, height: height,
+    queue: List<input.Input>.new(),
+    detailed: false,
+    devices: List<input.DeviceEvent>.new(),
+    release: List<List<UInt8>>.new(),
+    width: width,
+    height: height,
   }
   window.enable_big_requests()?
   window.create(title)?
@@ -735,6 +827,7 @@ impl Window {
     self.utf8_atom = self.atom("UTF8_STRING")?
     self.targets_atom = self.atom("TARGETS")?
     self.clipboard_property = self.atom("YONDER_CLIPBOARD")?
+    self.drag_atoms()?
     var delete = List<UInt8>.new()
     put32(delete, self.delete_atom)
     self.property(self.protocols, 4, 32, delete)?
@@ -871,6 +964,154 @@ impl Window {
     return Ok(sent)
   }
 
+  /// Let other programs drop files on the window: `poll_devices` then reports them as `Drop` events (`poll` does not).
+  fn accept_files(mut self) -> Result<Int, String> {
+    var version = List<UInt8>.new()
+    put32(version, 5)
+    let aware = self.xdnd.at(XDND_AWARE)
+    return self.property(aware, ATOM, 32, version)
+  }
+
+  // Asked for while the window opens: a reply awaited later would take events meant for the first poll.
+  fn drag_atoms(mut self) -> Result<Int, String> {
+    var atoms = List<Int>.new()
+    atoms.push(self.atom("XdndAware")?)
+    atoms.push(self.atom("XdndEnter")?)
+    atoms.push(self.atom("XdndPosition")?)
+    atoms.push(self.atom("XdndStatus")?)
+    atoms.push(self.atom("XdndLeave")?)
+    atoms.push(self.atom("XdndDrop")?)
+    atoms.push(self.atom("XdndFinished")?)
+    atoms.push(self.atom("XdndSelection")?)
+    atoms.push(self.atom("XdndActionCopy")?)
+    atoms.push(self.atom("text/uri-list")?)
+    atoms.push(self.atom("YONDER_DROP")?)
+    self.xdnd = move atoms
+    return Ok(0)
+  }
+
+  // Answer the program that drags: `first` and `action` are the words of XdndStatus or XdndFinished.
+  fn tell_source(mut self, message: Int, first: Int, action: Int) -> Result<Int, String> {
+    let source = self.drag_source
+    var out = request(25, 0, 11)
+    put32(out, source)
+    put32(out, 0)
+    put8(out, CLIENT_MESSAGE)
+    put8(out, 32)
+    put16(out, 0)
+    put32(out, source)
+    put32(out, message)
+    put32(out, self.id)
+    put32(out, first)
+    if message == self.xdnd.at(XDND_STATUS) {
+      put32(out, 0)
+      put32(out, 0)
+      put32(out, action)
+    } else {
+      put32(out, action)
+      put32(out, 0)
+      put32(out, 0)
+    }
+    return send(self.fd, out)
+  }
+
+  // Where a point of the screen falls in the window.
+  fn to_window(mut self, x: Int, y: Int) -> Result<Int, String> {
+    var out = request(40, 0, 4)
+    put32(out, self.setup.root)
+    put32(out, self.id)
+    put16(out, x)
+    put16(out, y)
+    send(self.fd, out)?
+    let data = self.reply()?
+    self.drag_x = i16_at(data, 12)
+    self.drag_y = i16_at(data, 14)
+    return Ok(0)
+  }
+
+  // A client message of a drag; false when it is something else.
+  fn drag_message(mut self, data: view List<UInt8>) -> Result<Bool, String> {
+    let message = u32_at(data, 8)
+    let source = u32_at(data, 12)
+    if message == self.xdnd.at(XDND_ENTER) {
+      self.drag_source = source
+      // with more than three types (bit 0) the list is on the source: ask for the files and see
+      self.drag_files = u32_at(data, 16) % 2 == 1
+      for i in 0..3 {
+        if u32_at(data, 20 + i * 4) == self.xdnd.at(XDND_URIS) { self.drag_files = true }
+      }
+      return Ok(true)
+    }
+    if message == self.xdnd.at(XDND_POSITION) {
+      if source != self.drag_source { return Ok(true) }
+      let point = u32_at(data, 20)
+      self.to_window(point / 65536, point % 65536)?
+      let status = self.xdnd.at(XDND_STATUS)
+      let copy = if self.drag_files { self.xdnd.at(XDND_COPY) } else { 0 }
+      self.tell_source(status, if self.drag_files { 1 } else { 0 }, copy)?
+      return Ok(true)
+    }
+    if message == self.xdnd.at(XDND_LEAVE) {
+      if source == self.drag_source { self.drag_source = 0 }
+      return Ok(true)
+    }
+    if message == self.xdnd.at(XDND_DROP) {
+      if source != self.drag_source { return Ok(true) }
+      if !self.drag_files {
+        self.finish_drag(false)?
+        return Ok(true)
+      }
+      var out = request(24, 0, 6)
+      put32(out, self.id)
+      put32(out, self.xdnd.at(XDND_SELECTION))
+      put32(out, self.xdnd.at(XDND_URIS))
+      put32(out, self.xdnd.at(XDND_PROPERTY))
+      put32(out, u32_at(data, 20))
+      send(self.fd, out)?
+      return Ok(true)
+    }
+    return Ok(false)
+  }
+
+  fn finish_drag(mut self, taken: Bool) -> Result<Int, String> {
+    let finished = self.xdnd.at(XDND_FINISHED)
+    let copy = if taken { self.xdnd.at(XDND_COPY) } else { 0 }
+    let sent = self.tell_source(finished, if taken { 1 } else { 0 }, copy)?
+    self.drag_source = 0
+    return Ok(sent)
+  }
+
+  // The files of a drop have arrived in the property (0: the source could not give them).
+  fn take_drop(mut self, property: Int) -> Result<Int, String> {
+    if self.drag_source == 0 { return Ok(0) }
+    var paths = String.new()
+    if property != 0 {
+      var out = request(20, 1, 6)
+      put32(out, self.id)
+      put32(out, property)
+      put32(out, 0)
+      put32(out, 0)
+      put32(out, CLIPBOARD_LIMIT / 4)
+      send(self.fd, out)?
+      let data = self.reply()?
+      let count = u32_at(data, 16)
+      if byte_of(data, 1) == 8 && u32_at(data, 12) == 0 && 32 + count <= data.len() {
+        var bytes = List<UInt8>.new()
+        for i in 0..count { bytes.push(data.at(32 + i)) }
+        paths = uri_paths(bytes)
+      }
+    }
+    let taken = paths.len() > 0
+    if taken && self.detailed {
+      var event = input.device(input.Action.Drop)
+      event.x = self.drag_x
+      event.y = self.drag_y
+      event.text = move paths
+      self.devices.push(move event)
+    }
+    return self.finish_drag(taken)
+  }
+
   fn read_property(mut self, property: Int) -> Result<String, String> {
     var out = request(20, 1, 6)
     put32(out, self.id)
@@ -929,7 +1170,7 @@ impl Window {
           let property = u32_at(data, 20)
           if property == 0 { return Ok(String.new()) }
           return self.read_property(property)
-        }
+          }
       } else {
         self.translate(data)?
       }
@@ -1038,7 +1279,15 @@ impl Window {
       }
       return Ok(kind)
     }
-    if kind == SELECTION_NOTIFY { return Ok(kind) }
+    if kind == SELECTION_NOTIFY {
+      if u32_at(data, 12) == self.xdnd.at(XDND_SELECTION) {
+        self.take_drop(u32_at(data, 20))?
+      }
+      return Ok(kind)
+    }
+    if kind == CLIENT_MESSAGE {
+      if self.drag_message(data)? { return Ok(kind) }
+    }
     if self.detailed { return self.translate_device(data) }
     let detail = byte_of(data, 1)
     if kind == KEY_PRESS {

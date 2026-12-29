@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `yonder.x11.Window.accept_files()` lets other programs drop files on the window: `poll_devices` reports
+  `input.Action.Drop` with the local paths in `text`, one per line. A `match` over every `input.Action` needs the new arm.
 - `yonder.x11.Window.set_clipboard(text)` and `Window.clipboard()` use the X11 `CLIPBOARD` selection for UTF-8 text,
   up to 1 MiB. The window answers `SelectionRequest` events for its text while it lives and its events are read;
   `clipboard()` returns empty when no owner or no text, and large transfers use `BIG-REQUESTS` when available.

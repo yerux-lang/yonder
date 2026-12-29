@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.1
+
+- `yonder.win32` windows have their title bar buttons and can be minimised, maximised and resized: they were created
+  with only the caption and visible styles.
+
 ## 1.6.0
 
 - `yonder.win32`, a native window on Windows over user32 and gdi32: `open`, `present`, `present_area`, `poll_devices`,

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.0
+
+- `yonder.x11.open_hidden()` connects a window that is never shown, for a program with nothing to draw that uses the
+  clipboard.
+
 ## 1.10.0
 
 - `yonder.win32` reports `input.Action.Close` when the close button of the title bar is released, not when it is

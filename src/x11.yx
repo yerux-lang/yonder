@@ -779,15 +779,23 @@ pub fn open_bare(title: view String, width: Int, height: Int) -> Result<Window, 
   return open_framed(title, width, height, false)
 }
 
+/// A window that is never shown, for a program with nothing to draw that uses the clipboard: `set_clipboard` and
+/// `clipboard` work as in any other, and `poll_devices` has to be called for it to answer those who paste.
+pub fn open_hidden() -> Result<Window, String> {
+  let display = env.get("DISPLAY").unwrap_or("")
+  if display.is_empty() { return Err("DISPLAY is not set: there is no X server to connect to") }
+  return connect_window(display, "", 1, 1, true, false)
+}
+
 fn open_framed(title: view String, width: Int, height: Int, decorated: Bool) -> Result<Window, String> {
   let display = env.get("DISPLAY").unwrap_or("")
   if display.is_empty() { return Err("DISPLAY is not set: there is no X server to open a window on") }
-  return connect_window(display, title, width, height, decorated)
+  return connect_window(display, title, width, height, decorated, true)
 }
 
 /// Same as `open` for an explicit display string.
 pub fn open_on(display: view String, title: view String, width: Int, height: Int) -> Result<Window, String> {
-  return connect_window(display, title, width, height, true)
+  return connect_window(display, title, width, height, true, true)
 }
 
 /// Sleep until one of `watches` has something to read or `timeout_ms` passes, and return the places in the list of
@@ -835,7 +843,7 @@ pub fn wait(watches: view List<input.Watch>, timeout_ms: Int) -> Result<List<Int
   return Ok(move out)
 }
 
-fn connect_window(display: view String, title: view String, width: Int, height: Int, decorated: Bool) -> Result<Window, String> {
+fn connect_window(display: view String, title: view String, width: Int, height: Int, decorated: Bool, shown: Bool) -> Result<Window, String> {
   if width < 1 || height < 1 || width > 8192 || height > 8192 { return Err("Window sides must be 1 to 8192 pixels") }
   let address = parse_display(display)?
   let link = connect(address)?
@@ -882,12 +890,12 @@ fn connect_window(display: view String, title: view String, width: Int, height: 
     lost: false,
   }
   window.enable_big_requests()?
-  window.create(title, decorated)?
+  window.create(title, decorated, shown)?
   return Ok(move window)
 }
 
 impl Window {
-  fn create(mut self, title: view String, decorated: Bool) -> Result<Int, String> {
+  fn create(mut self, title: view String, decorated: Bool, shown: Bool) -> Result<Int, String> {
     // resource ids are the base plus a counter placed at the lowest bit of the mask
     var step = 1
     while step <= self.setup.id_mask && self.setup.id_mask / step % 2 == 0 { step = step * 2 }
@@ -929,6 +937,7 @@ impl Window {
     put32(gc, 0)
     send(self.fd, gc)?
     self.load_keyboard()?
+    if !shown { return Ok(0) }
     var map = request(8, 0, 2)
     put32(map, self.id)
     return send(self.fd, map)

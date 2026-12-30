@@ -543,6 +543,7 @@ x11: fn key_input(board: view Keyboard, code: Int, state: Int) -> input.Input
 x11: fn key_name(sym: Int) -> String
 x11: fn open(title: view String, width: Int, height: Int) -> Result<Window, String>
 x11: fn open_bare(title: view String, width: Int, height: Int) -> Result<Window, String>
+x11: fn open_hidden() -> Result<Window, String>
 x11: fn open_on(display: view String, title: view String, width: Int, height: Int) -> Result<Window, String>
 x11: fn parse_display(value: view String) -> Result<Address, String>
 x11: fn parse_setup(data: view List<UInt8>) -> Result<Setup, String>
@@ -555,7 +556,7 @@ x11: impl Window.fn activate(mut self) -> Result<Int, String>
 x11: impl Window.fn answer_selection(mut self, data: view List<UInt8>) -> Result<Int, String>
 x11: impl Window.fn atom(mut self, name: view String) -> Result<Int, String>
 x11: impl Window.fn clipboard(mut self) -> Result<String, String>
-x11: impl Window.fn create(mut self, title: view String, decorated: Bool) -> Result<Int, String>
+x11: impl Window.fn create(mut self, title: view String, decorated: Bool, shown: Bool) -> Result<Int, String>
 x11: impl Window.fn crop_point(view self, part: (Int, Int, Int, Int), x: Int, y: Int) -> (Int, Int)
 x11: impl Window.fn drag_atoms(mut self) -> Result<Int, String>
 x11: impl Window.fn drag_message(mut self, data: view List<UInt8>) -> Result<Bool, String>

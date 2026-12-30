@@ -150,7 +150,7 @@ take `watch()` of each and give the list to `x11.wait`, which returns the places
 var watches = List<input.Watch>.new()
 watches.push(first.watch())
 watches.push(second.watch())
-watches.push(input.watch(socket))          // Linux only: any other descriptor of the program
+watches.push(input.watch(socket))          // any other descriptor of the program; on Windows, a socket
 let ready = x11.wait(watches, 1000)?       // none after a second; -1 waits without limit
 for i in 0..ready.len() {
   if ready.at(i) == 0 {

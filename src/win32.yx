@@ -41,6 +41,9 @@ extern "C" {
   fn GetKeyState(key: Int32) -> Int16
   fn MapVirtualKeyW(code: UInt32, kind: UInt32) -> UInt32
   fn GetFocus() -> Ptr<UInt8>
+  fn SetForegroundWindow(window: Ptr<UInt8>) -> Int32
+  fn IsIconic(window: Ptr<UInt8>) -> Int32
+  fn ShowWindow(window: Ptr<UInt8>, how: Int32) -> Int32
   fn SetCapture(window: Ptr<UInt8>) -> Ptr<UInt8>
   fn ReleaseCapture() -> Int32
   fn SetDIBitsToDevice(context: Ptr<UInt8>, x: Int32, y: Int32, width: UInt32, height: UInt32, source_x: Int32, source_y: Int32, first_line: UInt32, lines: UInt32, bits: Ptr<UInt8>, info: Ptr<UInt8>, usage: UInt32) -> Int32
@@ -72,6 +75,8 @@ const WM_CHAR: Int = 258
 const WM_SYSKEYDOWN: Int = 260
 const WM_SYSKEYUP: Int = 261
 const WM_SYSCHAR: Int = 262
+const WM_SYSCOMMAND: Int = 274
+const SC_CLOSE: Int = 61536
 const WM_MOUSEMOVE: Int = 512
 const WM_LBUTTONDOWN: Int = 513
 const WM_LBUTTONUP: Int = 514
@@ -304,34 +309,62 @@ pub fn open_bare(title: view String, width: Int, height: Int) -> Result<Window, 
   return open_styled(title, width, height, BARE_STYLE)
 }
 
-/// Sleep until one of `watches`, each from `Window.watch`, has something to read or `timeout_ms` passes, and return
-/// the places in the list of those that do, none after a timeout. A negative timeout waits without limit. The windows
-/// must be of the calling thread; only windows can be watched on Windows.
+/// Sleep until one of `watches` has something to read or `timeout_ms` passes, and return the places in the list of
+/// those that do, none after a timeout. A negative timeout waits without limit. A watch is a window, from
+/// `Window.watch`, or a socket of the program's own, from `input.watch`. The windows must be of the calling thread.
+/// Windows does not sleep on all at once: with sockets in the list the data of the first of them ends the sleep at
+/// once, and the other sockets and the input of the windows are seen a few milliseconds later.
 pub fn wait(watches: view List<input.Watch>, timeout_ms: Int) -> Result<List<Int>, String> {
+  let count = watches.len()
+  if count > 1024 { return Err("Cannot wait on more than 1024 things") }
   let message = zeroed(48)
+  let entry = zeroed(8)
+  var sockets = List<Int>.new()
+  for i in 0..count {
+    if watches.at(i).handle >= 0 { sockets.push(i) }
+  }
   var out = List<Int>.new()
+  var failed = 0
   let deadline = time.monotonic_ns() + timeout_ms * 1000000
   var woken = false
   unsafe {
     while true {
-      for i in 0..watches.len() {
+      var limit = 4294967295
+      if timeout_ms >= 0 { limit = ((deadline - time.monotonic_ns() + 999999) / 1000000).max(0) }
+      var seen = List<Int>.new()
+      if !sockets.is_empty() {
+        // a short sleep on the first socket, between looks at the windows and at the other sockets
+        var slice = limit.min(4)
+        for i in 0..count {
+          let watched = watches.at(i)
+          if watched.ready || (watched.handle < 0 && PeekMessageW(message, Ptr<UInt8>.from_addr(0 - watched.handle), 0u32, 0u32, 0u32) != 0) { slice = 0 }
+        }
+        for k in 0..sockets.len() {
+          // the runtime's poll takes one socket a call, in the form std.net gives it: the socket, then POLLIN
+          __store64(entry.addr(), watches.at(sockets.at(k)).handle + 4294967296)
+          let got = __syscall(7, entry.addr(), 1, if k == 0 { slice } else { 0 }, 0, 0, 0)
+          if got > 0 { seen.push(sockets.at(k)) }
+          if got < 0 && got != -4 { failed = 0 - got }
+        }
+        if failed != 0 { break }
+      }
+      for i in 0..count {
         let watched = watches.at(i)
         // PM_NOREMOVE: leave the message for `poll_devices`
-        if watched.ready || PeekMessageW(message, Ptr<UInt8>.from_addr(watched.handle), 0u32, 0u32, 0u32) != 0 { out.push(i) }
+        if watched.ready || seen.contains(i) || (watched.handle < 0 && PeekMessageW(message, Ptr<UInt8>.from_addr(0 - watched.handle), 0u32, 0u32, 0u32) != 0) { out.push(i) }
       }
-      if !out.is_empty() { break }
-      var left = 4294967295
-      if timeout_ms >= 0 {
-        left = (deadline - time.monotonic_ns() + 999999) / 1000000
-        if left <= 0 { break }
+      if !out.is_empty() || limit == 0 { break }
+      if sockets.is_empty() {
+        // a message of a window that is not watched ends the sleep at once, again and again: rest a moment
+        if woken { Sleep(1u32) }
+        // QS_ALLINPUT, and MWMO_INPUTAVAILABLE: what is queued already counts. 258 is WAIT_TIMEOUT
+        woken = MsgWaitForMultipleObjectsEx(0u32, Ptr<UInt8>.null(), limit.to_uint32(), 1279u32, 4u32).to_int() != 258
       }
-      // a message of a window that is not watched ends the sleep at once, again and again: rest a moment
-      if woken { Sleep(1u32) }
-      // QS_ALLINPUT, and MWMO_INPUTAVAILABLE: what is queued already counts. 258 is WAIT_TIMEOUT
-      woken = MsgWaitForMultipleObjectsEx(0u32, Ptr<UInt8>.null(), left.to_uint32(), 1279u32, 4u32).to_int() != 258
     }
     message.free()
+    entry.free()
   }
+  if failed != 0 { return Err("Cannot wait on the sockets (error {failed})") }
   return Ok(move out)
 }
 
@@ -473,6 +506,18 @@ impl Window {
     return Ok(0)
   }
 
+  /// Ask for the window to be raised and to take the keyboard, restored if minimised. Windows grants it to the program
+  /// the user is working with; otherwise it flashes the task bar. A `FocusGained` event follows if it agrees.
+  fn activate(mut self) -> Result<Int, String> {
+    unsafe {
+      let window = Ptr<UInt8>.from_addr(self.handle)
+      // SW_RESTORE
+      if IsIconic(window) != 0 { let _was = ShowWindow(window, 9.to_int32()) }
+      let _granted = SetForegroundWindow(window)
+    }
+    return Ok(0)
+  }
+
   /// Put the top left corner of the inside of the window at the screen pixel `x`, `y`; both may be negative. The
   /// place the window gets arrives as a `Move` event.
   fn move_to(mut self, x: Int, y: Int) -> Result<Int, String> {
@@ -493,11 +538,12 @@ impl Window {
   /// What `win32.wait` needs to watch this window; take it again for every wait.
   fn watch(view self) -> input.Watch {
     var ready = !self.devices.is_empty()
-    // a change the program made itself posts no message: `poll_devices` would see it
+    // a change the program made itself, and the focus going elsewhere, post no message: `poll_devices` would see them
     unsafe {
       let window = Ptr<UInt8>.from_addr(self.handle)
       if !self.gone {
         if IsWindow(window) == 0 { ready = true } else {
+          if (GetFocus().addr() == self.handle) != self.focused { ready = true }
           let rect = zeroed(16)
           if GetClientRect(window, rect) != 0 {
             let width = signed32(get(rect, 8, 4))
@@ -511,7 +557,8 @@ impl Window {
         }
       }
     }
-    return input.Watch { handle: self.handle, ready: ready }
+    // negative: what `wait` tells apart from a descriptor
+    return input.Watch { handle: 0 - self.handle, ready: ready }
   }
 
   fn close(mut self) {
@@ -539,7 +586,17 @@ impl Window {
     event.button = button
     event.x = signed16(at)
     event.y = signed16(at / 65536)
+    self.on_screen(event)
     self.devices.push(move event)
+  }
+
+  // the screen pixel under the pointer of an event, from its place in the window
+  fn on_screen(view self, event: mut input.DeviceEvent) {
+    unsafe {
+      let at = origin(Ptr<UInt8>.from_addr(self.handle))
+      event.screen_x = at.0 + event.x
+      event.screen_y = at.1 + event.y
+    }
   }
 
   // the character that TranslateMessage made of a key press, "" for none or a control character
@@ -621,7 +678,7 @@ impl Window {
     let first = get(message, 16, 8)
     let second = get(message, 24, 8)
     // closing is the program's decision, as with x11: these would destroy the window
-    if kind == WM_CLOSE || (kind == WM_NCLBUTTONUP && first == HTCLOSE) || (kind == WM_SYSKEYDOWN && first == 115) {
+    if kind == WM_CLOSE || (kind == WM_NCLBUTTONUP && first == HTCLOSE) || (kind == WM_SYSKEYDOWN && first == 115) || (kind == WM_SYSCOMMAND && first / 16 * 16 == SC_CLOSE) {
       self.close()
       return
     }
@@ -641,6 +698,7 @@ impl Window {
         with_modifiers(event)
         event.x = signed16(second)
         event.y = signed16(second / 65536)
+        self.on_screen(event)
         self.devices.push(move event)
       } else if kind == WM_LBUTTONDOWN || kind == WM_LBUTTONUP {
         self.button(1, kind == WM_LBUTTONDOWN, second)
@@ -664,6 +722,7 @@ impl Window {
           event.x = signed32(get(point, 0, 4))
           event.y = signed32(get(point, 4, 4))
           point.free()
+          self.on_screen(event)
           if kind == WM_MOUSEWHEEL { event.rows = if turn > 0 { -3 } else { 3 } } else { event.columns = if turn > 0 { 3 } else { -3 } }
           self.devices.push(move event)
         }

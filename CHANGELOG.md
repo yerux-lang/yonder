@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `yonder.win32.wait` also waits on sockets, from `input.watch`, beside the windows, and ends when a window gains or
+  loses the keyboard.
+- `yonder.win32` fills `screen_x` and `screen_y` of pointer events, and has `Window.activate`.
+- `yonder.win32` reports `Close` when the task bar asks to close the window, instead of the window being destroyed.
+
 ## 1.12.0
 
 - `yonder.x11.open_hidden()` connects a window that is never shown, for a program with nothing to draw that uses the

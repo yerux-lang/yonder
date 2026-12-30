@@ -3,6 +3,7 @@
 import input
 import std.env
 import std.io
+import std.net
 import win32
 import yolk
 
@@ -131,6 +132,9 @@ fn several(window: mut win32.Window) -> Result<Int, String> {
   for attempt in 0..20 {
     drain(window)?
     drain(bare)?
+    watches.clear()
+    watches.push(window.watch())
+    watches.push(bare.watch())
     if win32.wait(watches, 100)?.is_empty() {
       quiet = true
       break
@@ -142,10 +146,51 @@ fn several(window: mut win32.Window) -> Result<Int, String> {
   if ready.len() != 1 || ready.at(0) != 1 { return Err("the wait did not name the second window") }
   one(bare, "press a [a] code=38 repeat=false")?
 
+  // the pointer on the screen, from the window's place
+  post(bare, 512, 0, 10 + 20 * 65536)
+  let moved = bare.poll_devices(200)?
+  var told = false
+  for i in 0..moved.len() {
+    if line(moved.at(i)) == "move 10,20" && moved.at(i).screen_x == 210 && moved.at(i).screen_y == 170 { told = true }
+  }
+  if !told { return Err(String.from("the pointer on the screen is wrong")) }
+  bare.activate()?
+
   bare.set_decorated(true)?
   drain(bare)?
   let framed = bare.position()
   if framed.0 != 200 || framed.1 != 150 { return Err("the frame moved the inside: {framed.0},{framed.1}") }
+  return Ok(0)
+}
+
+// a socket beside the windows: the wait sleeps while it is quiet and ends when it has something
+fn sockets(window: mut win32.Window) -> Result<Int, String> {
+  // TCP here: wine has no sockets of the AF_UNIX family, and the wait treats both alike
+  let listener = net.listen(net.SocketAddr { ip: String.from("127.0.0.1"), port: 0 }).unwrap()
+  let client = net.connect(net.listener_local_addr(listener).unwrap()).unwrap()
+  let server = net.accept(listener).unwrap()
+  var watches = List<input.Watch>.new()
+  watches.push(window.watch())
+  watches.push(input.watch(client.raw_fd()))
+  var quiet = false
+  for _ in 0..20 {
+    drain(window)?
+    watches.clear()
+    watches.push(window.watch())
+    watches.push(input.watch(client.raw_fd()))
+    if win32.wait(watches, 100)?.is_empty() {
+      quiet = true
+      break
+    }
+  }
+  if !quiet { return Err(String.from("something was always ready beside a quiet socket")) }
+  let _sent = net.write(server, String.from("x")).unwrap()
+  let ready = win32.wait(watches, 5000)?
+  if ready.len() != 1 || ready.at(0) != 1 { return Err("the wait did not name the socket: {ready}") }
+  post(window, 256, 65, 1 + 30 * 65536)
+  let both = win32.wait(watches, 5000)?
+  if both.len() != 2 { return Err(String.from("the wait did not name the window and the socket")) }
+  one(window, "press a [a] code=38 repeat=false")?
   return Ok(0)
 }
 
@@ -219,6 +264,7 @@ fn run() -> Result<Int, String> {
   one(window, "drop C:\\año\\a.txt\nC:\\b c.txt")?
 
   several(window)?
+  sockets(window)?
 
   // the close button of the title bar acts on the release, not on the press
   post(window, 161, 20, 0)
@@ -228,6 +274,11 @@ fn run() -> Result<Int, String> {
   }
   post(window, 162, 20, 0)
   one(window, "close")?
+  // asked from the task bar: told, and the window is not destroyed
+  var other = win32.open("Yonder win32 check close", 100, 100)?
+  post(other, 274, 61536, 0)
+  one(other, "close")?
+  other.set_title("still here")?
   return Ok(0)
 }
 

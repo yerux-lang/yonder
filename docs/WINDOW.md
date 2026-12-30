@@ -174,6 +174,9 @@ screen.set_clipboard("Hola, ñandú")?   // owns CLIPBOARD while the window live
 let copied = screen.clipboard()?        // "" when there is no owner or no text
 ```
 
+A program with nothing to show opens `x11.open_hidden()`, a window that is never mapped, and calls `poll_devices` on it
+to answer those who paste.
+
 `set_clipboard` refuses text over 1 MiB. While the window owns the selection it answers `SelectionRequest` events
 from other programs as its events are read (`poll` or `poll_devices`), offering `UTF8_STRING` and `TARGETS`; large
 transfers use the `BIG-REQUESTS` extension when the display supports it. `clipboard` reads the current selection,

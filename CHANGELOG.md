@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.12.0
+
+- `yonder.x11.open_hidden()` connects a window that is never shown, for a program with nothing to draw that uses the
+  clipboard.
+
 ## 1.11.0
 
 - `window.run` on Windows: `yonder.window_win32` has `run` and `options`, so a program changes its import to

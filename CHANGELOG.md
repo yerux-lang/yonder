@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.11.0
 
 - `window.run` on Windows: `yonder.window_win32` has `run` and `options`, so a program changes its import to
   `import yonder.window_win32 as window`. Needs Yerux 3.13.0 or newer.

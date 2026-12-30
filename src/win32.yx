@@ -65,6 +65,7 @@ extern "C" {
 const WM_CLOSE: Int = 16
 const WM_PAINT: Int = 15
 const WM_NCLBUTTONDOWN: Int = 161
+const WM_NCLBUTTONUP: Int = 162
 const WM_KEYDOWN: Int = 256
 const WM_KEYUP: Int = 257
 const WM_CHAR: Int = 258
@@ -620,10 +621,12 @@ impl Window {
     let first = get(message, 16, 8)
     let second = get(message, 24, 8)
     // closing is the program's decision, as with x11: these would destroy the window
-    if kind == WM_CLOSE || (kind == WM_NCLBUTTONDOWN && first == HTCLOSE) || (kind == WM_SYSKEYDOWN && first == 115) {
+    if kind == WM_CLOSE || (kind == WM_NCLBUTTONUP && first == HTCLOSE) || (kind == WM_SYSKEYDOWN && first == 115) {
       self.close()
       return
     }
+    // the close button acts when it is released: closing on the press would give the release to what is behind
+    if kind == WM_NCLBUTTONDOWN && first == HTCLOSE { return }
     // both numbers again for the dispatch: reading characters reuses the buffer
     let copy = zeroed(48)
     unsafe {

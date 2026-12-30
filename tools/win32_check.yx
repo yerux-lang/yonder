@@ -220,7 +220,13 @@ fn run() -> Result<Int, String> {
 
   several(window)?
 
-  post(window, 16, 0, 0)
+  // the close button of the title bar acts on the release, not on the press
+  post(window, 161, 20, 0)
+  let pressed = window.poll_devices(100)?
+  for i in 0..pressed.len() {
+    if line(pressed.at(i)) == "close" { return Err(String.from("the press on the close button closed the window")) }
+  }
+  post(window, 162, 20, 0)
   one(window, "close")?
   return Ok(0)
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `yonder.win32` reports `input.Action.Close` when the close button of the title bar is released, not when it is
+  pressed. The release no longer reaches the window behind, whose own close button could be under the pointer.
+
 ## 1.10.0
 
 - `yonder.x11` gives the screen pixel under the pointer, `screen_x` and `screen_y`, in the `input.DeviceEvent` of a

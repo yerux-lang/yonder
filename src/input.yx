@@ -63,6 +63,10 @@ pub enum Action { PointerDown, PointerMove, PointerUp, Wheel, KeyDown, KeyUp, Re
 /// A `Move` is the window at another place: `x`, `y` are the screen pixel of the top left corner of its inside. It
 /// arrives whoever moved it, the user, the window manager or `Window.move_to`.
 ///
+/// For buttons, motion and the wheel, `yonder.x11` also gives `screen_x`, `screen_y`: the screen pixel under the
+/// pointer. They do not depend on where the window is, so a program that moves its window while the user drags
+/// measures the drag with them. `yonder.win32` leaves them 0.
+///
 /// `button` is 1 left, 2 middle, 3 right, 8 back, 9 forward (0 when the event is not a button). `rows` and `columns`
 /// are the turn of the wheel, negative towards the top and the left. For keys, `code` is the X key code of the physical
 /// key, `key` its name without modifiers ("a", "7", "Enter", "ShiftLeft", "ControlRight", "AltGr") and `text` what the
@@ -85,10 +89,12 @@ pub struct DeviceEvent {
   alt: Bool,
   shift: Bool,
   super_key: Bool,
+  screen_x: Int,
+  screen_y: Int,
 }
 
 pub fn device(action: Action) -> DeviceEvent {
-  return DeviceEvent { action: action, x: 0, y: 0, width: 0, height: 0, button: 0, rows: 0, columns: 0, code: 0, key: String.new(), text: String.new(), repeat: false, ctrl: false, alt: false, shift: false, super_key: false }
+  return DeviceEvent { action: action, x: 0, y: 0, width: 0, height: 0, button: 0, rows: 0, columns: 0, code: 0, key: String.new(), text: String.new(), repeat: false, ctrl: false, alt: false, shift: false, super_key: false, screen_x: 0, screen_y: 0 }
 }
 
 /// One thing `x11.wait` or `win32.wait` waits on: a window, as its `watch` method describes it, or on Linux any

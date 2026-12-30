@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.0
+
+- `yonder.x11` gives the screen pixel under the pointer, `screen_x` and `screen_y`, in the `input.DeviceEvent` of a
+  button, a motion and the wheel, so a drag can be measured while the program moves its own window.
+
 ## 1.9.0
 
 - `poll_devices` reports `input.Action.FocusGained` when a window takes the keyboard, on `yonder.x11` and

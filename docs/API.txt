@@ -157,7 +157,7 @@ input: fn pointer(kind: Kind, x: Int, y: Int) -> Input
 input: fn resize(width: Int, height: Int) -> Input
 input: fn watch(handle: Int) -> Watch
 input: fn wheel(x: Int, y: Int, rows: Int) -> Input
-input: struct DeviceEvent { action: Action, x: Int, y: Int, width: Int, height: Int, button: Int, rows: Int, columns: Int, code: Int, key: String, text: String, repeat: Bool, ctrl: Bool, alt: Bool, shift: Bool, super_key: Bool, }
+input: struct DeviceEvent { action: Action, x: Int, y: Int, width: Int, height: Int, button: Int, rows: Int, columns: Int, code: Int, key: String, text: String, repeat: Bool, ctrl: Bool, alt: Bool, shift: Bool, super_key: Bool, screen_x: Int, screen_y: Int, }
 input: struct Input { kind: Kind, x: Int, y: Int, width: Int, height: Int, rows: Int, key: String, text: String, ctrl: Bool, alt: Bool, shift: Bool, }
 input: struct Watch { handle: Int, ready: Bool }
 interactions: enum Direction { Left, Right }

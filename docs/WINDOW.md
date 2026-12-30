@@ -105,7 +105,8 @@ window has its title there). The last two are `yonder.x11` only.
 `move_to(x, y)` asks for a place; both numbers may be negative. A window manager may choose another one, for example
 to keep a window on the screen. `poll_devices` reports `input.Action.Move` with the `x`, `y` of the inside of the
 window each time they differ from the last reported ones, whoever moved it: a program that moves its own windows
-must expect its own moves back. `position()` is the last place heard. On X11 it is 0, 0 until the first `Move`; a
+must expect its own moves back. `position()` is the last place heard. To follow a drag while moving the window, use `screen_x`, `screen_y` of the pointer events
+(`yonder.x11`): `x`, `y` are told from the window's corner, which is moving. On X11 it is 0, 0 until the first `Move`; a
 window manager that places the window sends one. On Windows it is known from `open`. `poll` reports no moves.
 
 `present_crop(picture, under, (left, top, width, height))` shows that part of the picture as the whole window: pixel

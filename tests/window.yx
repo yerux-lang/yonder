@@ -415,6 +415,14 @@ test "every button and both wheels are device events" {
   }
   let moved = x11.device_event(board, server_event(6, 0, 1, 5, 6, 0)).unwrap()
   assert(moved.action == input.Action.PointerMove && moved.button == 0 && moved.x == 5 && moved.y == 6)
+  // the screen pixel under the pointer is apart from the one in the window, and may be left of the screen
+  var dragged = server_event(6, 0, 1, 5, 6, 0)
+  dragged.set(20, 0xfdu8)
+  dragged.set(21, 0xffu8)
+  dragged.set(22, 44u8)
+  dragged.set(23, 1u8)
+  let at = x11.device_event(board, dragged).unwrap()
+  assert(at.screen_x == -3 && at.screen_y == 300 && at.x == 5)
 }
 
 test "keys go down and up, modifiers included" {

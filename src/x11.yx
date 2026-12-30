@@ -521,6 +521,8 @@ pub fn device_event(board: view Keyboard, data: view List<UInt8>) -> Option<inpu
     if wheel && kind == BUTTON_RELEASE { return None }
     var event = input.device(if wheel { input.Action.Wheel } else { action })
     with_modifiers(event, u16_at(data, 28))
+    event.screen_x = i16_at(data, 20)
+    event.screen_y = i16_at(data, 22)
     event.x = i16_at(data, 24)
     event.y = i16_at(data, 26)
     if wheel {

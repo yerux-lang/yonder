@@ -1,13 +1,17 @@
-// The interactive window host: a `StatefulWidget` on an X11 window, drawn by Yolk. Import this module only in
-// programs that open a window (Linux); everything else in Yonder stays headless and portable.
+// The interactive window host: a `StatefulWidget` on a window, drawn by Yolk. `run` opens an X11 window (Linux);
+// `window_win32.run` is the same on Windows. Import these modules only in programs that open a window; everything
+// else in Yonder stays headless and portable.
 import input
 import painting
 import shortcuts
+import std.math
 import std.time
+import textwork
 import typeface
 import x11
 import yolk
 import yolk.blend
+import yolk.text as measuring
 import yonder as ui
 
 /// Window settings. `width` and `height` are pixels; a widget cell is 8 by 16 pixels.
@@ -18,7 +22,124 @@ pub fn options(title: view String, width: Int, height: Int) -> Options {
 }
 
 /// The scene of a running window and its input routing. It needs no display, so tests can drive it directly.
-pub struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool }
+pub struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool, text: Editing }
+
+/// The caret and selection of the focused text field, and the clipboard of the host. `editor` holds byte offsets
+/// into the field's text, `left` the number of characters scrolled out of the field on the left.
+struct Editing {
+  id: Int,
+  editor: textwork.Editor,
+  left: Int,
+  selecting: Bool,
+  clipboard: String,
+  copied: Bool,
+  face: Option<yolk.Font>,
+}
+
+fn editing() -> Editing {
+  var face: Option<yolk.Font> = None
+  match typeface.font() {
+    Ok(found) => { face = Some(move found) }
+    Err(_) => {}
+  }
+  return Editing { id: 0, editor: textwork.editor(""), left: 0, selecting: false, clipboard: String.new(), copied: false, face: move face }
+}
+
+// a text field of the laid out scene, in cells: `x`, `y` its own corner and `area` what can be seen of it
+struct Field { caption: String, x: Int, y: Int, area: ui.Rect, advance: Int, scale_y: Int, rtl: Bool, face: ui.Face, ink: ui.Ink, fill: ui.Ink }
+
+fn find_field(node: view ui.RenderObject, id: Int, ox: Int, oy: Int, clip: ui.Rect) -> Option<Field> {
+  let bounds = ui.absolute(node.bounds, ox, oy)
+  let visible = ui.intersect(bounds, clip)
+  if visible.width == 0 || visible.height == 0 { return None }
+  if node.id == id {
+    if node.kind != ui.Kind.Field { return None }
+    return Some(Field { caption: node.caption.clone(), x: bounds.x, y: bounds.y, area: visible, advance: math.max(1, node.scale_x / 4096), scale_y: node.scale_y, rtl: node.rtl, face: node.face, ink: node.ink, fill: node.fill })
+  }
+  for i in 0..node.children.len() {
+    let found = find_field(node.children.at(i), id, bounds.x, bounds.y, visible)
+    if found.is_some() { return move found }
+  }
+  return None
+}
+
+// how many characters fit after the padding
+fn capacity(field: view Field) -> Int {
+  return math.max(1, (field.x + field.area.width - field.x - field.advance) / field.advance)
+}
+
+fn count_chars(content: view String, end: Int) -> Int {
+  var at = 0
+  var count = 0
+  while at < end && at < content.len() {
+    at = at + content.char_size(at)
+    count = count + 1
+  }
+  return count
+}
+
+fn offset_of(content: view String, chars: Int) -> Int {
+  var at = 0
+  var count = 0
+  while count < chars && at < content.len() {
+    at = at + content.char_size(at)
+    count = count + 1
+  }
+  return at
+}
+
+// the characters the field shows when `left` of them are scrolled out, as `painting.display` writes them
+fn visible_text(field: view Field, left: Int) -> String {
+  var out = String.new()
+  var at = offset_of(field.caption, left)
+  var count = 0
+  while at < field.caption.len() && count < capacity(field) {
+    let ch = field.caption.char_at(at)
+    if ch < ' ' || ch == '\u{fffe}' || ch == '\u{ffff}' { out.push_char('?') } else { out.push_char(ch) }
+    at = at + field.caption.char_size(at)
+    count = count + 1
+  }
+  return move out
+}
+
+// the size the pixel renderer draws `shown` at: it makes a run that is wider than its cells smaller
+fn text_size(field: view Field, shown: view String, face: view yolk.Font) -> Int {
+  let natural = math.clamp(field.face.pixels, 6, 16)
+  var size = math.clamp(natural * math.clamp(field.scale_y, 1, 1048576) / 4096, 1, 512)
+  let width = count_chars(shown, shown.len()) * field.advance * 8
+  let measured = typeface.measure(face, shown, size).unwrap_or(0)
+  if measured > width && measured > 0 { size = math.max(1, size * width / measured) }
+  return size
+}
+
+// the pixel where the shown text starts
+fn text_left(field: view Field, shown: view String, size: Int, face: view yolk.Font) -> Int {
+  let start = (field.x + field.advance) * 8
+  if !field.rtl { return start }
+  let end = (field.x + field.area.width - field.advance) * 8
+  return math.max(start, end - typeface.measure(face, shown, size).unwrap_or(0))
+}
+
+fn advance_to(shown: view String, chars: Int, size: Int, face: view yolk.Font) -> Int {
+  return typeface.measure(face, shown.slice(0, offset_of(shown, chars)), size).unwrap_or(0)
+}
+
+// pasted text on one line: line breaks and tabs become spaces, other control characters are left out
+fn one_line(content: view String) -> String {
+  let text = content.replace("\r\n", "\n")
+  var out = String.new()
+  var at = 0
+  while at < text.len() {
+    let ch = text.char_at(at)
+    if ch == '\n' || ch == '\t' || ch == '\r' { out.push_char(' ') } else if ch >= ' ' && ch != '\u{7f}' { out.push_char(ch) }
+    at = at + text.char_size(at)
+  }
+  return move out
+}
+
+fn clipboard_key(event: view input.Input, name: view String) -> Bool {
+  return event.ctrl && !event.alt && event.key.eq(name)
+}
 
 fn cells(pixels: Int, size: Int, most: Int) -> Int {
   let count = pixels / size
@@ -39,17 +160,7 @@ fn cell(pixel: Int, size: Int) -> Int {
 pub fn host<S: ui.StatefulWidget>(state: view S, config: view Options) -> Host {
   let nav = ui.navigator("home")
   let screen = ui.tree(state.build(nav), columns(config.width), rows(config.height))
-  return Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false }
-}
-
-fn without_last(value: view String) -> String {
-  var at = 0
-  var last = 0
-  while at < value.len() {
-    last = at
-    at = at + value.char_size(at)
-  }
-  return String.from(value.slice(0, last))
+  return Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false, text: editing() }
 }
 
 fn chord_of(event: view input.Input) -> String {
@@ -61,10 +172,241 @@ fn chord_of(event: view input.Input) -> String {
   return move spec
 }
 
+// The text field that has the keyboard, None when the focus is elsewhere.
+fn focused_field(host: view Host) -> Option<Field> {
+  if host.screen.focused_text().is_none() { return None }
+  return find_field(host.screen.render, host.screen.focus, 0, 0, host.screen.render.bounds)
+}
+
+// Keep the caret with the field: a newly focused one, or a text the state replaced by one of another length, has
+// it at the end; and the field scrolls so that the caret is seen.
+fn sync_field(host: mut Host) {
+  match focused_field(host) {
+    Some(field) => {
+      if host.text.id != host.screen.focus {
+        host.text.id = host.screen.focus
+        host.text.editor = textwork.editor(field.caption)
+        host.text.editor.select(field.caption.len(), field.caption.len())
+        host.text.left = 0
+        host.text.selecting = false
+        host.dirty = true
+      } else if !host.text.editor.content.eq(field.caption) {
+        let same = host.text.editor.content.len() == field.caption.len()
+        let anchor = if same { host.text.editor.anchor } else { field.caption.len() }
+        let caret = if same { host.text.editor.caret } else { field.caption.len() }
+        host.text.editor.content = field.caption.clone()
+        host.text.editor.select(anchor, caret)
+        host.dirty = true
+      }
+      let column = count_chars(field.caption, host.text.editor.caret)
+      let room = capacity(field)
+      let most = math.max(0, count_chars(field.caption, field.caption.len()) - room)
+      host.text.left = math.clamp(host.text.left, math.max(0, column - room), math.min(column, most))
+    }
+    None => {
+      host.text.id = 0
+      host.text.selecting = false
+    }
+  }
+}
+
+// Put the caret at the character boundary nearest to the pixel `x`; past an end of the field it goes one
+// character further, which scrolls.
+fn place_caret(host: mut Host, x: Int, extend: Bool) {
+  match focused_field(host) {
+    Some(field) => {
+      match host.text.face {
+        Some(face) => {
+          let shown = visible_text(field, host.text.left)
+          let count = count_chars(shown, shown.len())
+          let size = text_size(field, shown, face)
+          let start = text_left(field, shown, size, face)
+          var best = 0
+          var distance = math.abs(x - start)
+          for i in 1..count + 1 {
+            let away = math.abs(x - start - advance_to(shown, i, size, face))
+            if away < distance {
+              best = i
+              distance = away
+            }
+          }
+          var chars = host.text.left + best
+          if x < field.area.x * 8 { chars = math.max(0, host.text.left - 1) }
+          if x >= (field.area.x + field.area.width) * 8 { chars = host.text.left + count + 1 }
+          let caret = offset_of(field.caption, chars)
+          let anchor = if extend { host.text.editor.anchor } else { caret }
+          host.text.editor.select(anchor, caret)
+          host.dirty = true
+        }
+        None => {}
+      }
+    }
+    None => {}
+  }
+  sync_field(host)
+}
+
+// Send the text of the editor to the state.
+fn send_text<S: ui.StatefulWidget>(host: mut Host, state: mut S) {
+  let outcome = host.screen.edit(host.text.editor.content, false)
+  host.apply(state, move outcome)
+}
+
+fn copy_selection(host: mut Host) -> Bool {
+  let selected = host.text.editor.selected()
+  if selected.is_empty() { return false }
+  host.text.clipboard = move selected
+  host.text.copied = true
+  return true
+}
+
+// The keys of a text field with a caret.
+fn field_key<S: ui.StatefulWidget>(host: mut Host, state: mut S, event: view input.Input) {
+  sync_field(host)
+  let content = host.text.editor.content.clone()
+  let caret = host.text.editor.caret
+  let anchor = host.text.editor.anchor
+  if event.ctrl || event.alt {
+    if clipboard_key(event, "a") {
+      host.text.editor.select(0, content.len())
+    } else if clipboard_key(event, "c") {
+      let copied = copy_selection(host)
+    } else if clipboard_key(event, "x") {
+      if copy_selection(host) {
+        host.text.editor.replace("")
+        send_text(host, state)
+      }
+    } else if clipboard_key(event, "v") {
+      let pasted = one_line(host.text.clipboard)
+      if !pasted.is_empty() {
+        host.text.editor.replace(pasted)
+        send_text(host, state)
+      }
+    } else {
+      return
+    }
+  } else if event.key.eq("Enter") {
+    let outcome = host.screen.edit(content, true)
+    host.apply(state, move outcome)
+  } else if event.key.eq("Backspace") {
+    if caret > 0 || anchor > 0 {
+      host.text.editor.backspace()
+      send_text(host, state)
+    }
+  } else if event.key.eq("Delete") {
+    if caret < content.len() || anchor < content.len() {
+      host.text.editor.delete_forward()
+      send_text(host, state)
+    }
+  } else if event.key.eq("Left") {
+    host.text.editor.navigate(textwork.Direction.Left, event.shift)
+  } else if event.key.eq("Right") {
+    host.text.editor.navigate(textwork.Direction.Right, event.shift)
+  } else if event.key.eq("Home") || event.key.eq("End") {
+    let to = if event.key.eq("Home") { 0 } else { content.len() }
+    host.text.editor.select(if event.shift { anchor } else { to }, to)
+  } else if !event.text.is_empty() {
+    host.text.editor.replace(event.text)
+    send_text(host, state)
+  } else {
+    return
+  }
+  host.dirty = true
+  sync_field(host)
+}
+
+// The display list of the scene, the focused field showing its text from where it is scrolled to.
+fn scene_frame(host: view Host) -> painting.DisplayList {
+  var frame = painting.display(host.screen.render)
+  if host.text.left == 0 || host.text.id == 0 || host.text.id != host.screen.focus { return move frame }
+  match focused_field(host) {
+    Some(field) => {
+      let shown = visible_text(field, host.text.left)
+      var at = -1
+      for i in 0..frame.commands.len() {
+        if frame.commands.at(i).drawing == painting.Drawing.Glyphs && frame.commands.at(i).bounds.y == field.y && ui.contains(field.area, frame.commands.at(i).bounds.x, field.y) {
+          at = i
+          break
+        }
+      }
+      if at < 0 { return move frame }
+      let width = count_chars(shown, shown.len()) * field.advance
+      var command = frame.commands.remove(at)
+      command.bounds = ui.Rect { x: command.bounds.x, y: command.bounds.y, width: width, height: command.bounds.height }
+      command.caption = shown.clone()
+      frame.commands.insert(at, move command)
+    }
+    None => {}
+  }
+  return move frame
+}
+
+// Draw the selection, its text in the colors of the field swapped, and the caret over the scene.
+fn decorate(host: view Host, surface: yolk.Surface, palette: view painting.Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> yolk.Surface {
+  if host.text.id == 0 || host.text.id != host.screen.focus { return move surface }
+  var canvas = yolk.canvas(move surface)
+  match focused_field(host) {
+    Some(field) => {
+      let shown = visible_text(field, host.text.left)
+      let count = count_chars(shown, shown.len())
+      let size = text_size(field, shown, face)
+      let start = text_left(field, shown, size, face)
+      let left = field.area.x * 8
+      let right = (field.area.x + field.area.width) * 8
+      let top = field.area.y * 16
+      let bottom = (field.area.y + field.area.height) * 16
+      let caret = math.clamp(count_chars(field.caption, host.text.editor.caret) - host.text.left, 0, count)
+      let anchor = math.clamp(count_chars(field.caption, host.text.editor.anchor) - host.text.left, 0, count)
+      let ink = yolk.paint(painting.parse_color(ink_color(palette, field.ink)))
+      if anchor != caret {
+        let from = math.clamp(start + advance_to(shown, math.min(anchor, caret), size, face), left, right)
+        let to = math.clamp(start + advance_to(shown, math.max(anchor, caret), size, face), left, right)
+        let marked = yolk.rect(from, top, to, bottom)
+        canvas.draw_rect(marked, ink)
+        if canvas.save().is_ok() {
+          canvas.clip_rect(marked)
+          let under = yolk.paint(painting.parse_color(ink_color(palette, field.fill)))
+          let base = if math.clamp(field.face.pixels, 6, 16) > 13 { 14 } else { 12 }
+          let baseline = math.min(16, math.max(1, base * math.clamp(field.scale_y, 1, 1048576) / 4096))
+          var style = yolk.text_style(size)
+          var x = start
+          if field.rtl {
+            style = style.with_align(measuring.Align.Right)
+            x = x + typeface.measure(face, shown, size).unwrap_or(0)
+          }
+          let _drawn = canvas.draw_text(face, glyphs, shown, x, field.y * 16 + baseline, style, under)
+          let _restored = canvas.restore()
+        }
+      }
+      let at = math.clamp(start + advance_to(shown, caret, size, face), left, right - 2)
+      canvas.draw_rect(yolk.rect(at, top + 1, at + 2, bottom - 1), ink)
+    }
+    None => {}
+  }
+  return canvas.into_surface()
+}
+
 impl Host {
   fn rebuild<S: ui.StatefulWidget>(mut self, state: view S) {
     self.screen.rebuild(state.build(self.nav))
     self.dirty = true
+    sync_field(self)
+  }
+
+  /// Set what Ctrl+V pastes into a text field. `run` sets it from the clipboard of the system.
+  fn set_clipboard(mut self, content: view String) { self.text.clipboard = content.clone() }
+
+  /// The text the input since the last call put on the clipboard with Ctrl+C or Ctrl+X, None when there is none.
+  fn take_copied(mut self) -> Option<String> {
+    if !self.text.copied { return None }
+    self.text.copied = false
+    return Some(self.text.clipboard.clone())
+  }
+
+  /// True when `event` pastes into a text field, so that `set_clipboard` must come before `handle`.
+  fn wants_clipboard(view self, event: view input.Input) -> Bool {
+    return event.kind == input.Kind.Key && clipboard_key(event, "v") && focused_field(self).is_some()
+    && self.chords.resolve(chord_of(event)).is_none()
   }
 
   fn apply<S: ui.StatefulWidget>(mut self, state: mut S, outcome: Option<ui.Event>) {
@@ -85,6 +427,7 @@ impl Host {
         let outcome = self.screen.pointer_up(place.0, place.1)
         self.apply(state, move outcome)
         self.dirty = true
+        sync_field(self)
       }
       None => {}
     }
@@ -97,15 +440,29 @@ impl Host {
         self.held = true
         self.screen.pointer_down(cell(event.x, 8), cell(event.y, 16))
         self.dirty = true
+        // a press on a text field focuses it at once, so that dragging from there selects
+        if find_field(self.screen.render, self.screen.pressed, 0, 0, self.screen.render.bounds).is_some() {
+          self.screen.focus = self.screen.pressed
+          sync_field(self)
+          self.text.selecting = true
+          place_caret(self, event.x, false)
+        }
       }
       input.Kind.PointerMove => {
-        if self.held {
+        if self.held && self.text.selecting {
+          place_caret(self, event.x, true)
+        } else if self.held {
           let outcome = self.screen.pointer_drag(cell(event.x, 8), cell(event.y, 16))
           self.apply(state, move outcome)
         }
       }
       input.Kind.PointerUp => {
-        if self.held {
+        if self.held && self.text.selecting {
+          self.held = false
+          place_caret(self, event.x, true)
+          self.text.selecting = false
+          self.screen.pointer_cancel()
+        } else if self.held {
           self.held = false
           let outcome = self.screen.pointer_up(cell(event.x, 8), cell(event.y, 16))
           self.apply(state, move outcome)
@@ -119,6 +476,7 @@ impl Host {
       input.Kind.Key => { self.key(state, event) }
       input.Kind.Resize => {
         self.held = false
+        self.text.selecting = false
         self.screen.resize(state.build(self.nav), columns(event.width), rows(event.height))
         self.dirty = true
         self.exposed = true
@@ -130,9 +488,11 @@ impl Host {
       input.Kind.Close => { self.closed = true }
       input.Kind.FocusLost => {
         self.held = false
+        self.text.selecting = false
         self.screen.pointer_cancel()
       }
     }
+    sync_field(self)
   }
 
   fn key<S: ui.StatefulWidget>(mut self, state: mut S, event: view input.Input) {
@@ -153,16 +513,24 @@ impl Host {
       if self.nav.pop() { self.rebuild(state) }
       return
     }
+    if focused_field(self).is_some() {
+      field_key(self, state, event)
+      return
+    }
     // Control and Alt chords never type; AltGr is a separate modifier and does.
     if event.ctrl || event.alt { return }
     match move field {
+      // a view of the program's own that takes text, such as an `entry_pane`: it has no caret here
       Some(current) => {
         if event.key.eq("Enter") {
           let outcome = self.screen.edit(current, true)
           self.apply(state, move outcome)
         } else if event.key.eq("Backspace") {
           if !current.is_empty() {
-            let outcome = self.screen.edit(without_last(current), false)
+            var shorter = textwork.editor(current)
+            shorter.select(current.len(), current.len())
+            shorter.backspace()
+            let outcome = self.screen.edit(shorter.content, false)
             self.apply(state, move outcome)
           }
         } else if !event.text.is_empty() {
@@ -196,7 +564,8 @@ impl Host {
 
   /// The current scene as pixels, with an outline just outside the widget that has the keyboard focus.
   fn render(view self, palette: view painting.Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<yolk.Surface, String> {
-    var canvas = yolk.canvas(painting.surface(painting.display(self.screen.render), palette, face, glyphs)?)
+    let scene = painting.surface(scene_frame(self), palette, face, glyphs)?
+    var canvas = yolk.canvas(decorate(self, move scene, palette, face, glyphs))
     match self.screen.focus_rect() {
       Some(area) => {
         let ink = yolk.paint(painting.parse_color(palette.primary))
@@ -206,6 +575,18 @@ impl Host {
       None => {}
     }
     return Ok(canvas.into_surface())
+  }
+}
+
+fn ink_color(palette: view painting.Palette, ink: ui.Ink) -> String {
+  match ink {
+    ui.Ink.Clear => { return palette.primary.clone() }
+    ui.Ink.Surface => { return palette.surface.clone() }
+    ui.Ink.Primary => { return palette.primary.clone() }
+    ui.Ink.OnPrimary => { return palette.on_primary.clone() }
+    ui.Ink.OnSurface => { return palette.on_surface.clone() }
+    ui.Ink.Outline => { return palette.outline.clone() }
+    ui.Ink.Error => { return palette.error.clone() }
   }
 }
 
@@ -231,8 +612,7 @@ pub struct Retained { frame: painting.DisplayList, layers: List<yolk.Surface>, f
 
 // the cells that the outline of a focused widget reaches: its own and one around
 fn around(area: ui.Rect, width: Int, height: Int) -> ui.Rect {
-  return ui.intersect(ui.Rect { x: area.x - 1, y: area.y - 1, width: area.width + 2, height: area.height + 2 },
-    ui.Rect { x: 0, y: 0, width: width, height: height })
+  return ui.intersect(ui.Rect { x: area.x - 1, y: area.y - 1, width: area.width + 2, height: area.height + 2 }, ui.Rect { x: 0, y: 0, width: width, height: height })
 }
 
 fn same_focus(a: Option<ui.Rect>, b: Option<ui.Rect>) -> Bool {
@@ -268,7 +648,7 @@ impl Retained {
 
 /// Start retaining: the whole scene of `host`.
 pub fn retain(host: view Host, palette: view painting.Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Retained, String> {
-  let frame = painting.display(host.screen.render)
+  let frame = scene_frame(host)
   var damage = List<ui.Rect>.new()
   damage.push(ui.Rect { x: 0, y: 0, width: frame.width, height: frame.height })
   var layers = List<yolk.Surface>.new()
@@ -279,7 +659,7 @@ pub fn retain(host: view Host, palette: view painting.Palette, face: view yolk.F
 /// Bring `shown` up to the scene of `host`, drawing only the parts that changed. When most of the frame changed it
 /// is drawn whole.
 pub fn repaint(host: view Host, shown: mut Retained, palette: view painting.Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Int, String> {
-  let frame = painting.display(host.screen.render)
+  let frame = scene_frame(host)
   let focus = host.screen.focus_rect()
   var damage = painting.changed(shown.frame, frame)
   if !same_focus(shown.focus, focus) {
@@ -291,6 +671,11 @@ pub fn repaint(host: view Host, shown: mut Retained, palette: view painting.Pale
       Some(area) => { damage.push(around(area, frame.width, frame.height)) }
       None => {}
     }
+  }
+  // the caret and the selection are drawn over the field, so it is drawn again from the scene first
+  match focused_field(host) {
+    Some(field) => { damage.push(field.area) }
+    None => {}
   }
   var cells = 0
   for i in 0..damage.len() { cells = cells + damage.at(i).width * damage.at(i).height }
@@ -311,6 +696,8 @@ pub fn repaint(host: view Host, shown: mut Retained, palette: view painting.Pale
         shown.layers.push(painting.redraw(frame, area, move surface, palette, face, glyphs))
       }
     }
+    let top = shown.layers.pop()
+    shown.layers.push(decorate(host, move top, palette, face, glyphs))
     match focus {
       Some(area) => {
         // the outline is opaque: blending it again over itself leaves the same pixels
@@ -335,10 +722,42 @@ fn packed(color: view String) -> Int {
   return parsed.r * 65536 + parsed.g * 256 + parsed.b
 }
 
+/// What the loop of `run` needs of a window. `yonder.x11.Window` implements it here and `yonder.win32.Window` in
+/// `window_win32`; a program with a window of its own kind can implement it and call `run_on`.
+pub trait Backend {
+  /// Wait up to `timeout_ms` for input and return everything pending, oldest first.
+  fn inputs(mut self, timeout_ms: Int) -> Result<List<input.Input>, String>
+  /// Show `surface`, what it does not cover in the color `under` (0xRRGGBB).
+  fn show(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String>
+  /// `show` for one rectangle of the window, in pixels.
+  fn show_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String>
+  fn read_clipboard(mut self) -> Result<String, String>
+  fn write_clipboard(mut self, text: view String) -> Result<Int, String>
+}
+
+impl Backend for x11.Window {
+  fn inputs(mut self, timeout_ms: Int) -> Result<List<input.Input>, String> { return self.poll(timeout_ms) }
+
+  fn show(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String> { return self.present(surface, under) }
+
+  fn show_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> {
+    return self.present_area(surface, under, x, y, w, h)
+  }
+
+  fn read_clipboard(mut self) -> Result<String, String> { return self.clipboard() }
+
+  fn write_clipboard(mut self, text: view String) -> Result<Int, String> { return self.set_clipboard(text) }
+}
+
 /// Open a window and run `state` in it until the window is closed. Input is handled as it arrives, `tick` runs
 /// about 60 times a second and a frame is drawn only when something changed.
 pub fn run<S: ui.StatefulWidget>(state: mut S, config: view Options) -> Result<Int, String> {
   var window = x11.open(config.title, config.width, config.height)?
+  return run_on(window, state, config)
+}
+
+/// The loop of `run` on a window that is already open.
+pub fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, config: view Options) -> Result<Int, String> {
   let dark = config.dark
   let face = typeface.font()?
   var glyphs = typeface.glyphs()?
@@ -350,8 +769,17 @@ pub fn run<S: ui.StatefulWidget>(state: mut S, config: view Options) -> Result<I
   while !scene.closed {
     var wait = (next - time.monotonic_ns()) / 1000000
     if wait < 0 { wait = 0 }
-    let events = window.poll(wait)?
-    for i in 0..events.len() { scene.handle(state, events.at(i)) }
+    let events = window.inputs(wait)?
+    for i in 0..events.len() {
+      let event = events.at(i)
+      // a clipboard that can not be read or written is not a reason to end the program: nothing is pasted
+      if scene.wants_clipboard(event) { scene.set_clipboard(window.read_clipboard().unwrap_or("")) }
+      scene.handle(state, event)
+      match scene.take_copied() {
+        Some(copied) => { let _written = window.write_clipboard(copied) }
+        None => {}
+      }
+    }
     if scene.closed { break }
     if time.monotonic_ns() >= next {
       scene.tick(state)
@@ -362,11 +790,11 @@ pub fn run<S: ui.StatefulWidget>(state: mut S, config: view Options) -> Result<I
       let under = packed(palette.surface)
       // after an exposure the window has lost its contents; otherwise only what changed is sent
       if scene.exposed {
-        window.present(shown.layers.at(0), under)?
+        window.show(shown.layers.at(0), under)?
       } else {
         for i in 0..shown.damage.len() {
           let area = shown.damage.at(i)
-          window.present_area(shown.layers.at(0), under, area.x * 8, area.y * 16, area.width * 8, area.height * 16)?
+          window.show_area(shown.layers.at(0), under, area.x * 8, area.y * 16, area.width * 8, area.height * 16)?
         }
       }
       if scene.exposed || !shown.damage.is_empty() { frames = frames + 1 }
@@ -375,4 +803,41 @@ pub fn run<S: ui.StatefulWidget>(state: mut S, config: view Options) -> Result<I
     }
   }
   return Ok(frames)
+}
+
+/// The input of a widget scene that a device event means, None for one that means nothing to it. For backends over
+/// `poll_devices`, such as `window_win32`.
+pub fn from_device(event: view input.DeviceEvent) -> Option<input.Input> {
+  match event.action {
+    input.Action.PointerDown => {
+      if event.button != 1 { return None }
+      return Some(input.pointer(input.Kind.PointerDown, event.x, event.y))
+    }
+    input.Action.PointerUp => {
+      if event.button != 1 { return None }
+      return Some(input.pointer(input.Kind.PointerUp, event.x, event.y))
+    }
+    input.Action.PointerMove => { return Some(input.pointer(input.Kind.PointerMove, event.x, event.y)) }
+    input.Action.Wheel => {
+      if event.rows == 0 { return None }
+      return Some(input.wheel(event.x, event.y, event.rows))
+    }
+    input.Action.KeyDown => {
+      let name = event.key.clone()
+      if name.starts_with("Shift") || name.starts_with("Control") || name.starts_with("Alt") || name.starts_with("Super") || name.eq("CapsLock") { return None }
+      if name.is_empty() && event.text.is_empty() { return None }
+      var result = input.key(name, event.text)
+      // AltGr is reported as Control and Alt: what it types is text, not a chord
+      let typed = event.ctrl && event.alt && !event.text.is_empty()
+      result.ctrl = event.ctrl && !typed
+      result.alt = event.alt && !typed
+      result.shift = event.shift
+      return Some(move result)
+    }
+    input.Action.Resize => { return Some(input.resize(event.width, event.height)) }
+    input.Action.Expose => { return Some(input.event(input.Kind.Expose)) }
+    input.Action.Close => { return Some(input.event(input.Kind.Close)) }
+    input.Action.FocusLost => { return Some(input.event(input.Kind.FocusLost)) }
+    _ => { return None }
+  }
 }

@@ -1,0 +1,43 @@
+// `window.run` on Windows: the same scene, options and behavior, on a `yonder.win32` window. A program writes
+// `import window_win32 as window` where it writes `import window` on Linux. A program that imports this module
+// builds for Windows only.
+import input
+import win32
+import window
+import yolk
+import yonder as ui
+
+impl window.Backend for win32.Window {
+  fn inputs(mut self, timeout_ms: Int) -> Result<List<input.Input>, String> {
+    let events = self.poll_devices(timeout_ms)?
+    var out = List<input.Input>.new()
+    for i in 0..events.len() {
+      match window.from_device(events.at(i)) {
+        Some(event) => { out.push(move event) }
+        None => {}
+      }
+    }
+    return Ok(move out)
+  }
+
+  fn show(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String> { return self.present(surface, under) }
+
+  fn show_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> {
+    return self.present_area(surface, under, x, y, w, h)
+  }
+
+  fn read_clipboard(mut self) -> Result<String, String> { return self.clipboard() }
+
+  fn write_clipboard(mut self, text: view String) -> Result<Int, String> { return self.set_clipboard(text) }
+}
+
+/// `window.options`.
+pub fn options(title: view String, width: Int, height: Int) -> window.Options {
+  return window.options(title, width, height)
+}
+
+/// Open a window and run `state` in it until the window is closed, as `window.run` does.
+pub fn run<S: ui.StatefulWidget>(state: mut S, config: view window.Options) -> Result<Int, String> {
+  var screen = win32.open(config.title, config.width, config.height)?
+  return window.run_on(screen, state, config)
+}

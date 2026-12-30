@@ -1,7 +1,8 @@
 # Windows on the desktop
 
-`yonder.window` runs a `StatefulWidget` in a window on Linux. The frame is the same scene the text and SVG outputs
-show, drawn into pixels by Yolk and sent to the X server. Wayland sessions work through XWayland.
+`yonder.window` runs a `StatefulWidget` in a window on Linux, and `yonder.window_win32` on Windows. The frame is the
+same scene the text and SVG outputs show, drawn into pixels by Yolk and sent to the X server or to Windows. Wayland
+sessions work through XWayland.
 
 ```yerux
 import yonder.window
@@ -15,6 +16,16 @@ match window.run(state, config) {
 }
 ```
 
+On Windows the program is the same but for the import, which needs Yerux 3.13.0 or newer:
+
+```yerux
+import yonder.window_win32 as window
+```
+
+`window_win32` has `options` and `run`; what else a program uses of `yonder.window`, such as `host`, needs
+`import yonder.window` too, under its own name or as the only import of a headless part. There is no single import
+for both systems: the language has no way to choose a module by target.
+
 One widget cell is 8 by 16 pixels. Resizing the window resizes the viewport.
 
 | Input | Effect |
@@ -24,19 +35,33 @@ One widget cell is 8 by 16 pixels. Resizing the window resizes the viewport.
 | Tab, Shift+Tab | moves keyboard focus, shown by an outline |
 | Enter, Space | activates the focused button |
 | Arrow keys | adjust the focused range |
-| Typing, Backspace, Enter in a field | emit change and submit events; the text is appended at the end |
+| Typing, Backspace, Delete, Enter in a field | emit change and submit events; typing replaces the selection, else it goes in at the caret |
+| Left, Right, Home, End in a field | move the caret; with Shift they select |
+| Press and drag in a field | places the caret and selects |
+| Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V in a field | select all, copy, cut and paste through the clipboard of the system |
 | Escape | pops the navigator |
-| Chords in `config.chords` | press their action; in a focused field, plain characters are typed instead |
+| Chords in `config.chords` | press their action, also in place of the field keys above; in a focused field, plain characters are typed instead |
 | Close button of the window | ends `run` |
 
-The module needs a local display: `DISPLAY` of the form `:0` or `unix:0`, with the `MIT-MAGIC-COOKIE-1`
+A field focused with the keyboard has the caret at the end. When the state changes the text of the focused field,
+the caret and the selection stay if the length in bytes is the same, else the caret goes to the end. A text longer
+than its field scrolls to keep the caret in sight. Pasted line breaks and tabs become spaces and other control
+characters are left out. An `entry_pane` has no caret from `window`: it gets the text typed, as before.
+
+On X11 copied text is offered to other programs while the window lives.
+
+`yonder.window` needs a local display: `DISPLAY` of the form `:0` or `unix:0`, with the `MIT-MAGIC-COOKIE-1`
 authority from `XAUTHORITY` or `~/.Xauthority`. Only programs that import it contain it, so headless programs and
-tests build for every target as before; a program that does import it builds for Linux only.
+tests build for every target as before; a program that runs `window.run` works on Linux only, and one that imports
+`window_win32` builds for Windows only.
 
 ## Own event loop
 
 `window.host(state, config)` is the same scene without a display: feed it `input.Input` values with `handle`, call
-`tick`, and draw with `render`. To draw only what changed, keep the picture with `window.retain` and bring it up to
+`tick`, and draw with `render`. For the clipboard,
+call `set_clipboard` before handling an input for which `wants_clipboard` is true, and after each input take what
+was copied with `take_copied`. `window.run_on` is the loop of `run` for a window that implements `window.Backend`;
+`window.from_device` turns the events of `poll_devices` into the input of a scene. To draw only what changed, keep the picture with `window.retain` and bring it up to
 date with `window.repaint`: its `damage` lists the rectangles, in cells, to send again. `yonder.x11` opens the window
 itself (`open`, `poll`, `poll_devices`, `resize`, `present`, `present_area`).
 
@@ -182,7 +207,8 @@ A program that imports it builds for Windows only, with a compiler that imports 
 in "\n" for the program and go to Windows as "\r\n". `Drop` text holds paths as Windows writes them (`C:\...`). A
 program run as administrator gets no drops from programs that are not.
 
-- There is no `window.run` for widgets on Windows yet.
+- Widgets run with `window_win32.run`, over `open` and `poll_devices`. Text from AltGr is typed; dead keys compose as
+  Windows does; input methods that send characters without a key press type nothing.
 - While the user drags a border or the title bar, Windows runs its own loop: `poll_devices` returns when the button is
   released. A drag therefore gives one `Move`, at its end.
 - A window made with `open_bare` starts at 100, 100. Minimising it reports no `Move`.
@@ -191,7 +217,8 @@ program run as administrator gets no drops from programs that are not.
 
 ## Limits
 
-- A text field has no caret or selection and is not wired to the clipboard; `textwork.Editor` is not wired to the keyboard by `run`.
+- A text field is one line. It has no word jumps, double click selection, Shift+click or undo, and the caret does
+  not blink. `textwork.Editor` behind an `entry_pane` is not wired to the keyboard by `run`.
 - No input method. Dead keys compose only the grave, acute, circumflex, tilde, diaeresis and cedilla
   accents, with the Latin-1 letters they make; other dead keys (ring, caron, macron, ...) type nothing. Keyboard
   layouts that send the legacy non-Latin keysyms (some Cyrillic and Greek ones) type nothing.
@@ -205,4 +232,5 @@ program run as administrator gets no drops from programs that are not.
 `tools/window_x11_check.py` starts a private Xvfb server, drives `tools/window_demo.yx`, `tools/device_demo.yx` and
 `tools/windows_demo.yx` (two windows without frames, with no window manager) with real pointer and keyboard input,
 reads the pixels back, and exercises `tools/clipboard_demo.yx` against an external X client. `check.sh` runs it when
-`Xvfb` is available.
+`Xvfb` is available. `tools/window_win32_check.py` builds the window demo for Windows and
+drives it under wine on its own Xvfb server; `check.sh` runs it when both are there.

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- `window.run` on Windows: `yonder.window_win32` has `run` and `options`, so a program changes its import to
+  `import yonder.window_win32 as window`. Needs Yerux 3.13.0 or newer.
+- Text fields of `window.run` have a caret and a selection: Left, Right, Home, End (with Shift to select), Delete,
+  press and drag with the mouse, and Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V with the clipboard of the system. Before, typing
+  always went to the end of the text; a click now puts the caret where it is made.
+- New in `yonder.window`: the `Backend` trait and `run_on`, `from_device`, and `Host.set_clipboard`,
+  `Host.wants_clipboard` and `Host.take_copied`.
+
 ## 1.10.0
 
 - `yonder.win32` reports `input.Action.Close` when the close button of the title bar is released, not when it is

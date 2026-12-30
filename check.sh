@@ -25,6 +25,13 @@ if command -v "${XVFB:-Xvfb}" > /dev/null; then
 else
   printf 'Xvfb not found: live window check skipped\n'
 fi
+# the Windows window needs a compiler that imports system DLLs
+if [[ "$(printf '3.13.0\n%s\n' "$want" | sort -V | head -n 1)" == 3.13.0 ]] &&
+  command -v wine > /dev/null && command -v "${XVFB:-Xvfb}" > /dev/null; then
+  timeout --kill-after=5s 600s python3 tools/window_win32_check.py
+else
+  printf 'Windows window check skipped: it needs Yerux 3.13.0, wine and Xvfb\n'
+fi
 yerux build --native bench/list.yx -o "$temp/list-bench"
 timeout 15s "$temp/list-bench"
 yerux build --native bench/reconcile.yx -o "$temp/reconcile-bench"

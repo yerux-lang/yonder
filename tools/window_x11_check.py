@@ -176,11 +176,11 @@ def refused(demo, display):
     assert done.returncode == 1 and b"refused" in done.stderr, done.stderr
 
 
-def run(demo, display, shot):
-    screen = Screen(display)
+def run(demo, display, shot, screen=None, command=(), resize=True):
+    screen = screen or Screen(display)
     env = dict(os.environ, DISPLAY=display)
     env.pop("YONDER_DARK", None)
-    child = subprocess.Popen([demo], env=env, stdout=subprocess.PIPE)
+    child = subprocess.Popen([*command, demo], env=env, stdout=subprocess.PIPE)
     try:
         out = Lines(child.stdout)
         window = screen.find()
@@ -232,15 +232,16 @@ def run(demo, display, shot):
         screen.key(ord("n"), 0xFFE3)  # Ctrl+N shortcut
         out.expect("add=")
 
-        screen.x.XResizeWindow(screen.d, window, 480, 320)
+        if resize:
+            screen.x.XResizeWindow(screen.d, window, 480, 320)
 
-        def resized():
-            at = screen.image(window, 480, 320)
-            return at(470, 310) == at(400, 10) != (0, 0, 0)
+            def resized():
+                at = screen.image(window, 480, 320)
+                return at(470, 310) == at(400, 10) != (0, 0, 0)
 
-        settle(resized, "repaint after resize")
-        screen.click(20, 40)
-        out.expect("add=")
+            settle(resized, "repaint after resize")
+            screen.click(20, 40)
+            out.expect("add=")
         if shot:
             time.sleep(0.3)
             at = screen.image(window, 480, 320)
@@ -248,7 +249,7 @@ def run(demo, display, shot):
                 f.write(b"P6 480 320 255\n" + bytes(c for py in range(320) for px in range(480) for c in at(px, py)))
 
         screen.close_window(window)
-        out.expect("closed count=3 name=ho level=10")
+        out.expect("closed count=%d name=ho level=10" % (3 if resize else 2))
         assert child.wait(timeout=10) == 0
     finally:
         if child.poll() is None:
@@ -493,6 +494,114 @@ def read_selection(screen, target=None, timeout=10):
             x.XDestroyWindow(d, window)
 
 
+def offer_selection(screen, payload, paste, done, timeout=20):
+    """Own CLIPBOARD with `payload`, call `paste` and answer who asks for it until `done` has something to read."""
+    info = selection_setup(screen)
+    x, d, window = info["x"], info["d"], info["window"]
+    x.XSetSelectionOwner(d, info["clipboard"], window, 0)
+    x.XSync(d, 0)
+    assert x.XGetSelectionOwner(d, info["clipboard"]) == window
+    paste()
+    deadline = time.monotonic() + timeout
+    while not select.select([done], [], [], 0.005)[0]:
+        assert time.monotonic() < deadline, "nobody pasted %r" % payload
+        if not x.XPending(d):
+            continue
+        buf = C.create_string_buffer(192)
+        x.XNextEvent(d, buf)
+        if struct.unpack_from("<i", buf, 0)[0] != 30:
+            continue
+        request = C.cast(buf, C.POINTER(SelectionRequestEvent)).contents
+        property = request.property or request.target
+        if request.target == info["utf8"]:
+            data = C.create_string_buffer(payload, len(payload))
+            x.XChangeProperty(d, request.requestor, property, request.target, 8, 0, data, len(payload))
+        elif request.target == info["targets"]:
+            offered = (C.c_ulong * 2)(info["targets"], info["utf8"])
+            x.XChangeProperty(d, request.requestor, property, 4, 32, 0, offered, 2)
+        else:
+            property = 0
+        answer = C.create_string_buffer(192)
+        reply = C.cast(answer, C.POINTER(SelectionEvent)).contents
+        reply.type, reply.send_event, reply.display = 31, 1, d
+        reply.requestor, reply.selection, reply.target = request.requestor, request.selection, request.target
+        reply.property, reply.time = property, request.time
+        x.XSendEvent(d, request.requestor, 0, 0, C.cast(answer, C.POINTER(Event)))
+        x.XFlush(d)
+
+
+def editing(demo, display, screen=None, command=(), outside=True):
+    """The caret, the selection and the clipboard of a text field, with real keys and pointer."""
+    screen = screen or Screen(display)
+    env = dict(os.environ, DISPLAY=display)
+    env.pop("YONDER_DARK", None)
+    child = subprocess.Popen([*command, demo], env=env, stdout=subprocess.PIPE)
+    shift, control, left, home, delete = 0xFFE1, 0xFFE3, 0xFF51, 0xFF50, 0xFFFF
+    try:
+        out = Lines(child.stdout)
+        window = screen.find()
+        settle(lambda: len({screen.image(window, 320, 240)(px, py)
+                            for px in range(0, 320, 2) for py in range(0, 80, 2)}) > 3, "first frame")
+
+        def field():
+            at = screen.image(window, 320, 240)
+            return [at(px, py) for px in range(0, 200) for py in range(64, 80)]
+
+        screen.click(20, 72)
+        for i, letter in enumerate("abcd"):
+            screen.key(ord(letter))
+            out.expect("name=" + "abcd"[:i + 1])
+        plain = field()
+        screen.key(left, shift)
+        screen.key(left, shift)
+        settle(lambda: field() != plain, "the selection drawn")
+        screen.key(ord("x"), control)
+        out.expect("name=ab")
+        screen.key(ord("v"), control)
+        out.expect("name=abcd")
+        screen.key(ord("v"), control)
+        out.expect("name=abcdcd")
+        screen.key(home)
+        screen.key(delete)
+        out.expect("name=bcdcd")
+        screen.key(ord("a"), control)
+        screen.key(ord("c"), control)
+        if outside:
+            # what the program copied, read by another program
+            deadline = time.monotonic() + 10
+            while read_selection(screen) != b"bcdcd":
+                assert time.monotonic() < deadline, "the copied text never reached the clipboard"
+                time.sleep(0.1)
+            # and the other way round
+            offer_selection(screen, "de fuera: \u00f1".encode(), lambda: screen.key(ord("v"), control),
+                            child.stdout.fileno())
+            out.expect("name=de fuera: \u00f1")
+        else:
+            screen.key(0xFF57)  # End
+            screen.key(ord("v"), control)
+            out.expect("name=bcdcdbcdcd")
+        # dragging selects: from the start of the field to past its end
+        screen.move(9, 72)
+        screen.button(1, 1)
+        screen.move(150, 72)
+        screen.button(1, 0)
+        screen.key(ord("z"))
+        out.expect("name=z")
+        # a click puts the caret where it is made
+        time.sleep(0.6)
+        screen.click(9, 72)
+        screen.key(ord("y"))
+        out.expect("name=yz")
+        screen.close_window(window)
+        out.expect("closed count=0 name=yz level=0")
+        assert child.wait(timeout=20) == 0
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        screen.x.XCloseDisplay(screen.d)
+
+
 def drop_files(screen, window, out, uris, expected):
     x, d = screen.x, screen.d
     x.XInternAtom.restype = C.c_ulong
@@ -689,6 +798,7 @@ def main():
         number = os.read(read, 16).decode().strip()
         assert number, "Xvfb did not start"
         run(demo, ":" + number, shot)
+        editing(demo, ":" + number)
         devices(device_demo, ":" + number)
         if clipboard_demo:
             clipboard(clipboard_demo, ":" + number)

@@ -515,22 +515,30 @@ win32: impl Window.fn surface_point(view self, surface: view yolk.Surface, x: In
 win32: impl Window.fn typed(mut self, message: Ptr<UInt8>, system: Bool) -> String
 win32: impl Window.fn watch(view self) -> input.Watch
 win32: struct Window { handle: Int, context: Int, width: Int, height: Int, focused: Bool, held: Int, surrogate: Int, devices: List<input.DeviceEvent>, gone: Bool, x: Int, y: Int, style: Int, }
+window: fn from_device(event: view input.DeviceEvent) -> Option<input.Input>
 window: fn host<S: ui.StatefulWidget>(state: view S, config: view Options) -> Host
 window: fn options(title: view String, width: Int, height: Int) -> Options
 window: fn repaint(host: view Host, shown: mut Retained, palette: view painting.Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Int, String>
 window: fn retain(host: view Host, palette: view painting.Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<Retained, String>
 window: fn run<S: ui.StatefulWidget>(state: mut S, config: view Options) -> Result<Int, String>
+window: fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, config: view Options) -> Result<Int, String>
 window: impl Host.fn apply<S: ui.StatefulWidget>(mut self, state: mut S, outcome: Option<ui.Event>)
 window: impl Host.fn handle<S: ui.StatefulWidget>(mut self, state: mut S, event: view input.Input)
 window: impl Host.fn key<S: ui.StatefulWidget>(mut self, state: mut S, event: view input.Input)
 window: impl Host.fn press<S: ui.StatefulWidget>(mut self, state: mut S, action: view String)
 window: impl Host.fn rebuild<S: ui.StatefulWidget>(mut self, state: view S)
 window: impl Host.fn render(view self, palette: view painting.Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache) -> Result<yolk.Surface, String>
+window: impl Host.fn set_clipboard(mut self, content: view String)
+window: impl Host.fn take_copied(mut self) -> Option<String>
 window: impl Host.fn tick<S: ui.StatefulWidget>(mut self, state: mut S)
+window: impl Host.fn wants_clipboard(view self, event: view input.Input) -> Bool
 window: impl Retained.fn picture(view self) -> yolk.Surface
-window: struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool }
+window: struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool, text: Editing }
 window: struct Options { title: String, width: Int, height: Int, dark: Bool, chords: shortcuts.Shortcuts }
 window: struct Retained { frame: painting.DisplayList, layers: List<yolk.Surface>, focus: Option<ui.Rect>, damage: List<ui.Rect> }
+window: trait Backend { fn inputs(mut self, timeout_ms: Int) -> Result<List<input.Input>, String> fn show(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String> fn show_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> fn read_clipboard(mut self) -> Result<String, String> fn write_clipboard(mut self, text: view String) -> Result<Int, String> }
+window_win32: fn options(title: view String, width: Int, height: Int) -> window.Options
+window_win32: fn run<S: ui.StatefulWidget>(state: mut S, config: view window.Options) -> Result<Int, String>
 x11: fn auto_repeat(release: view List<UInt8>, press: view List<UInt8>) -> Bool
 x11: fn character(sym: Int) -> Int
 x11: fn compose(accent: Int, base: Int) -> Int

@@ -469,3 +469,211 @@ test "waiting on several things returns what is ready, and nothing after the tim
 test "a watched descriptor starts with nothing queued" {
   assert(input.watch(7).handle == 7 && !input.watch(7).ready)
 }
+
+fn chord(scene: mut window.Host, state: mut Form, name: view String) {
+  var event = input.key(name, name)
+  event.ctrl = true
+  scene.handle(state, event)
+}
+
+fn move_key(scene: mut window.Host, state: mut Form, name: view String, shift: Bool) {
+  var event = input.key(name, "")
+  event.shift = shift
+  scene.handle(state, event)
+}
+
+fn type_in(scene: mut window.Host, state: mut Form, content: view String) {
+  var at = 0
+  while at < content.len() {
+    let next = content.char_size(at)
+    let ch = String.from(content.slice(at, at + next))
+    scene.handle(state, input.key(ch, ch))
+    at = at + next
+  }
+}
+
+// the field starts at the pixel 8: its first cell is the padding
+fn field_form() -> (Form, window.Host) {
+  var state = form()
+  var scene = window.host(state, window.options("t", 320, 240))
+  click(scene, state, 20, 72)
+  return (move state, move scene)
+}
+
+test "the caret moves and editing happens at it" {
+  let (first, second) = field_form()
+  var state = move first
+  var scene = move second
+  type_in(scene, state, "héllo")
+  move_key(scene, state, "Left", false)
+  move_key(scene, state, "Left", false)
+  type_in(scene, state, "X")
+  assert(state.name.eq("hélXlo"))
+  scene.handle(state, input.key("Delete", ""))
+  assert(state.name.eq("hélXo"))
+  move_key(scene, state, "Home", false)
+  scene.handle(state, input.key("Backspace", ""))
+  scene.handle(state, input.key("Delete", ""))
+  assert(state.name.eq("élXo"))
+  move_key(scene, state, "End", false)
+  scene.handle(state, input.key("Delete", ""))
+  scene.handle(state, input.key("Backspace", ""))
+  assert(state.name.eq("élX"))
+}
+
+test "shift with arrows and select all select, typing replaces the selection" {
+  let (first, second) = field_form()
+  var state = move first
+  var scene = move second
+  type_in(scene, state, "abcdef")
+  move_key(scene, state, "Left", true)
+  move_key(scene, state, "Left", true)
+  chord(scene, state, "c")
+  assert(scene.take_copied().unwrap().eq("ef"))
+  assert(scene.take_copied().is_none())
+  assert(state.name.eq("abcdef"))
+  type_in(scene, state, "Z")
+  assert(state.name.eq("abcdZ"))
+  move_key(scene, state, "Home", true)
+  chord(scene, state, "x")
+  assert(state.name.is_empty())
+  assert(scene.take_copied().unwrap().eq("abcdZ"))
+  chord(scene, state, "v")
+  chord(scene, state, "v")
+  assert(state.name.eq("abcdZabcdZ"))
+  chord(scene, state, "a")
+  type_in(scene, state, "n")
+  assert(state.name.eq("n"))
+  // copying without a selection leaves the clipboard alone
+  chord(scene, state, "c")
+  assert(scene.take_copied().is_none())
+}
+
+test "paste puts one line at the caret" {
+  let (first, second) = field_form()
+  var state = move first
+  var scene = move second
+  type_in(scene, state, "ab")
+  move_key(scene, state, "Left", false)
+  var paste = input.key("v", "v")
+  paste.ctrl = true
+  assert(scene.wants_clipboard(paste))
+  assert(!scene.wants_clipboard(input.key("v", "v")))
+  scene.set_clipboard("1\r\n2\t3")
+  scene.handle(state, paste)
+  assert(state.name.eq("a1 2 3b"))
+  scene.set_clipboard("")
+  scene.handle(state, paste)
+  assert(state.name.eq("a1 2 3b"))
+}
+
+test "a chord bound by the program wins over the field's own" {
+  var state = form()
+  var config = window.options("t", 320, 240)
+  let bound = config.chords.bind("Ctrl+V", "add").unwrap()
+  var scene = window.host(state, config)
+  click(scene, state, 20, 72)
+  var paste = input.key("v", "v")
+  paste.ctrl = true
+  assert(!scene.wants_clipboard(paste))
+  scene.handle(state, paste)
+  assert(state.count == 1)
+}
+
+test "the mouse places the caret and selects by dragging" {
+  let (first, second) = field_form()
+  var state = move first
+  var scene = move second
+  type_in(scene, state, "abcdef")
+  click(scene, state, 9, 72)
+  type_in(scene, state, ">")
+  assert(state.name.eq(">abcdef"))
+  click(scene, state, 150, 72)
+  type_in(scene, state, "<")
+  assert(state.name.eq(">abcdef<"))
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 9, 72))
+  scene.handle(state, input.pointer(input.Kind.PointerMove, 150, 90))
+  scene.handle(state, input.pointer(input.Kind.PointerUp, 150, 90))
+  chord(scene, state, "c")
+  assert(scene.take_copied().unwrap().eq(">abcdef<"))
+  // a move with the button up selects nothing
+  click(scene, state, 9, 72)
+  scene.handle(state, input.pointer(input.Kind.PointerMove, 150, 72))
+  chord(scene, state, "c")
+  assert(scene.take_copied().is_none())
+}
+
+test "a long text scrolls with the caret" {
+  let (first, second) = field_form()
+  var state = move first
+  var scene = move second
+  // the field is 24 cells: 23 characters show
+  type_in(scene, state, "0123456789012345678901234567890123456789")
+  assert(scene.text.left == 17)
+  move_key(scene, state, "Home", false)
+  assert(scene.text.left == 0)
+  move_key(scene, state, "End", false)
+  assert(scene.text.left == 17)
+  // dragging past the left edge brings the start back, one character at a time
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 100, 72))
+  for _ in 0..40 { scene.handle(state, input.pointer(input.Kind.PointerMove, -5, 72)) }
+  scene.handle(state, input.pointer(input.Kind.PointerUp, -5, 72))
+  assert(scene.text.left == 0)
+  // another field focused and this one again: the caret is at the end
+  scene.handle(state, input.key("Tab", ""))
+  assert(scene.text.id == 0)
+}
+
+test "the selection and the caret are drawn, and a partial repaint gives the same pixels" {
+  let (first, second) = field_form()
+  var state = move first
+  var scene = move second
+  let palette = painting.light()
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  var shown = window.retain(scene, palette, face, glyphs).unwrap()
+  for step in 0..7 {
+    if step == 0 { type_in(scene, state, "0123456789012345678901234567890123456789") }
+    if step == 1 { move_key(scene, state, "Left", false) }
+    if step == 2 { move_key(scene, state, "Home", true) }
+    if step == 3 { move_key(scene, state, "End", false) }
+    if step == 4 { chord(scene, state, "a") }
+    if step == 5 { move_key(scene, state, "Left", false) }
+    if step == 6 { click(scene, state, 20, 40) }
+    let before = shown.picture()
+    let changed = window.repaint(scene, shown, palette, face, glyphs).unwrap()
+    let now = shown.picture()
+    let whole = scene.render(palette, face, glyphs).unwrap()
+    var equal = true
+    var same = true
+    for i in 0..whole.pixels.len() {
+      if whole.pixels.at(i) != now.pixels.at(i) { equal = false }
+      if before.pixels.at(i) != now.pixels.at(i) { same = false }
+    }
+    assert(equal)
+    assert(!same)
+  }
+}
+
+test "device events become widget input" {
+  var key = input.device(input.Action.KeyDown)
+  key.key = String.from("q")
+  key.text = String.from("@")
+  key.ctrl = true
+  key.alt = true
+  let typed = window.from_device(key).unwrap()
+  assert(typed.text.eq("@") && !typed.ctrl && !typed.alt)
+  key.alt = false
+  assert(window.from_device(key).unwrap().ctrl)
+  key.key = String.from("ShiftLeft")
+  key.text = String.new()
+  assert(window.from_device(key).is_none())
+  var button = input.device(input.Action.PointerDown)
+  button.button = 3
+  assert(window.from_device(button).is_none())
+  button.button = 1
+  button.x = 7
+  assert(window.from_device(button).unwrap().x == 7)
+  assert(window.from_device(input.device(input.Action.Move)).is_none())
+  assert(window.from_device(input.device(input.Action.KeyUp)).is_none())
+}

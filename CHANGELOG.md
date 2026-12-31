@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.14.0
 
 - A text that does not fit the width takes more lines, broken between words, and `\n` starts a new line. In a box one
   cell high it stays one line, cut at the right edge, as before. A `row` offers its children all the width they ask

@@ -6,6 +6,8 @@
 // is dispatched. While the user drags a border or the title bar Windows runs a loop of its own inside the dispatch, so
 // `poll_devices` returns when the button is released. A window belongs to the thread that opened it.
 import input
+import std.env
+import std.process
 import std.time
 import yolk
 import fit
@@ -20,6 +22,7 @@ extern "C" {
   fn GetModuleHandleA(name: Text) -> Ptr<UInt8>
   fn GetProcAddress(module: Ptr<UInt8>, name: Text) -> Ptr<UInt8>
   fn SetProcessDPIAware() -> Int32
+  fn GetConsoleProcessList(processes: Ptr<UInt8>, count: UInt32) -> UInt32
   fn LoadCursorW(instance: Ptr<UInt8>, name: Ptr<UInt8>) -> Ptr<UInt8>
   fn RegisterClassExW(definition: Ptr<UInt8>) -> UInt16
   fn AdjustWindowRectEx(rect: Ptr<UInt8>, style: UInt32, menu: Int32, extended: UInt32) -> Int32
@@ -297,6 +300,43 @@ fn origin(window: Ptr<UInt8>) -> (Int, Int) {
     point.free()
   }
   return at
+}
+
+// set for the program started again, so that it does not start itself once more
+const LEFT_CONSOLE: Text = "YONDER_LEFT_CONSOLE"
+
+/// A console program started from the desktop, a shortcut or Win+R gets a console window of its own, which stays
+/// empty beside its window. Call this before opening one: when the console was made for this program alone, the
+/// program is started again with the same arguments and no console window, and `true` is returned, for the caller to
+/// end. With the console of a terminal, or in the program so started, nothing is done and `false` is returned.
+pub fn leave_console() -> Result<Bool, String> {
+  if env.has(String.from(LEFT_CONSOLE)) { return Ok(false) }
+  let processes = zeroed(16)
+  var attached = 0
+  unsafe {
+    attached = GetConsoleProcessList(processes, 4u32).to_int()
+    processes.free()
+  }
+  // a terminal's shell is on the list too; 0 is no console at all
+  if attached != 1 { return Ok(false) }
+  var program = String.new()
+  match env.current_exe() {
+    Err(e) => { return Err("Cannot find this program: {e}") },
+    Ok(path) => { program = move path },
+  }
+  var command = process.command(program)
+  let args = env.args()
+  for i in 1..args.len() {
+    command.arg(args.at(i).clone())
+  }
+  match env.set(String.from(LEFT_CONSOLE), String.from("1")) {
+    Err(e) => { return Err("Cannot mark the new program: {e}") },
+    Ok(_) => {},
+  }
+  match process.start_detached(command, "NUL") {
+    Err(e) => { return Err("Cannot start the program again: {e}") },
+    Ok(_) => { return Ok(true) },
+  }
 }
 
 /// Open a window whose inside is `width` by `height` pixels.

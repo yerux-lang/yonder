@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `yonder.win32.leave_console()` rids a program of the empty console window that Windows opens for it when it is not
+  started from a terminal.
+
 ## 1.14.0
 
 - A text that does not fit the width takes more lines, broken between words, and `\n` starts a new line. In a box one

@@ -206,6 +206,10 @@ the right Alt key of some layouts `AltGr`; here it is `AltRight`, and AltGr also
 A program that imports it builds for Windows only, with a compiler that imports system DLLs (Yerux
 3.13.0 or newer).
 
+A program built for Windows is a console program: started from a shortcut, Win+R or Explorer it gets an empty console
+window beside its own. `leave_console`, called before a window is opened, starts the program again without one and
+returns `true`, for the caller to end. The console of a terminal is left alone.
+
 `clipboard`, `set_clipboard` and `accept_files` are there too, with the same limit of 1 MiB. Lines of clipboard text end
 in "\n" for the program and go to Windows as "\r\n". `Drop` text holds paths as Windows writes them (`C:\...`). A
 program run as administrator gets no drops from programs that are not.

@@ -31,6 +31,70 @@ pub struct Command {
 
 pub struct DisplayList { width: Int, height: Int, commands: List<Command> }
 
+// A run may pass its cells by this many pixels before it is made smaller: `CPUs` is two pixels wider than four cells,
+// and would otherwise be drawn smaller than the text around it.
+const SPILL: Int = 3
+
+// The cells a command may draw in: a run may pass its own by `SPILL`, to the right, or to the left when it ends there.
+fn inked(command: view Command) -> ui.Rect {
+  let r = command.bounds
+  if command.drawing != Drawing.Glyphs { return r }
+  let x = if command.rtl { math.max(0, r.x - 1) } else { r.x }
+  return ui.Rect { x: x, y: r.y, width: r.x + r.width - x + if command.rtl { 0 } else { 1 }, height: r.height }
+}
+
+// One line of the caption of `node`, at row `y`.
+fn write_run(out: mut List<Command>, node: view ui.RenderObject, content: view String, bounds: ui.Rect, visible: ui.Rect, y: Int) {
+  var start = bounds.x
+  if node.kind == ui.Kind.Button || node.kind == ui.Kind.Field { start = start + node.scale_x / 4096 }
+  if node.rtl {
+    let count = text.chars(content).len()
+    let padding = if node.kind == ui.Kind.Button || node.kind == ui.Kind.Field { node.scale_x / 4096 } else { 0 }
+    start = math.max(start, bounds.x + bounds.width - count * node.scale_x / 4096 - padding)
+  }
+  if y >= visible.y {
+    var caption = String.new()
+    let right = visible.x + visible.width
+    var first = right
+    var last = 0
+    var column = 0
+    var offset = 0
+    while offset < content.len() {
+      let x = start + column * node.scale_x / 4096
+      let next = start + (column + 1) * node.scale_x / 4096
+      if x >= right { break }
+      if x >= visible.x {
+        let ch = content.char_at(offset)
+        if ch < ' ' || ch == '\u{fffe}' || ch == '\u{ffff}' { caption.push_char('?') } else { caption.push_char(ch) }
+        first = math.min(first, x)
+        last = math.min(right, next)
+      }
+      column = column + 1
+      offset = offset + content.char_size(offset)
+    }
+    if !caption.is_empty() && last > first {
+      // one line of several is one line high
+      let height = if node.lines.len() == 0 { visible.height } else { math.min(visible.y + visible.height - y, math.max(1, node.scale_y / 4096)) }
+      out.push(Command {
+        drawing: if node.kind == ui.Kind.Raster { Drawing.RasterLabel } else { Drawing.Glyphs },
+        bounds: ui.Rect { x: first, y: y, width: last - first, height: height },
+        ink: node.ink,
+        caption: move caption,
+        face: node.face,
+        family: node.family,
+        image: None,
+        picture: None,
+        local_x: 0,
+        local_y: 0,
+        scale_x: node.scale_x,
+        scale_y: node.scale_y,
+        opacity: 100,
+        rtl: node.rtl
+      })
+    }
+  }
+}
+
 fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect, damage: Option<ui.Rect>, ox: Int, oy: Int) {
   let bounds = ui.absolute(node.bounds, ox, oy)
   let visible = ui.intersect(bounds, clip)
@@ -38,7 +102,7 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
   match damage {
     Some(selected) => {
       if visible.x >= selected.x + selected.width || visible.x + visible.width <= selected.x
-        || visible.y >= selected.y + selected.height || visible.y + visible.height <= selected.y { return }
+      || visible.y >= selected.y + selected.height || visible.y + visible.height <= selected.y { return }
     }
     None => {}
   }
@@ -53,7 +117,9 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
       bounds: visible,
       ink: ui.Ink.Clear,
       caption: String.new(),
-      face: node.face, family: node.family, image: None,
+      face: node.face,
+      family: node.family,
+      image: None,
       picture: node.picture.clone(),
       local_x: visible.x - bounds.x,
       local_y: visible.y - bounds.y,
@@ -67,57 +133,33 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
     match node.value {
       Some(data) => {
         out.push(Command {
-          drawing: Drawing.Raster, bounds: visible, ink: ui.Ink.Clear, caption: data.clone(),
-          face: node.face, family: node.family, image: node.image, picture: None, local_x: visible.x - bounds.x, local_y: visible.y - bounds.y,
-          scale_x: bounds.width, scale_y: bounds.height, opacity: 100, rtl: false,
+          drawing: Drawing.Raster,
+          bounds: visible,
+          ink: ui.Ink.Clear,
+          caption: data.clone(),
+          face: node.face,
+          family: node.family,
+          image: node.image,
+          picture: None,
+          local_x: visible.x - bounds.x,
+          local_y: visible.y - bounds.y,
+          scale_x: bounds.width,
+          scale_y: bounds.height,
+          opacity: 100,
+          rtl: false,
         })
       }
       None => {}
     }
   }
   if !node.caption.is_empty() {
-    var start = bounds.x
-    if node.kind == ui.Kind.Button || node.kind == ui.Kind.Field { start = start + node.scale_x / 4096 }
-    if node.rtl {
-      let count = text.chars(node.caption).len()
-      let padding = if node.kind == ui.Kind.Button || node.kind == ui.Kind.Field { node.scale_x / 4096 } else { 0 }
-      start = math.max(start, bounds.x + bounds.width - count * node.scale_x / 4096 - padding)
-    }
-    if bounds.y >= visible.y {
-      var caption = String.new()
-      let right = visible.x + visible.width
-      var first = right
-      var last = 0
-      var column = 0
-      var offset = 0
-      while offset < node.caption.len() {
-        let x = start + column * node.scale_x / 4096
-        let next = start + (column + 1) * node.scale_x / 4096
-        if x >= right { break }
-        if x >= visible.x {
-          let ch = node.caption.char_at(offset)
-          if ch < ' ' || ch == '\u{fffe}' || ch == '\u{ffff}' { caption.push_char('?') } else { caption.push_char(ch) }
-          first = math.min(first, x)
-          last = math.min(right, next)
-        }
-        column = column + 1
-        offset = offset + node.caption.char_size(offset)
-      }
-      if !caption.is_empty() && last > first {
-        out.push(Command {
-          drawing: if node.kind == ui.Kind.Raster { Drawing.RasterLabel } else { Drawing.Glyphs },
-          bounds: ui.Rect { x: first, y: bounds.y, width: last - first, height: visible.height },
-          ink: node.ink,
-          caption: move caption,
-          face: node.face, family: node.family, image: None,
-          picture: None,
-          local_x: 0,
-          local_y: 0,
-          scale_x: node.scale_x,
-          scale_y: node.scale_y,
-          opacity: 100,
-          rtl: node.rtl
-        })
+    if node.lines.len() == 0 {
+      write_run(out, node, node.caption, bounds, visible, bounds.y)
+    } else {
+      for row in 0..node.lines.len() {
+        let y = bounds.y + row * node.scale_y / 4096
+        if y >= visible.y + visible.height { break }
+        write_run(out, node, node.lines.at(row), bounds, visible, y)
       }
     }
   }
@@ -131,7 +173,9 @@ fn opacity_marker(out: mut List<Command>, drawing: Drawing, percent: Int) {
     bounds: ui.Rect { x: 0, y: 0, width: 0, height: 0 },
     ink: ui.Ink.Clear,
     caption: String.new(),
-    face: ui.body_face(), family: ui.FontFamily.Mono, image: None,
+    face: ui.body_face(),
+    family: ui.FontFamily.Mono,
+    image: None,
     picture: None,
     local_x: 0,
     local_y: 0,
@@ -515,7 +559,7 @@ fn paint_text(canvas: mut yolk.Canvas, face: view yolk.Font, glyphs: mut yolk.Gl
   let baseline = math.min(r.height * 16, math.max(1, base * math.clamp(command.scale_y, 1, 1048576) / 4096))
   // The layout reserves one cell per character, so a wide run is made smaller to fit its cells.
   match typeface.measure(face, command.caption, size) {
-    Ok(measured) => { if measured > width && measured > 0 { size = math.max(1, size * width / measured) } }
+    Ok(measured) => { if measured > width + SPILL && measured > 0 { size = math.max(1, size * width / measured) } }
     Err(_) => { return 1 }
   }
   var style = yolk.text_style(size)
@@ -527,7 +571,10 @@ fn paint_text(canvas: mut yolk.Canvas, face: view yolk.Font, glyphs: mut yolk.Gl
   let line = r.y * 16 - oy + baseline
   let ink_paint = yolk.paint(ink)
   if canvas.save().is_err() { return 1 }
-  canvas.clip_rect(device_rect(r, ox, oy))
+  let clip = device_rect(r, ox, oy)
+  let left = if command.rtl { clip.left - SPILL } else { clip.left }
+  let right = if command.rtl { clip.right } else { clip.right + SPILL }
+  canvas.clip_rect(yolk.rect(left, clip.top, right, clip.bottom))
   var skipped = 0
   if canvas.draw_text(face, glyphs, command.caption, x, line, style, ink_paint).is_err() { skipped = 1 }
   // Bold is drawn twice, a pixel apart, because the font ships a single weight.
@@ -628,7 +675,7 @@ fn paint_commands(start: yolk.Canvas, frame: view DisplayList, area: ui.Rect, pa
   for i in 0..frame.commands.len() {
     let command = frame.commands.at(i)
     if command.drawing != Drawing.OpenOpacity && command.drawing != Drawing.CloseOpacity {
-      let seen = ui.intersect(command.bounds, area)
+      let seen = ui.intersect(inked(command), area)
       if seen.width == 0 || seen.height == 0 { continue }
     }
     if command.drawing == Drawing.OpenOpacity {
@@ -714,10 +761,8 @@ pub fn faded(frame: view DisplayList, area: ui.Rect) -> Bool {
   var depth = 0
   for i in 0..frame.commands.len() {
     let command = frame.commands.at(i)
-    if command.drawing == Drawing.OpenOpacity { depth = depth + 1 }
-    else if command.drawing == Drawing.CloseOpacity { depth = depth - 1 }
-    else if depth > 0 {
-      let seen = ui.intersect(command.bounds, area)
+    if command.drawing == Drawing.OpenOpacity { depth = depth + 1 } else if command.drawing == Drawing.CloseOpacity { depth = depth - 1 } else if depth > 0 {
+      let seen = ui.intersect(inked(command), area)
       if seen.width > 0 && seen.height > 0 { return true }
     }
   }
@@ -801,7 +846,7 @@ fn same_picture(a: view vector.Picture, b: view vector.Picture) -> Bool {
     let left = a.shapes.at(i)
     let right = b.shapes.at(i)
     if left.weight != right.weight || !same_pigment(left.fill, right.fill) || !same_pigment(left.stroke, right.stroke)
-      || !same_trace(left.trace, right.trace) { return false }
+    || !same_trace(left.trace, right.trace) { return false }
   }
   match a.mask {
     Some(mask) => { match b.mask { Some(other) => { return same_trace(mask, other) } None => { return false } } }
@@ -814,9 +859,9 @@ fn same_command(a: view Command, b: view Command) -> Bool {
   let s = b.bounds
   if a.drawing != b.drawing || r.x != s.x || r.y != s.y || r.width != s.width || r.height != s.height { return false }
   if a.ink != b.ink || a.local_x != b.local_x || a.local_y != b.local_y || a.scale_x != b.scale_x
-    || a.scale_y != b.scale_y || a.opacity != b.opacity || a.rtl != b.rtl { return false }
+  || a.scale_y != b.scale_y || a.opacity != b.opacity || a.rtl != b.rtl { return false }
   if a.face.pixels != b.face.pixels || a.face.bold != b.face.bold || a.face.italic != b.face.italic
-    || a.face.underline != b.face.underline { return false }
+  || a.face.underline != b.face.underline { return false }
   match a.image {
     Some(one) => {
       match b.image {
@@ -845,7 +890,7 @@ fn lay_out(frame: view DisplayList) -> Layout {
   var open = List<Int>.new()
   for i in 0..count {
     let command = frame.commands.at(i)
-    var area = command.bounds
+    var area = ui.intersect(inked(command), ui.Rect { x: 0, y: 0, width: frame.width, height: frame.height })
     if command.drawing == Drawing.Fill && command.ink == ui.Ink.Clear { area = ui.Rect { x: 0, y: 0, width: 0, height: 0 } }
     if command.drawing == Drawing.RasterLabel { area = ui.Rect { x: 0, y: 0, width: 0, height: 0 } }
     boxes.push(area)

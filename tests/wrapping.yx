@@ -1,5 +1,6 @@
 import painting
 import textwork
+import typeface
 import yonder as ui
 
 test "paragraphs wrap at words and retain line breaks and attached emoji" {
@@ -21,4 +22,58 @@ test "SVG honors font stacks and preserves encoded scalar values" {
   assert(frame.contains("Café 🎵") && frame.contains("A &amp; B"))
   let serif = ui.font_text("Serif", ui.Ink.OnSurface, ui.body_face(), ui.FontFamily.Serif)
   assert(painting.svg(painting.display(ui.tree(serif, 16, 4).render)).contains("font-family=\"serif\""))
+}
+
+test "text takes more lines when it does not fit and there is height for them" {
+  var rows = List<ui.Widget>.new()
+  rows.push(ui.text("alpha beta gamma delta"))
+  rows.push(ui.text("  one\n\ntwo\n"))
+  rows.push(ui.text("end"))
+  let screen = ui.tree(ui.column(move rows, 0), 11, 12)
+  let frame = painting.ascii(painting.display(screen.render))
+  assert(frame.starts_with("|alpha beta |\n|gamma delta|\n|  one      |\n|           |\n|two        |\n|           |\n|end        |\n"))
+  let long = ui.tree(ui.text("abcdefgh ij"), 3, 6)
+  assert(painting.ascii(painting.display(long.render)).starts_with("|abc|\n|def|\n|gh |\n|ij |\n|   |\n"))
+  var accented = String.from("abe")
+  accented.push_char(Char.from_int(0x301))
+  accented.push_str("f")
+  let marked = ui.tree(ui.text(accented), 3, 4)
+  assert(painting.svg(painting.display(marked.render)).contains(">{accented.slice(2, accented.len())}</text>"))
+}
+
+// how much ink one pixel has
+fn dot(drawn: view painting.Pixels, x: Int, y: Int) -> Int { return drawn.surface.pixel(x, y).unwrap().a.to_int() }
+
+// the root of a tree takes the whole screen, so a box of its own size goes in a column
+fn alone(child: ui.Widget) -> ui.Widget {
+  var rows = List<ui.Widget>.new()
+  rows.push(move child)
+  return ui.column(move rows, 0)
+}
+
+test "text in a box one cell high stays one line cut at the edge" {
+  let screen = ui.tree(alone(ui.sized_box(8, 1, ui.text("alpha beta"))), 12, 4)
+  assert(painting.ascii(painting.display(screen.render)).starts_with("|alpha be    |\n|            |\n"))
+}
+
+test "a run a few pixels wider than its cells is not drawn smaller" {
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  assert(typeface.measure(face, "CPUs", 13).unwrap() > 32)
+  // the same letters at the same size, with room to spare: the pixels must be the same
+  let tight = painting.pixels(painting.display(ui.tree(ui.text("CPUs"), 6, 1).render), painting.light(), face, glyphs).unwrap()
+  let roomy = painting.pixels(painting.display(ui.tree(ui.text("CPUs    "), 8, 1).render), painting.light(), face, glyphs).unwrap()
+  for y in 0..16 { for x in 0..32 { assert(dot(tight, x, y) == dot(roomy, x, y)) } }
+  // the cell after the run, painted alone, holds the part of the last letter that passes into it
+  let frame = painting.display(ui.tree(ui.text("CPUs"), 6, 1).render)
+  let whole = painting.pixels(frame, painting.light(), face, glyphs).unwrap()
+  let after = painting.pixels_area(frame, ui.Rect { x: 4, y: 0, width: 1, height: 1 }, painting.light(), face, glyphs).unwrap()
+  var inked = 0
+  for y in 0..16 {
+    for x in 0..8 {
+      assert(dot(after, x, y) == dot(whole, 32 + x, y))
+      if dot(whole, 32 + x, y) > 0 { inked = inked + 1 }
+    }
+  }
+  assert(inked > 0)
 }

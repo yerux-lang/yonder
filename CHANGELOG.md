@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- A text that does not fit the width takes more lines, broken between words, and `\n` starts a new line. In a box one
+  cell high it stays one line, cut at the right edge, as before. A `row` offers its children all the width they ask
+  for, so wrap a long text in `expanded`, a `column` or a `sized_box` with a width.
+- The pixel renderer no longer draws a short text with wide letters, such as `CPUs`, smaller than the text around it:
+  a run may pass its cells by three pixels before it is made smaller.
+- `RenderObject` has a new field, `lines`.
+
 ## 1.13.0
 
 - `yonder.win32.wait` also waits on sockets, from `input.watch`, beside the windows, and ends when a window gains or

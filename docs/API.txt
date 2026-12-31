@@ -733,7 +733,7 @@ yonder: struct Event { kind: EventKind, action: String, value: String }
 yonder: struct Face { pixels: Int, bold: Bool, italic: Bool, underline: Bool }
 yonder: struct Navigator { routes: List<String>, stack: List<String>, slide_ticks: Int, slide_left: Int, slide_direction: Int, revision: Int, }
 yonder: struct Rect { x: Int, y: Int, width: Int, height: Int }
-yonder: struct RenderObject { id: Int, kind: Kind, bounds: Rect, fill: Ink, ink: Ink, caption: String, action: String, role: Role, label: String, selected: Bool, picture: Option<vector.Picture>, face: Face, family: FontFamily, image: Option<raster.Placement>, value: Option<String>, range_steps: Int, range_value: Int, scroll_offset: Int, scroll_limit: Int, opacity: Int, shared: String, scale_x: Int, scale_y: Int, rtl: Bool, children: List<RenderObject>, }
+yonder: struct RenderObject { id: Int, kind: Kind, bounds: Rect, fill: Ink, ink: Ink, caption: String, action: String, role: Role, label: String, selected: Bool, picture: Option<vector.Picture>, face: Face, family: FontFamily, image: Option<raster.Placement>, value: Option<String>, range_steps: Int, range_value: Int, scroll_offset: Int, scroll_limit: Int, opacity: Int, shared: String, scale_x: Int, scale_y: Int, rtl: Bool, lines: List<String>, children: List<RenderObject>, }
 yonder: struct SemanticNode { id: Int, role: Role, label: String, action: String, bounds: Rect, selected: Bool, focused: Bool, value: String, }
 yonder: struct Size { width: Int, height: Int }
 yonder: struct Tab { label: String, action: String }

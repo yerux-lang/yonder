@@ -806,6 +806,8 @@ pub struct RenderObject {
   scale_x: Int,
   scale_y: Int,
   rtl: Bool,
+  // the lines of a text that takes more than one; empty otherwise, and `caption` is always the whole text
+  lines: List<String>,
   children: List<RenderObject>,
 }
 
@@ -835,6 +837,7 @@ fn render_box(w: view Widget, id: Int, size: Size, children: List<RenderObject>)
     scale_x: 4096,
     scale_y: 4096,
     rtl: false,
+    lines: List<String>.new(),
     children: move children
   }
 }
@@ -1277,6 +1280,96 @@ fn mirror(node: mut RenderObject) {
   }
 }
 
+// marks that belong to the character before them: a line is not cut between the two
+fn joins(ch: Char) -> Bool {
+  let point = ch.to_int()
+  return (point >= 0x300 && point <= 0x36f) || (point >= 0xfe00 && point <= 0xfe0f)
+  || (point >= 0x1f3fb && point <= 0x1f3ff) || point == 0x20e3 || point == 0x200d
+}
+
+// Where the first line of `content`, from `start`, ends and where the next one begins.
+fn break_line(content: view String, start: Int, columns: Int) -> (Int, Int) {
+  var at = start
+  var count = 0
+  var space = -1
+  var words = false
+  var before = ' '
+  var whole = start
+  while at < content.len() {
+    let ch = content.char_at(at)
+    if ch == '\n' { return (at, at + 1) }
+    let blank = ch == ' ' || ch == '\t' || ch == '\r'
+    if blank && words { space = at }
+    if !blank { words = true }
+    if count == columns { break }
+    if !joins(ch) && before.to_int() != 0x200d { whole = at }
+    before = ch
+    count = count + 1
+    at = at + content.char_size(at)
+  }
+  if at >= content.len() { return (at, at) }
+  if space < 0 {
+    // a word longer than the line is cut where the line ends, between whole characters
+    let next = content.char_at(at)
+    if (joins(next) || before.to_int() == 0x200d) && whole > start { return (whole, whole) }
+    return (at, at)
+  }
+  var next = space
+  while next < content.len() {
+    let ch = content.char_at(next)
+    if ch != ' ' && ch != '\t' && ch != '\r' { break }
+    next = next + 1
+  }
+  // the line break that the spaces reach is the one of this line
+  if next < content.len() && content.char_at(next) == '\n' { next = next + 1 }
+  return (space, next)
+}
+
+// `content` cut into lines of `columns` characters at most, at line breaks and between words.
+fn text_lines(content: view String, columns: Int) -> List<String> {
+  var lines = List<String>.new()
+  var start = 0
+  while true {
+    let (end, next) = break_line(content, start, columns)
+    lines.push(content.slice(start, end).trim_end().to_string())
+    if next >= content.len() {
+      // a line break at the very end leaves an empty line
+      if next > end && content.char_at(next - 1) == '\n' { lines.push(String.new()) }
+      break
+    }
+    start = next
+  }
+  return move lines
+}
+
+// one cell for each character
+fn count_cells(line: view String) -> Int {
+  var count = 0
+  var at = 0
+  while at < line.len() {
+    count = count + 1
+    at = at + line.char_size(at)
+  }
+  return count
+}
+
+// A text takes one line, and more when it does not fit the width or has line breaks and there is height for them. In a
+// box one cell high it is one line, cut at the right edge.
+fn layout_text(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
+  var lines = List<String>.new()
+  if c.max_height > 1 && c.max_width > 0 { lines = text_lines(w.caption, c.max_width) }
+  var width = 0
+  if lines.len() < 2 {
+    width = count_cells(w.caption)
+  } else {
+    for i in 0..lines.len() { width = math.max(width, count_cells(lines.at(i))) }
+  }
+  let size = fit(c, width, math.max(1, lines.len()))
+  var result = render_box(w, e.id, size, List<RenderObject>.new())
+  if lines.len() > 1 { result.lines = move lines }
+  return move result
+}
+
 fn layout(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
   if w.kind == Kind.Directional {
     var direction = layout_single(w, e, c)
@@ -1299,6 +1392,7 @@ fn layout(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
   if w.kind == Kind.Row || w.kind == Kind.Column { return layout_flex(w, e, c) }
   if w.kind == Kind.Stack || w.kind == Kind.ListView { return layout_multiple(w, e, c) }
   if w.children.len() > 0 { return layout_single(w, e, c) }
+  if w.kind == Kind.Text { return layout_text(w, e, c) }
   var columns = 0
   var offset = 0
   while offset < w.caption.len() && columns < c.max_width {

@@ -14,7 +14,9 @@ for the tree, input, form, renderer and state APIs.
 - `keyed(key: view String, child: Widget) -> Widget`
   Preserve sibling identity across rebuilds. Use unique keys in each sibling list.
 - `text(caption: view String) -> Widget`
-  Draw text with the on-surface ink.
+  Draw text with the on-surface ink. Text that does not fit the width takes more lines, broken between words, and
+  `\n` starts a new line; in a box one cell high it is one line cut at the right edge. A `row` offers its children all
+  the width they ask for, so wrap a long text in `expanded`, a `column` or a `sized_box` with a width.
 - `colored_text(caption: view String, ink: Ink) -> Widget`
   Draw text with an explicit palette role.
 - `styled_text(caption: view String, ink: Ink, face: Face) -> Widget`

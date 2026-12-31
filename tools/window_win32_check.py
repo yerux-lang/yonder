@@ -67,8 +67,9 @@ def main():
         demo = os.path.join(temp, "window-demo.exe")
         build(demo)
         read, write = os.pipe()
+        # -noreset: the server would start over each time its last client leaves and refuse whoever connects meanwhile
         server = subprocess.Popen([os.environ.get("XVFB", "Xvfb"), "-displayfd", str(write), "-screen", "0",
-                                   "1024x768x24", "-nolisten", "tcp"], pass_fds=[write],
+                                   "1024x768x24", "-nolisten", "tcp", "-noreset"], pass_fds=[write],
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         os.close(write)
         # a prefix of its own, so that no wine of the session is used or stopped

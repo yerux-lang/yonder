@@ -789,8 +789,10 @@ def main():
     os.close(handle)
     os.environ["XAUTHORITY"] = authority
     read, write = os.pipe()
+    # -noreset: the server would start over each time its last client leaves, as between two phases of this check, and
+    # refuse whoever connects meanwhile
     server = subprocess.Popen([os.environ.get("XVFB", "Xvfb"), "-displayfd", str(write), "-screen", "0",
-                               "1024x768x24", "-nolisten", "tcp", "-auth", authority], pass_fds=[write],
+                               "1024x768x24", "-nolisten", "tcp", "-noreset", "-auth", authority], pass_fds=[write],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     os.close(write)
     try:

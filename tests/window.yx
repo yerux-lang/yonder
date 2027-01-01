@@ -693,3 +693,31 @@ test "device events become widget input" {
   assert(window.from_device(input.device(input.Action.Move)).is_none())
   assert(window.from_device(input.device(input.Action.KeyUp)).is_none())
 }
+
+test "a dense screen takes the same cells, drawn at its own size" {
+  var state = form()
+  var config = window.options("t", 640, 480)
+  config.unit = 16
+  var scene = window.host(state, config)
+  let palette = painting.light()
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  let one = window.host(state, window.options("t", 320, 240)).render(palette, face, glyphs).unwrap()
+  let two = scene.render(palette, face, glyphs).unwrap()
+  assert(one.width == 320 && one.height == 240 && two.width == 640 && two.height == 480)
+  // a pointer is in pixels of the window: the same places are twice as far
+  click(scene, state, 40, 80)
+  assert(state.count == 1)
+  click(scene, state, 40, 144)
+  type_in(scene, state, "ab")
+  assert(state.name.eq("ab"))
+  // a partial repaint gives the pixels of a whole one
+  var shown = window.retain(scene, palette, face, glyphs).unwrap()
+  type_in(scene, state, "c")
+  let _ = window.repaint(scene, shown, palette, face, glyphs).unwrap()
+  let now = shown.picture()
+  let whole = scene.render(palette, face, glyphs).unwrap()
+  var equal = true
+  for i in 0..whole.pixels.len() { if whole.pixels.at(i) != now.pixels.at(i) { equal = false } }
+  assert(equal)
+}

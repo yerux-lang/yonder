@@ -148,9 +148,9 @@ test "a PNG asset is decoded by Yolk and drawn with each fit" {
 test "hostile input is refused or skipped without a panic" {
   let face = typeface.font().unwrap()
   var glyphs = typeface.glyphs().unwrap()
-  assert(painting.pixels(painting.DisplayList { width: 0, height: 4, commands: List<painting.Command>.new() }, painting.light(), face, glyphs).is_err())
-  assert(painting.pixels(painting.DisplayList { width: 1025, height: 4, commands: List<painting.Command>.new() }, painting.light(), face, glyphs).is_err())
-  assert(painting.pixels(painting.DisplayList { width: 4, height: 513, commands: List<painting.Command>.new() }, painting.light(), face, glyphs).is_err())
+  assert(painting.pixels(painting.DisplayList { width: 0, height: 4, commands: List<painting.Command>.new(), unit: 8 }, painting.light(), face, glyphs).is_err())
+  assert(painting.pixels(painting.DisplayList { width: 1025, height: 4, commands: List<painting.Command>.new(), unit: 8 }, painting.light(), face, glyphs).is_err())
+  assert(painting.pixels(painting.DisplayList { width: 4, height: 513, commands: List<painting.Command>.new(), unit: 8 }, painting.light(), face, glyphs).is_err())
   assert(raster.unpack("abc").is_err())
   assert(raster.unpack("@@@@").is_err())
   assert(raster.unpack("QUJD====").is_err())

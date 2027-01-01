@@ -15,15 +15,16 @@ import yolk.blend
 import yolk.text as measuring
 import yonder as ui
 
-/// Window settings. `width` and `height` are pixels; a widget cell is 8 by 16 pixels.
-pub struct Options { title: String, width: Int, height: Int, dark: Bool, chords: shortcuts.Shortcuts }
+/// Window settings. `width` and `height` are pixels; a widget cell is `unit` by twice `unit` pixels, 8 by 16 unless a
+/// dense screen asks for more.
+pub struct Options { title: String, width: Int, height: Int, dark: Bool, chords: shortcuts.Shortcuts, unit: Int }
 
 pub fn options(title: view String, width: Int, height: Int) -> Options {
-  return Options { title: title.clone(), width: width, height: height, dark: false, chords: shortcuts.table() }
+  return Options { title: title.clone(), width: width, height: height, dark: false, chords: shortcuts.table(), unit: 8 }
 }
 
 /// The scene of a running window and its input routing. It needs no display, so tests can drive it directly.
-pub struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool, text: Editing }
+pub struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool, text: Editing, unit: Int }
 
 /// The caret and selection of the focused text field, and the clipboard of the host. `editor` holds byte offsets
 /// into the field's text, `left` the number of characters scrolled out of the field on the left.
@@ -104,33 +105,33 @@ fn visible_text(field: view Field, left: Int) -> String {
 }
 
 // the size the pixel renderer draws the text of the field at
-fn text_size(field: view Field) -> Int {
+fn text_size(field: view Field, unit: Int) -> Int {
   let natural = math.clamp(field.face.pixels, 6, 16)
-  let size = math.clamp(natural * math.clamp(field.scale_y, 1, 1048576) / 4096, 1, 512)
+  let size = math.clamp(natural * math.clamp(field.scale_y, 1, 1048576) * unit / 32768, 1, 512)
   if field.advance * 4096 < field.scale_y { return math.max(1, size * field.advance * 4096 / field.scale_y) }
   return size
 }
 
 // whether the characters from `left` to `to`, and a caret after them, are all inside the field
-fn fits(field: view Field, left: Int, to: Int, face: view yolk.Font) -> Bool {
+fn fits(field: view Field, left: Int, to: Int, face: view yolk.Font, unit: Int) -> Bool {
   if to - left > capacity(field) { return false }
   let from = offset_of(field.caption, left)
   let part = field.caption.slice(from, offset_of(field.caption, to))
-  return typeface.measure(face, part, text_size(field)).unwrap_or(0) <= capacity(field) * field.advance * 8
+  return typeface.measure(face, part, text_size(field, unit)).unwrap_or(0) <= capacity(field) * field.advance * unit
 }
 
 // the fewest characters to scroll out so that those up to `to` are seen
-fn first_seen(field: view Field, to: Int, face: view yolk.Font) -> Int {
+fn first_seen(field: view Field, to: Int, face: view yolk.Font, unit: Int) -> Int {
   var left = math.max(0, to - capacity(field))
-  while left < to && !fits(field, left, to, face) { left = left + 1 }
+  while left < to && !fits(field, left, to, face, unit) { left = left + 1 }
   return left
 }
 
 // the pixel where the shown text starts
-fn text_left(field: view Field, shown: view String, size: Int, face: view yolk.Font) -> Int {
-  let start = (field.x + field.advance) * 8
+fn text_left(field: view Field, shown: view String, size: Int, face: view yolk.Font, unit: Int) -> Int {
+  let start = (field.x + field.advance) * unit
   if !field.rtl { return start }
-  let end = (field.x + field.area.width - field.advance) * 8
+  let end = (field.x + field.area.width - field.advance) * unit
   return math.max(start, end - typeface.measure(face, shown, size).unwrap_or(0))
 }
 
@@ -162,9 +163,9 @@ fn cells(pixels: Int, size: Int, most: Int) -> Int {
   return count
 }
 
-fn columns(pixels: Int) -> Int { return cells(pixels, 8, 512) }
+fn columns(pixels: Int, unit: Int) -> Int { return cells(pixels, unit, 512) }
 
-fn rows(pixels: Int) -> Int { return cells(pixels, 16, 256) }
+fn rows(pixels: Int, unit: Int) -> Int { return cells(pixels, 2 * unit, 256) }
 
 fn cell(pixel: Int, size: Int) -> Int {
   if pixel < 0 { return -1 }
@@ -173,8 +174,9 @@ fn cell(pixel: Int, size: Int) -> Int {
 
 pub fn host<S: ui.StatefulWidget>(state: view S, config: view Options) -> Host {
   let nav = ui.navigator("home")
-  let screen = ui.tree(state.build(nav), columns(config.width), rows(config.height))
-  return Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false, text: editing() }
+  let unit = math.clamp(config.unit, 1, 64)
+  let screen = ui.tree(state.build(nav), columns(config.width, unit), rows(config.height, unit))
+  return Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false, text: editing(), unit: unit }
 }
 
 fn chord_of(event: view input.Input) -> String {
@@ -218,8 +220,8 @@ fn sync_field(host: mut Host) {
       var most = math.max(0, count - capacity(field))
       match host.text.face {
         Some(face) => {
-          least = first_seen(field, column, face)
-          most = first_seen(field, count, face)
+          least = first_seen(field, column, face, host.unit)
+          most = first_seen(field, count, face, host.unit)
         }
         None => {}
       }
@@ -241,8 +243,8 @@ fn place_caret(host: mut Host, x: Int, extend: Bool) {
         Some(face) => {
           let shown = visible_text(field, host.text.left)
           let count = count_chars(shown, shown.len())
-          let size = text_size(field)
-          let start = text_left(field, shown, size, face)
+          let size = text_size(field, host.unit)
+          let start = text_left(field, shown, size, face, host.unit)
           var best = 0
           var distance = math.abs(x - start)
           for i in 1..count + 1 {
@@ -253,8 +255,8 @@ fn place_caret(host: mut Host, x: Int, extend: Bool) {
             }
           }
           var chars = host.text.left + best
-          if x < field.area.x * 8 { chars = math.max(0, host.text.left - 1) }
-          if x >= (field.area.x + field.area.width) * 8 { chars = host.text.left + count + 1 }
+          if x < field.area.x * host.unit { chars = math.max(0, host.text.left - 1) }
+          if x >= (field.area.x + field.area.width) * host.unit { chars = host.text.left + count + 1 }
           let caret = offset_of(field.caption, chars)
           let anchor = if extend { host.text.editor.anchor } else { caret }
           host.text.editor.select(anchor, caret)
@@ -340,6 +342,7 @@ fn field_key<S: ui.StatefulWidget>(host: mut Host, state: mut S, event: view inp
 // The display list of the scene, the focused field showing its text from where it is scrolled to.
 fn scene_frame(host: view Host) -> painting.DisplayList {
   var frame = painting.display(host.screen.render)
+  frame.unit = host.unit
   if host.text.left == 0 || host.text.id == 0 || host.text.id != host.screen.focus { return move frame }
   match focused_field(host) {
     Some(field) => {
@@ -372,12 +375,12 @@ fn decorate(host: view Host, surface: yolk.Surface, palette: view painting.Palet
     Some(field) => {
       let shown = visible_text(field, host.text.left)
       let count = count_chars(shown, shown.len())
-      let size = text_size(field)
-      let start = text_left(field, shown, size, face)
-      let left = field.area.x * 8
-      let right = (field.area.x + field.area.width) * 8
-      let top = field.area.y * 16
-      let bottom = (field.area.y + field.area.height) * 16
+      let size = text_size(field, host.unit)
+      let start = text_left(field, shown, size, face, host.unit)
+      let left = field.area.x * host.unit
+      let right = (field.area.x + field.area.width) * host.unit
+      let top = field.area.y * 2 * host.unit
+      let bottom = (field.area.y + field.area.height) * 2 * host.unit
       let caret = math.clamp(count_chars(field.caption, host.text.editor.caret) - host.text.left, 0, count)
       let anchor = math.clamp(count_chars(field.caption, host.text.editor.anchor) - host.text.left, 0, count)
       let ink = yolk.paint(painting.parse_color(ink_color(palette, field.ink)))
@@ -390,19 +393,20 @@ fn decorate(host: view Host, surface: yolk.Surface, palette: view painting.Palet
           canvas.clip_rect(marked)
           let under = yolk.paint(painting.parse_color(ink_color(palette, field.fill)))
           let base = if math.clamp(field.face.pixels, 6, 16) > 13 { 14 } else { 12 }
-          let baseline = math.min(16, math.max(1, base * math.clamp(field.scale_y, 1, 1048576) / 4096))
+          let baseline = math.min(2 * host.unit, math.max(1, base * math.clamp(field.scale_y, 1, 1048576) * host.unit / 32768))
           var style = yolk.text_style(size)
           var x = start
           if field.rtl {
             style = style.with_align(measuring.Align.Right)
             x = x + typeface.measure(face, shown, size).unwrap_or(0)
           }
-          let _drawn = canvas.draw_text(face, glyphs, shown, x, field.y * 16 + baseline, style, under)
+          let _drawn = canvas.draw_text(face, glyphs, shown, x, field.y * 2 * host.unit + baseline, style, under)
           let _restored = canvas.restore()
         }
       }
-      let at = math.clamp(start + advance_to(shown, caret, size, face), left, right - 2)
-      canvas.draw_rect(yolk.rect(at, top + 1, at + 2, bottom - 1), ink)
+      let thick = 2 * host.unit / 8
+      let at = math.clamp(start + advance_to(shown, caret, size, face), left, right - thick)
+      canvas.draw_rect(yolk.rect(at, top + 1, at + thick, bottom - 1), ink)
     }
     None => {}
   }
@@ -461,7 +465,7 @@ impl Host {
     match event.kind {
       input.Kind.PointerDown => {
         self.held = true
-        self.screen.pointer_down(cell(event.x, 8), cell(event.y, 16))
+        self.screen.pointer_down(cell(event.x, self.unit), cell(event.y, 2 * self.unit))
         self.dirty = true
         // a press on a text field focuses it at once, so that dragging from there selects
         if find_field(self.screen.render, self.screen.pressed, 0, 0, self.screen.render.bounds).is_some() {
@@ -475,7 +479,7 @@ impl Host {
         if self.held && self.text.selecting {
           place_caret(self, event.x, true)
         } else if self.held {
-          let outcome = self.screen.pointer_drag(cell(event.x, 8), cell(event.y, 16))
+          let outcome = self.screen.pointer_drag(cell(event.x, self.unit), cell(event.y, 2 * self.unit))
           self.apply(state, move outcome)
         }
       }
@@ -487,20 +491,20 @@ impl Host {
           self.screen.pointer_cancel()
         } else if self.held {
           self.held = false
-          let outcome = self.screen.pointer_up(cell(event.x, 8), cell(event.y, 16))
+          let outcome = self.screen.pointer_up(cell(event.x, self.unit), cell(event.y, 2 * self.unit))
           self.apply(state, move outcome)
           self.dirty = true
         }
       }
       input.Kind.Wheel => {
-        let outcome = self.screen.wheel(cell(event.x, 8), cell(event.y, 16), event.rows)
+        let outcome = self.screen.wheel(cell(event.x, self.unit), cell(event.y, 2 * self.unit), event.rows)
         self.apply(state, move outcome)
       }
       input.Kind.Key => { self.key(state, event) }
       input.Kind.Resize => {
         self.held = false
         self.text.selecting = false
-        self.screen.resize(state.build(self.nav), columns(event.width), rows(event.height))
+        self.screen.resize(state.build(self.nav), columns(event.width, self.unit), rows(event.height, self.unit))
         self.dirty = true
         self.exposed = true
       }
@@ -592,7 +596,7 @@ impl Host {
     match self.screen.focus_rect() {
       Some(area) => {
         let ink = yolk.paint(painting.parse_color(palette.primary))
-        let bars = focus_bars(area)
+        let bars = focus_bars(area, self.unit)
         for i in 0..bars.len() { canvas.draw_rect(bars.at(i), ink) }
       }
       None => {}
@@ -614,16 +618,17 @@ fn ink_color(palette: view painting.Palette, ink: ui.Ink) -> String {
 }
 
 // the four bars of the outline, in pixels
-fn focus_bars(area: ui.Rect) -> List<yolk.Rect> {
-  let left = area.x * 8 - 2
-  let top = area.y * 16 - 2
-  let right = (area.x + area.width) * 8 + 2
-  let bottom = (area.y + area.height) * 16 + 2
+fn focus_bars(area: ui.Rect, unit: Int) -> List<yolk.Rect> {
+  let thick = math.max(1, 2 * unit / 8)
+  let left = area.x * unit - thick
+  let top = area.y * 2 * unit - thick
+  let right = (area.x + area.width) * unit + thick
+  let bottom = (area.y + area.height) * 2 * unit + thick
   var bars = List<yolk.Rect>.new()
-  bars.push(yolk.rect(left, top, right, top + 2))
-  bars.push(yolk.rect(left, bottom - 2, right, bottom))
-  bars.push(yolk.rect(left, top, left + 2, bottom))
-  bars.push(yolk.rect(right - 2, top, right, bottom))
+  bars.push(yolk.rect(left, top, right, top + thick))
+  bars.push(yolk.rect(left, bottom - thick, right, bottom))
+  bars.push(yolk.rect(left, top, left + thick, bottom))
+  bars.push(yolk.rect(right - thick, top, right, bottom))
   return move bars
 }
 
@@ -713,7 +718,7 @@ pub fn repaint(host: view Host, shown: mut Retained, palette: view painting.Pale
       if area.width < 1 || area.height < 1 { continue }
       if painting.faded(frame, area) {
         let tile = painting.pixels_area(frame, area, palette, face, glyphs)?
-        blit(shown.layers, tile.surface, area.x * 8, area.y * 16)
+        blit(shown.layers, tile.surface, area.x * host.unit, area.y * 2 * host.unit)
       } else {
         let surface = shown.layers.pop()
         shown.layers.push(painting.redraw(frame, area, move surface, palette, face, glyphs))
@@ -725,7 +730,7 @@ pub fn repaint(host: view Host, shown: mut Retained, palette: view painting.Pale
       Some(area) => {
         // the outline is opaque: blending it again over itself leaves the same pixels
         let ink = painting.parse_color(palette.primary)
-        let bars = focus_bars(area)
+        let bars = focus_bars(area, host.unit)
         var surface = shown.layers.pop()
         for i in 0..bars.len() { surface.blend_rect(bars.at(i), ink, blend.BlendMode.SrcOver) }
         shown.layers.push(move surface)
@@ -835,7 +840,7 @@ pub fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, con
       } else {
         for i in 0..shown.damage.len() {
           let area = shown.damage.at(i)
-          window.show_area(shown.layers.at(0), under, area.x * 8, area.y * 16, area.width * 8, area.height * 16)?
+          window.show_area(shown.layers.at(0), under, area.x * scene.unit, area.y * 2 * scene.unit, area.width * scene.unit, area.height * 2 * scene.unit)?
         }
       }
       if scene.exposed || !shown.damage.is_empty() { frames = frames + 1 }

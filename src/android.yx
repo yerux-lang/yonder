@@ -5,8 +5,10 @@
 // happened to `main` through a pipe, which `Window.poll` reads together with the input queue; where the system takes
 // something away (the window, the queue, the activity) they wait until `main` has let go of it. So every window call
 // is made by the program's own thread.
+import android_jni
 import input
 import std.math
+import std.time
 import yolk
 
 link "libandroid.so"
@@ -189,7 +191,15 @@ pub struct Window {
   looper: Int,
   window: Int,
   queue: Int,
-  // the content rectangle as the system gave it: all zero until it does
+  // what needs the Java side; empty when the virtual machine refused the thread
+  java: List<android_jni.Java>,
+  sdk: Int,
+  // when the insets were last read
+  looked: Int,
+  // how high the on screen keyboard stands from the bottom of the window
+  keys: Int,
+  // the content rectangle: from the insets of the window, or as the activity gave it before Android 11. All zero
+  // until one of them is known
   left: Int,
   top: Int,
   right: Int,
@@ -230,7 +240,7 @@ pub fn open() -> Result<Window, String> {
   }
   if block == 0 { return Err("Not running inside an Android activity") }
   var screen = Window {
-    block: block, looper: 0, window: 0, queue: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, unit: 8,
+    block: block, looper: 0, window: 0, queue: 0, java: List<android_jni.Java>.new(), sdk: 0, looked: 0, keys: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, unit: 8,
     picture: List<yolk.Surface>.new(), under: 0, stale: false, gone: false, held: String.new(), pending: List<input.Input>.new(),
   }
   unsafe {
@@ -239,6 +249,11 @@ pub fn open() -> Result<Window, String> {
     let shared = Ptr<Int>.from_addr(block)
     let _added = ALooper_addFd(looper, end(shared, COMMANDS_IN), FROM_ACTIVITY.to_int32(), 1i32, Ptr<UInt8>.null(), Ptr<UInt8>.null())
     let activity = Ptr<Int>.from_addr(shared.read())
+    screen.sdk = activity.add(6).read() % 4294967296 // sdkVersion
+    match android_jni.attach(activity.add(1).read(), activity.add(3).read()) { // vm, clazz
+      Some(java) => { screen.java.push(move java) }
+      None => {}
+    }
     let configuration = AConfiguration_new()
     AConfiguration_fromAssetManager(configuration, Ptr<UInt8>.from_addr(activity.add(8).read())) // assetManager
     let density = AConfiguration_getDensity(configuration).to_int()
@@ -248,8 +263,9 @@ pub fn open() -> Result<Window, String> {
   }
   while screen.window == 0 && !screen.gone { screen.pump(-1)? }
   if screen.gone { return Err("The activity ended before its window was made") }
-  // the content rectangle follows the window
-  for _ in 0..3 {
+  // the window has its insets once it is on the screen
+  for _ in 0..10 {
+    screen.look()
     if screen.bottom > screen.top { break }
     screen.pump(50)?
   }
@@ -298,6 +314,41 @@ impl Window {
 
   /// The left and top corner of the content in the window, in pixels.
   fn inset(view self) -> (Int, Int) { return (self.left, self.top) }
+
+  // Read the insets of the window, which is drawn edge to edge, and make the content rectangle from them. The keyboard
+  // is not taken out of the content: see `keyboard_height`.
+  fn look(mut self) {
+    self.looked = time.monotonic_ns()
+    if self.sdk < 30 || self.window == 0 || self.java.is_empty() { return }
+    var java = self.java.pop()
+    let found = java.insets()
+    self.java.push(move java)
+    match found {
+      Some(covered) => {
+        var width = 0
+        var height = 0
+        unsafe {
+          let window = Ptr<UInt8>.from_addr(self.window)
+          width = ANativeWindow_getWidth(window).to_int()
+          height = ANativeWindow_getHeight(window).to_int()
+        }
+        self.keys = covered.4
+        let right = width - covered.2
+        let bottom = height - covered.3
+        if covered.0 != self.left || covered.1 != self.top || right != self.right || bottom != self.bottom {
+          self.left = covered.0
+          self.top = covered.1
+          self.right = right
+          self.bottom = bottom
+          self.changed()
+        }
+      }
+      None => {}
+    }
+  }
+
+  /// The pixels of the window, from its bottom edge, that the on screen keyboard covers; 0 while it is hidden.
+  fn keyboard_height(view self) -> Int { return self.keys }
 
   // Take the size of the content from the window and its content rectangle. True when it changed.
   fn measure(mut self) -> Bool {
@@ -363,7 +414,7 @@ impl Window {
         AInputQueue_detachLooper(Ptr<UInt8>.from_addr(self.queue))
         self.queue = 0
         self.done()
-      } else if kind == CONTENT_CHANGED {
+      } else if kind == CONTENT_CHANGED && (self.sdk < 30 || self.java.is_empty()) {
         self.left = first % 4294967296
         self.top = first / 4294967296
         self.right = second % 4294967296
@@ -459,6 +510,8 @@ impl Window {
       }
       wait = 0
     }
+    // nothing tells of a change of the insets without a Java class of our own, so they are read ten times a second
+    if self.window != 0 && !self.gone && time.monotonic_ns() - self.looked >= 100000000 { self.look() }
     return Ok(0)
   }
 
@@ -524,7 +577,10 @@ impl Window {
   /// End the activity and wait until the system has taken its window back. `window_android.run` does it when the
   /// program's loop ends.
   fn close(mut self) {
-    if self.gone { return }
+    if self.gone {
+      self.release_java()
+      return
+    }
     unsafe {
       let shared = Ptr<Int>.from_addr(self.block)
       ANativeActivity_finish(Ptr<Int>.from_addr(shared.read()))
@@ -532,6 +588,13 @@ impl Window {
     while !self.gone {
       if self.pump(-1).is_err() { break }
     }
+    self.release_java()
+  }
+
+  fn release_java(mut self) {
+    if self.java.is_empty() { return }
+    var java = self.java.pop()
+    java.detach()
   }
 
   /// The text the program last copied: the clipboard of the system needs Java, which this window does not have.

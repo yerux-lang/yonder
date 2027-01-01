@@ -1,0 +1,213 @@
+// The parts of Android that only its Java side offers, reached through JNI without any Java of our own: the functions
+// are read from the tables of the virtual machine and called by address. `android.Window` uses it; a program does
+// not need to.
+//
+// A `Java` belongs to the thread that attached it. Every request runs in a frame of local references of its own, and
+// an exception ends it: it is cleared and the request gives nothing.
+extern "C" {
+  fn attach_thread(to: Ptr<UInt8>, vm: Int, env: Ptr<Int>, args: Int) -> Int32 = *
+  fn detach_thread(to: Ptr<UInt8>, vm: Int) -> Int32 = *
+  fn push_frame(to: Ptr<UInt8>, env: Int, capacity: Int32) -> Int32 = *
+  fn pop_frame(to: Ptr<UInt8>, env: Int, result: Int) -> Int = *
+  fn exception_check(to: Ptr<UInt8>, env: Int) -> UInt8 = *
+  fn exception_clear(to: Ptr<UInt8>, env: Int) = *
+  fn find_class(to: Ptr<UInt8>, env: Int, name: Text) -> Int = *
+  fn object_class(to: Ptr<UInt8>, env: Int, object: Int) -> Int = *
+  fn member_id(to: Ptr<UInt8>, env: Int, class_: Int, name: Text, signature: Text) -> Int = *
+  fn call_object(to: Ptr<UInt8>, env: Int, object: Int, method: Int, args: Ptr<Int>) -> Int = *
+  fn call_int(to: Ptr<UInt8>, env: Int, object: Int, method: Int, args: Ptr<Int>) -> Int32 = *
+  fn field_int(to: Ptr<UInt8>, env: Int, object: Int, field: Int) -> Int32 = *
+}
+
+// positions in JNINativeInterface and JNIInvokeInterface
+const FIND_CLASS: Int = 6
+const EXCEPTION_CLEAR: Int = 17
+const PUSH_FRAME: Int = 19
+const POP_FRAME: Int = 20
+const OBJECT_CLASS: Int = 31
+const METHOD_ID: Int = 33
+const CALL_OBJECT: Int = 36
+const CALL_INT: Int = 51
+const FIELD_ID: Int = 94
+const INT_FIELD: Int = 100
+const STATIC_METHOD_ID: Int = 113
+const CALL_STATIC_OBJECT: Int = 116
+const CALL_STATIC_INT: Int = 131
+const EXCEPTION_CHECK: Int = 228
+const ATTACH: Int = 4
+const DETACH: Int = 5
+
+/// The virtual machine of the activity, seen from one thread.
+pub struct Java { vm: Int, env: Int, activity: Int, failed: Bool }
+
+// the function at `index` of the table that the pointer at `holder` points to
+fn entry(holder: Int, index: Int) -> Ptr<UInt8> {
+  unsafe {
+    let table = Ptr<Int>.from_addr(holder).read()
+    return Ptr<UInt8>.from_addr(Ptr<Int>.from_addr(table).add(index).read())
+  }
+}
+
+/// Attach the calling thread to the virtual machine `vm`, for the activity object `activity`. None when the machine
+/// refuses.
+pub fn attach(vm: Int, activity: Int) -> Option<Java> {
+  var env = 0
+  unsafe {
+    let out = Ptr<Int>.alloc(1)
+    out.write(0)
+    if attach_thread(entry(vm, ATTACH), vm, out, 0) == 0i32 { env = out.read() }
+    out.free()
+  }
+  if env == 0 { return None }
+  return Some(Java { vm: vm, env: env, activity: activity, failed: false })
+}
+
+impl Java {
+  /// Let the thread go: it must not end attached.
+  fn detach(mut self) {
+    unsafe { let _done = detach_thread(entry(self.vm, DETACH), self.vm) }
+    self.env = 0
+  }
+
+  fn begin(mut self) {
+    self.failed = false
+    unsafe { let _pushed = push_frame(entry(self.env, PUSH_FRAME), self.env, 24i32) }
+  }
+
+  // Free the references of the request; true when nothing was thrown.
+  fn finish(mut self) -> Bool {
+    unsafe { let _popped = pop_frame(entry(self.env, POP_FRAME), self.env, 0) }
+    return !self.failed
+  }
+
+  fn check(mut self) {
+    unsafe {
+      if exception_check(entry(self.env, EXCEPTION_CHECK), self.env) != 0.to_uint8() {
+        exception_clear(entry(self.env, EXCEPTION_CLEAR), self.env)
+        self.failed = true
+      }
+    }
+  }
+
+  fn class_named(mut self, name: Text) -> Int {
+    if self.failed { return 0 }
+    var found = 0
+    unsafe { found = find_class(entry(self.env, FIND_CLASS), self.env, name) }
+    self.check()
+    return found
+  }
+
+  fn class_of(mut self, object: Int) -> Int {
+    if self.failed || object == 0 { return 0 }
+    var found = 0
+    unsafe { found = object_class(entry(self.env, OBJECT_CLASS), self.env, object) }
+    self.check()
+    return found
+  }
+
+  // the id of a method (`METHOD_ID`, `STATIC_METHOD_ID`) or field (`FIELD_ID`) of a class
+  fn member(mut self, kind: Int, class_: Int, name: Text, signature: Text) -> Int {
+    if self.failed || class_ == 0 { return 0 }
+    var id = 0
+    unsafe { id = member_id(entry(self.env, kind), self.env, class_, name, signature) }
+    self.check()
+    return id
+  }
+
+  // Call the method and give the object it returns; 0 for null, or when something went wrong.
+  fn object(mut self, object: Int, name: Text, signature: Text, args: view List<Int>) -> Int {
+    let class_ = self.class_of(object)
+    let method = self.member(METHOD_ID, class_, name, signature)
+    return self.invoke(CALL_OBJECT, object, method, args)
+  }
+
+  fn static_object(mut self, class_name: Text, name: Text, signature: Text, args: view List<Int>) -> Int {
+    let class_ = self.class_named(class_name)
+    let method = self.member(STATIC_METHOD_ID, class_, name, signature)
+    return self.invoke(CALL_STATIC_OBJECT, class_, method, args)
+  }
+
+  fn number(mut self, object: Int, name: Text, signature: Text, args: view List<Int>) -> Int {
+    let class_ = self.class_of(object)
+    let method = self.member(METHOD_ID, class_, name, signature)
+    return self.invoke_int(CALL_INT, object, method, args)
+  }
+
+  fn static_number(mut self, class_name: Text, name: Text, signature: Text, args: view List<Int>) -> Int {
+    let class_ = self.class_named(class_name)
+    let method = self.member(STATIC_METHOD_ID, class_, name, signature)
+    return self.invoke_int(CALL_STATIC_INT, class_, method, args)
+  }
+
+  // an `int` field of an object
+  fn field(mut self, object: Int, name: Text) -> Int {
+    let class_ = self.class_of(object)
+    let id = self.member(FIELD_ID, class_, name, "I")
+    if self.failed || object == 0 || id == 0 { return 0 }
+    var value = 0
+    unsafe { value = field_int(entry(self.env, INT_FIELD), self.env, object, id).to_int() }
+    return value
+  }
+
+  fn invoke(mut self, kind: Int, object: Int, method: Int, args: view List<Int>) -> Int {
+    if self.failed || object == 0 || method == 0 { return 0 }
+    var result = 0
+    unsafe {
+      let values = packed(args)
+      result = call_object(entry(self.env, kind), self.env, object, method, values)
+      values.free()
+    }
+    self.check()
+    return if self.failed { 0 } else { result }
+  }
+
+  fn invoke_int(mut self, kind: Int, object: Int, method: Int, args: view List<Int>) -> Int {
+    if self.failed || object == 0 || method == 0 { return 0 }
+    var result = 0
+    unsafe {
+      let values = packed(args)
+      result = call_int(entry(self.env, kind), self.env, object, method, values).to_int()
+      values.free()
+    }
+    self.check()
+    return if self.failed { 0 } else { result }
+  }
+
+  /// The parts of the window that the status bar, the navigation bar and cut-outs cover, as left, top, right and
+  /// bottom pixels, and how high the on screen keyboard stands from the bottom edge. None before Android 11, or before
+  /// the window is on the screen.
+  fn insets(mut self) -> Option<(Int, Int, Int, Int, Int)> {
+    self.begin()
+    let none = List<Int>.new()
+    let window = self.object(self.activity, "getWindow", "()Landroid/view/Window;", none)
+    let decor = self.object(window, "getDecorView", "()Landroid/view/View;", none)
+    let root = self.object(decor, "getRootWindowInsets", "()Landroid/view/WindowInsets;", none)
+    var bars = self.static_number("android/view/WindowInsets$Type", "systemBars", "()I", none)
+    let cutout = self.static_number("android/view/WindowInsets$Type", "displayCutout", "()I", none)
+    // two masks of separate bits
+    bars = bars + cutout
+    let keys = self.static_number("android/view/WindowInsets$Type", "ime", "()I", none)
+    var mask = List<Int>.new()
+    mask.push(bars)
+    let covered = self.object(root, "getInsets", "(I)Landroid/graphics/Insets;", mask)
+    let left = self.field(covered, "left")
+    let top = self.field(covered, "top")
+    let right = self.field(covered, "right")
+    let bottom = self.field(covered, "bottom")
+    mask.set(0, keys)
+    let typing = self.object(root, "getInsets", "(I)Landroid/graphics/Insets;", mask)
+    let keyboard = self.field(typing, "bottom")
+    let read = covered != 0
+    if !self.finish() || !read { return None }
+    return Some((left, top, right, bottom, keyboard))
+  }
+}
+
+// the arguments of a call as an array of `jvalue`, eight bytes each
+fn packed(args: view List<Int>) -> Ptr<Int> {
+  unsafe {
+    let values = Ptr<Int>.alloc(args.len() + 1)
+    for i in 0..args.len() { values.add(i).write(args.at(i)) }
+    return values
+  }
+}

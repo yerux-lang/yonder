@@ -104,3 +104,17 @@ test "a data table keeps its headers while the rows scroll" {
   scene.expect(harness.label("web"), 0)
   scene.expect(harness.label("Name"), 1)
 }
+
+fn advanced(open: Bool) -> ui.Widget {
+  return widgets.expansion_tile(ui.material(), "Advanced", "advanced", ui.text("Firmware: UEFI"), open)
+}
+
+test "an expansion tile shows its section only while open" {
+  var scene = harness.tester(30, 6)
+  scene.pump_widget(advanced(false))
+  assert(!scene.shows("UEFI"))
+  assert(scene.tap(harness.label("Advanced")).unwrap().value.eq("true"))
+  scene.pump_widget(advanced(true))
+  scene.expect_shows("UEFI")
+  assert(scene.tap(harness.label("Advanced")).unwrap().value.eq("false"))
+}

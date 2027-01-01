@@ -404,3 +404,17 @@ pub fn data_table(theme: ui.Theme, columns: view List<Column>, rows: view List<R
   parts.push(ui.expanded(1, ui.scrolling_list(move lines, offset, prefix(action, "scroll"))))
   return ui.semantic(ui.Role.Table, "Table", ui.column(move parts, 0))
 }
+
+/// A header that shows or hides the section under it. Pressing it emits `action` with "true" to open and "false" to
+/// close.
+pub fn expansion_tile(theme: ui.Theme, title: view String, action: view String, body: ui.Widget, open: Bool) -> ui.Widget {
+  let marker = if open { "v" } else { ">" }
+  let next = if open { "false" } else { "true" }
+  var header = ui.choice(theme, "{marker} {title}", title, action, next, ui.Role.Button, open)
+  header.fill = ui.Ink.Clear
+  header.ink = theme.on_surface
+  var parts = List<ui.Widget>.new()
+  parts.push(move header)
+  if open { parts.push(ui.padding(1, move body)) }
+  return ui.column(move parts, 0)
+}

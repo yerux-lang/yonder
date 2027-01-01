@@ -99,6 +99,7 @@ components: fn column(title: view String, weight: Int) -> Column
 components: fn context_panel(theme: ui.Theme, background: ui.Widget, options: view List<MenuItem>, x: Int, y: Int, close: view String, open: Bool) -> ui.Widget
 components: fn data_table(theme: ui.Theme, columns: view List<Column>, rows: view List<Record>, selected: view String, sorted: Int, descending: Bool, offset: Int, action: view String, menus: Bool) -> ui.Widget
 components: fn destination(glyph: view String, label: view String, action: view String) -> Destination
+components: fn expansion_tile(theme: ui.Theme, title: view String, action: view String, body: ui.Widget, open: Bool) -> ui.Widget
 components: fn hint(theme: ui.Theme, content: ui.Widget, label: view String, show: Bool) -> ui.Widget
 components: fn horizontal_stepper(theme: ui.Theme, labels: view List<String>, current: Int, body: ui.Widget, action: view String, valid: Bool) -> ui.Widget
 components: fn ledger(rows: List<Record>, per_page: Int) -> Ledger

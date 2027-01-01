@@ -33,6 +33,7 @@ Linux and the headless parts build as before.
 - `components.navigation_rail`: the sections of an application in a side column, with or without names.
 - `components.data_table`: rows chosen by a press, sortable headers that stay while the rows scroll, and a menu
   button for each row.
+- `components.expansion_tile`: a section that opens and closes under its header.
 
 ## 1.16.0
 

@@ -161,6 +161,8 @@ for the tree, input, form, renderer and state APIs.
 - `data_table(theme: ui.Theme, columns: view List<Column>, rows: view List<Record>, selected: view String, sorted: Int, descending: Bool, offset: Int, action: view String, menus: Bool) -> ui.Widget`
   Controlled table with fixed headers. Events are `{action}:sort`, `{action}:select` and `{action}:scroll`; with menus
   each row has a button `{action}:menu:{key}` to anchor a popup menu. Give it a bounded height.
+- `expansion_tile(theme: ui.Theme, title: view String, action: view String, body: ui.Widget, open: Bool) -> ui.Widget`
+  A header that shows or hides its section; it emits the action with the new state as text.
 
 ## `menus`
 

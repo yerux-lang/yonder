@@ -16,15 +16,19 @@ import yolk.text as measuring
 import yonder as ui
 
 /// Window settings. `width` and `height` are pixels; a widget cell is `unit` by twice `unit` pixels, 8 by 16 unless a
-/// dense screen asks for more.
-pub struct Options { title: String, width: Int, height: Int, dark: Bool, chords: shortcuts.Shortcuts, unit: Int }
+/// dense screen asks for more. With `touch` the pointer is a finger: it has to travel a cell's width before it drags,
+/// so that a tap that trembles is still a tap, and a drag up or down that starts on a text field scrolls what holds it.
+pub struct Options { title: String, width: Int, height: Int, dark: Bool, chords: shortcuts.Shortcuts, unit: Int, touch: Bool }
 
 pub fn options(title: view String, width: Int, height: Int) -> Options {
-  return Options { title: title.clone(), width: width, height: height, dark: false, chords: shortcuts.table(), unit: 8 }
+  return Options { title: title.clone(), width: width, height: height, dark: false, chords: shortcuts.table(), unit: 8, touch: false }
 }
 
 /// The scene of a running window and its input routing. It needs no display, so tests can drive it directly.
-pub struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool, text: Editing, unit: Int }
+pub struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool, text: Editing, unit: Int, finger: Finger }
+
+// where a finger went down, and whether it has moved since
+struct Finger { touch: Bool, x: Int, y: Int, moved: Bool }
 
 /// The caret and selection of the focused text field, and the clipboard of the host. `editor` holds byte offsets
 /// into the field's text, `left` the number of characters scrolled out of the field on the left.
@@ -176,7 +180,7 @@ pub fn host<S: ui.StatefulWidget>(state: view S, config: view Options) -> Host {
   let nav = ui.navigator("home")
   let unit = math.clamp(config.unit, 1, 64)
   let screen = ui.tree(state.build(nav), columns(config.width, unit), rows(config.height, unit))
-  return Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false, text: editing(), unit: unit }
+  return Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false, text: editing(), unit: unit, finger: Finger { touch: config.touch, x: 0, y: 0, moved: false } }
 }
 
 fn chord_of(event: view input.Input) -> String {
@@ -465,6 +469,9 @@ impl Host {
     match event.kind {
       input.Kind.PointerDown => {
         self.held = true
+        self.finger.x = event.x
+        self.finger.y = event.y
+        self.finger.moved = false
         self.screen.pointer_down(cell(event.x, self.unit), cell(event.y, 2 * self.unit))
         self.dirty = true
         // a press on a text field focuses it at once, so that dragging from there selects
@@ -476,6 +483,14 @@ impl Host {
         }
       }
       input.Kind.PointerMove => {
+        let across = math.abs(event.x - self.finger.x)
+        let down = math.abs(event.y - self.finger.y)
+        if self.held && self.finger.touch && !self.finger.moved {
+          if across < self.unit && down < self.unit { return }
+          self.finger.moved = true
+          // a finger that goes up or down scrolls, also from a text field, which the mouse would select in
+          if self.text.selecting && down > across && self.screen.scroll_target != 0 { self.text.selecting = false }
+        }
         if self.held && self.text.selecting {
           place_caret(self, event.x, true)
         } else if self.held {
@@ -484,14 +499,18 @@ impl Host {
         }
       }
       input.Kind.PointerUp => {
+        // a finger that has not moved is lifted where it went down
+        let still = self.finger.touch && !self.finger.moved && math.abs(event.x - self.finger.x) < self.unit && math.abs(event.y - self.finger.y) < self.unit
+        let x = if still { self.finger.x } else { event.x }
+        let y = if still { self.finger.y } else { event.y }
         if self.held && self.text.selecting {
           self.held = false
-          place_caret(self, event.x, true)
+          place_caret(self, x, true)
           self.text.selecting = false
           self.screen.pointer_cancel()
         } else if self.held {
           self.held = false
-          let outcome = self.screen.pointer_up(cell(event.x, self.unit), cell(event.y, 2 * self.unit))
+          let outcome = self.screen.pointer_up(cell(x, self.unit), cell(y, 2 * self.unit))
           self.apply(state, move outcome)
           self.dirty = true
         }
@@ -538,6 +557,11 @@ impl Host {
     }
     if event.key.eq("Escape") {
       if self.nav.pop() { self.rebuild(state) }
+      return
+    }
+    // the back button or gesture of a phone: the route before, and with none the program ends
+    if event.key.eq("Back") {
+      if self.nav.pop() { self.rebuild(state) } else { self.closed = true }
       return
     }
     if focused_field(self).is_some() {

@@ -2,6 +2,7 @@
 // live connection.
 import input
 import painting
+import std.text
 import typeface
 import vector
 import window
@@ -720,4 +721,52 @@ test "a dense screen takes the same cells, drawn at its own size" {
   var equal = true
   for i in 0..whole.pixels.len() { if whole.pixels.at(i) != now.pixels.at(i) { equal = false } }
   assert(equal)
+}
+
+// a list of ten rows, four of them seen, under a button
+struct Feed { offset: Int, taps: Int }
+
+impl ui.StatefulWidget for Feed {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    var rows = List<ui.Widget>.new()
+    rows.push(ui.elevated_button(ui.material(), "Tap", "tap"))
+    var items = List<ui.Widget>.new()
+    for i in 0..10 { items.push(ui.text("item {i}")) }
+    rows.push(ui.sized_box(24, 4, ui.scrolling_list(move items, self.offset, "list")))
+    return ui.column(move rows, 0)
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    if event.action.eq("tap") {
+      self.taps = self.taps + 1
+      nav.register("next")
+      let _moved = nav.push("next")
+    }
+    if event.action.eq("list") { self.offset = text.parse_int(event.value).unwrap_or(0) }
+  }
+
+  fn tick(mut self) -> Bool { return false }
+}
+
+test "a finger taps although it trembles, drags a list to scroll it, and goes back" {
+  var state = Feed { offset: 0, taps: 0 }
+  var config = window.options("t", 320, 240)
+  config.touch = true
+  var scene = window.host(state, config)
+  // a press and a release two pixels apart, across a border between cells, is a tap
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 12, 15))
+  scene.handle(state, input.pointer(input.Kind.PointerMove, 13, 17))
+  scene.handle(state, input.pointer(input.Kind.PointerUp, 13, 17))
+  assert(state.taps == 1)
+  // three rows up
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 40, 72))
+  scene.handle(state, input.pointer(input.Kind.PointerMove, 40, 56))
+  scene.handle(state, input.pointer(input.Kind.PointerMove, 40, 24))
+  scene.handle(state, input.pointer(input.Kind.PointerUp, 40, 24))
+  assert(state.offset == 3 && state.taps == 1)
+  // back leaves the route first, and then the program
+  scene.handle(state, input.key("Back", ""))
+  assert(!scene.closed)
+  scene.handle(state, input.key("Back", ""))
+  assert(scene.closed)
 }

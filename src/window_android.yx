@@ -19,10 +19,7 @@ impl window.Backend for android.Window {
 
   fn read_clipboard(mut self) -> Result<String, String> { return Ok(self.clipboard()) }
 
-  fn write_clipboard(mut self, text: view String) -> Result<Int, String> {
-    self.set_clipboard(text)
-    return Ok(0)
-  }
+  fn write_clipboard(mut self, text: view String) -> Result<Int, String> { return self.set_clipboard(text) }
 }
 
 /// `window.options`.

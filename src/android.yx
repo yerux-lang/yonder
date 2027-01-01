@@ -212,7 +212,6 @@ pub struct Window {
   under: Int,
   stale: Bool,
   gone: Bool,
-  held: String,
   pending: List<input.Input>,
 }
 
@@ -241,7 +240,7 @@ pub fn open() -> Result<Window, String> {
   if block == 0 { return Err("Not running inside an Android activity") }
   var screen = Window {
     block: block, looper: 0, window: 0, queue: 0, java: List<android_jni.Java>.new(), sdk: 0, looked: 0, keys: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, unit: 8,
-    picture: List<yolk.Surface>.new(), under: 0, stale: false, gone: false, held: String.new(), pending: List<input.Input>.new(),
+    picture: List<yolk.Surface>.new(), under: 0, stale: false, gone: false, pending: List<input.Input>.new(),
   }
   unsafe {
     let looper = ALooper_prepare(1i32) // ALOOPER_PREPARE_ALLOW_NON_CALLBACKS
@@ -465,6 +464,15 @@ impl Window {
         if up { self.pending.push(input.key("Back", "")) }
         return 1i32
       }
+      // the keys that some keyboards have for cut, copy and paste
+      if code >= 277 && code <= 279 {
+        if !up {
+          var chord = input.key(if code == 277 { "x" } else if code == 278 { "c" } else { "v" }, "")
+          chord.ctrl = true
+          self.pending.push(move chord)
+        }
+        return 1i32
+      }
       let meta = AKeyEvent_getMetaState(event).to_int()
       let (name, typed) = key_of(code, meta % 2 == 1)
       if name.is_empty() { return 0i32 }
@@ -597,10 +605,29 @@ impl Window {
     java.detach()
   }
 
-  /// The text the program last copied: the clipboard of the system needs Java, which this window does not have.
-  fn clipboard(view self) -> String { return self.held.clone() }
+  /// The text on the clipboard of the system, up to 1 MiB; empty when it holds none or the application does not have
+  /// the focus.
+  fn clipboard(mut self) -> String {
+    if self.java.is_empty() { return String.new() }
+    var java = self.java.pop()
+    let found = java.clipboard(1048576)
+    self.java.push(move java)
+    return match move found {
+      Some(text) => { move text }
+      None => { String.new() }
+    }
+  }
 
-  fn set_clipboard(mut self, text: view String) { self.held = text.clone() }
+  /// Put `text`, up to 1 MiB, on the clipboard of the system.
+  fn set_clipboard(mut self, text: view String) -> Result<Int, String> {
+    if text.len() > 1048576 { return Err("Clipboard text exceeds 1 MiB") }
+    if self.java.is_empty() { return Err("No clipboard outside Java") }
+    var java = self.java.pop()
+    let done = java.set_clipboard(text)
+    self.java.push(move java)
+    if !done { return Err("The system refused the clipboard") }
+    return Ok(0)
+  }
 }
 
 // The pixels of a window of RGBA bytes, `stride` pixels to a row: `surface` with its corner at `left`, `top`, and the

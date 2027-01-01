@@ -16,7 +16,12 @@ extern "C" {
   fn member_id(to: Ptr<UInt8>, env: Int, class_: Int, name: Text, signature: Text) -> Int = *
   fn call_object(to: Ptr<UInt8>, env: Int, object: Int, method: Int, args: Ptr<Int>) -> Int = *
   fn call_int(to: Ptr<UInt8>, env: Int, object: Int, method: Int, args: Ptr<Int>) -> Int32 = *
+  fn call_void(to: Ptr<UInt8>, env: Int, object: Int, method: Int, args: Ptr<Int>) = *
   fn field_int(to: Ptr<UInt8>, env: Int, object: Int, field: Int) -> Int32 = *
+  fn new_string(to: Ptr<UInt8>, env: Int, units: Ptr<UInt8>, count: Int32) -> Int = *
+  fn string_length(to: Ptr<UInt8>, env: Int, string: Int) -> Int32 = *
+  fn string_chars(to: Ptr<UInt8>, env: Int, string: Int, copy: Int) -> Ptr<UInt8> = *
+  fn release_chars(to: Ptr<UInt8>, env: Int, string: Int, units: Ptr<UInt8>) = *
 }
 
 // positions in JNINativeInterface and JNIInvokeInterface
@@ -28,12 +33,18 @@ const OBJECT_CLASS: Int = 31
 const METHOD_ID: Int = 33
 const CALL_OBJECT: Int = 36
 const CALL_INT: Int = 51
+const CALL_VOID: Int = 63
 const FIELD_ID: Int = 94
 const INT_FIELD: Int = 100
 const STATIC_METHOD_ID: Int = 113
 const CALL_STATIC_OBJECT: Int = 116
 const CALL_STATIC_INT: Int = 131
+const CALL_STATIC_VOID: Int = 143
 const EXCEPTION_CHECK: Int = 228
+const NEW_STRING: Int = 163
+const STRING_LENGTH: Int = 164
+const STRING_CHARS: Int = 165
+const RELEASE_CHARS: Int = 166
 const ATTACH: Int = 4
 const DETACH: Int = 5
 
@@ -59,7 +70,9 @@ pub fn attach(vm: Int, activity: Int) -> Option<Java> {
     out.free()
   }
   if env == 0 { return None }
-  return Some(Java { vm: vm, env: env, activity: activity, failed: false })
+  var java = Java { vm: vm, env: env, activity: activity, failed: false }
+  java.prepare()
+  return Some(move java)
 }
 
 impl Java {
@@ -127,6 +140,29 @@ impl Java {
     return self.invoke(CALL_STATIC_OBJECT, class_, method, args)
   }
 
+  // `object` and `static_object` for a method that returns nothing: the machine wants to be told
+  fn run(mut self, object: Int, name: Text, signature: Text, args: view List<Int>) {
+    let class_ = self.class_of(object)
+    let method = self.member(METHOD_ID, class_, name, signature)
+    self.invoke_void(CALL_VOID, object, method, args)
+  }
+
+  fn static_run(mut self, class_name: Text, name: Text, signature: Text, args: view List<Int>) {
+    let class_ = self.class_named(class_name)
+    let method = self.member(STATIC_METHOD_ID, class_, name, signature)
+    self.invoke_void(CALL_STATIC_VOID, class_, method, args)
+  }
+
+  fn invoke_void(mut self, kind: Int, object: Int, method: Int, args: view List<Int>) {
+    if self.failed || object == 0 || method == 0 { return }
+    unsafe {
+      let values = packed(args)
+      call_void(entry(self.env, kind), self.env, object, method, values)
+      values.free()
+    }
+    self.check()
+  }
+
   fn number(mut self, object: Int, name: Text, signature: Text, args: view List<Int>) -> Int {
     let class_ = self.class_of(object)
     let method = self.member(METHOD_ID, class_, name, signature)
@@ -173,6 +209,115 @@ impl Java {
     return if self.failed { 0 } else { result }
   }
 
+  // some services, the clipboard among them, ask for a looper of Java on the thread that gets them
+  fn prepare(mut self) {
+    self.begin()
+    let none = List<Int>.new()
+    let looper = self.static_object("android/os/Looper", "myLooper", "()Landroid/os/Looper;", none)
+    if looper == 0 { self.static_run("android/os/Looper", "prepare", "()V", none) }
+    let _ = self.finish()
+  }
+
+  // a Java string of `text`, in UTF-16
+  fn string(mut self, text: view String) -> Int {
+    if self.failed { return 0 }
+    var units = 0
+    var result = 0
+    unsafe {
+      let out = Ptr<UInt8>.alloc(text.len() * 2 + 2)
+      var at = 0
+      while at < text.len() {
+        var code = text.char_at(at).to_int()
+        at = at + text.char_size(at)
+        if code >= 65536 {
+          code = code - 65536
+          put_unit(out, units, 55296 + code / 1024)
+          units = units + 1
+          code = 56320 + code % 1024
+        }
+        put_unit(out, units, code)
+        units = units + 1
+      }
+      result = new_string(entry(self.env, NEW_STRING), self.env, out, units.to_int32())
+      out.free()
+    }
+    self.check()
+    return result
+  }
+
+  // the text of a Java string, at most `most` bytes of it
+  fn text(mut self, string: Int, most: Int) -> Option<String> {
+    if self.failed || string == 0 { return None }
+    var out = String.new()
+    var long = false
+    unsafe {
+      let count = string_length(entry(self.env, STRING_LENGTH), self.env, string).to_int()
+      let units = string_chars(entry(self.env, STRING_CHARS), self.env, string, 0)
+      if units.addr() == 0 {
+        self.check()
+        return None
+      }
+      var i = 0
+      while i < count {
+        var code = unit(units, i)
+        i = i + 1
+        if code >= 55296 && code < 56320 && i < count && unit(units, i) >= 56320 && unit(units, i) < 57344 {
+          code = 65536 + (code - 55296) * 1024 + unit(units, i) - 56320
+          i = i + 1
+        } else if code >= 55296 && code < 57344 {
+          code = 65533 // half a pair
+        }
+        out.push_char(Char.from_int(code))
+        if out.len() > most {
+          long = true
+          break
+        }
+      }
+      release_chars(entry(self.env, RELEASE_CHARS), self.env, string, units)
+    }
+    return if long { None } else { Some(move out) }
+  }
+
+  fn service(mut self, name: view String) -> Int {
+    var args = List<Int>.new()
+    args.push(self.string(name))
+    return self.object(self.activity, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", args)
+  }
+
+  /// Put `text` on the clipboard of the system. False when it refused.
+  fn set_clipboard(mut self, text: view String) -> Bool {
+    self.begin()
+    let manager = self.service("clipboard")
+    var args = List<Int>.new()
+    args.push(self.string("Yonder"))
+    args.push(self.string(text))
+    let clip = self.static_object("android/content/ClipData", "newPlainText", "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;", args)
+    var put = List<Int>.new()
+    put.push(clip)
+    if clip != 0 { self.run(manager, "setPrimaryClip", "(Landroid/content/ClipData;)V", put) }
+    let done = clip != 0 && manager != 0
+    return self.finish() && done
+  }
+
+  /// The text on the clipboard of the system, at most `most` bytes. None when it holds none, when it is longer, or
+  /// when the application does not have the focus: Android shows the clipboard to that one alone.
+  fn clipboard(mut self, most: Int) -> Option<String> {
+    self.begin()
+    let manager = self.service("clipboard")
+    let none = List<Int>.new()
+    let clip = self.object(manager, "getPrimaryClip", "()Landroid/content/ClipData;", none)
+    var first = List<Int>.new()
+    first.push(0)
+    let item = self.object(clip, "getItemAt", "(I)Landroid/content/ClipData$Item;", first)
+    var context = List<Int>.new()
+    context.push(self.activity)
+    let characters = self.object(item, "coerceToText", "(Landroid/content/Context;)Ljava/lang/CharSequence;", context)
+    let string = self.object(characters, "toString", "()Ljava/lang/String;", none)
+    let found = self.text(string, most)
+    if !self.finish() { return None }
+    return move found
+  }
+
   /// The parts of the window that the status bar, the navigation bar and cut-outs cover, as left, top, right and
   /// bottom pixels, and how high the on screen keyboard stands from the bottom edge. None before Android 11, or before
   /// the window is on the screen.
@@ -201,6 +346,18 @@ impl Java {
     if !self.finish() || !read { return None }
     return Some((left, top, right, bottom, keyboard))
   }
+}
+
+// a UTF-16 unit, little end first
+fn put_unit(at: Ptr<UInt8>, index: Int, value: Int) {
+  unsafe {
+    at.add(index * 2).write((value % 256).to_uint8())
+    at.add(index * 2 + 1).write((value / 256).to_uint8())
+  }
+}
+
+fn unit(at: Ptr<UInt8>, index: Int) -> Int {
+  unsafe { return at.add(index * 2).read().to_int() + at.add(index * 2 + 1).read().to_int() * 256 }
 }
 
 // the arguments of a call as an array of `jvalue`, eight bytes each

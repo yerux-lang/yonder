@@ -137,3 +137,35 @@ pub fn dropdown_menu(theme: ui.Theme, screen: ui.Widget, action: view String, it
   let framed = ui.semantic(ui.Role.Dialog, "Options", ui.container(theme.outline, ui.padding(1, move inner)))
   return ui.popover(move screen, "{action}:open", move framed, "{action}:close", open)
 }
+
+/// One menu of a `menu_bar`.
+pub struct Menu { title: String, entries: List<Entry> }
+
+pub fn menu(title: view String, entries: List<Entry>) -> Menu { return Menu { title: title.clone(), entries: move entries } }
+
+/// A row of menu titles above `body`. A title emits `{action}:open:{title}`; the application passes the title of the
+/// open menu as `opened`, "" for none, and clears it on `{action}:close` and on a choice.
+pub fn menu_bar(theme: ui.Theme, body: ui.Widget, list: view List<Menu>, action: view String, opened: view String) -> ui.Widget {
+  var titles = List<ui.Widget>.new()
+  var anchor = String.new()
+  var which = -1
+  for i in 0..list.len() {
+    let title = list.at(i).title.clone()
+    let target = "{action}:open:{title}"
+    if title.eq(opened) {
+      which = i
+      anchor = target.clone()
+    }
+    var button = ui.elevated_button(theme, title, target)
+    button.fill = if title.eq(opened) { theme.primary } else { ui.Ink.Clear }
+    button.ink = if title.eq(opened) { theme.on_primary } else { theme.on_surface }
+    titles.push(ui.keyed(title, move button))
+  }
+  var parts = List<ui.Widget>.new()
+  parts.push(ui.container(theme.surface, ui.row(move titles, 0)))
+  parts.push(ui.expanded(1, move body))
+  let screen = ui.column(move parts, 0)
+  var shown = ui.text("")
+  if which >= 0 { shown = panel(theme, list.at(which).title, list.at(which).entries) }
+  return ui.popover(move screen, anchor, move shown, "{action}:close", which >= 0)
+}

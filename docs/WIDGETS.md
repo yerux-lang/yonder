@@ -166,6 +166,9 @@ for the tree, input, form, renderer and state APIs.
   The chosen item, opening with `{action}:open`.
 - `dropdown_menu(theme: ui.Theme, screen: ui.Widget, action: view String, items: view List<controls.Item>, value: view String, open: Bool) -> ui.Widget`
   Its list, floating over the screen. Choosing emits the action with the value; `{action}:close` dismisses it.
+- `menu_bar(theme: ui.Theme, body: ui.Widget, list: view List<Menu>, action: view String, opened: view String) -> ui.Widget`
+  Menu titles above the body. Build each with `menu(title, entries)`. A title emits `{action}:open:{title}`; pass the
+  open title back, and clear it on `{action}:close` or a choice.
 
 ## `skin`
 

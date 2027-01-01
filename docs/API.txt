@@ -313,11 +313,14 @@ menus: fn dropdown_button(theme: ui.Theme, label: view String, action: view Stri
 menus: fn dropdown_menu(theme: ui.Theme, screen: ui.Widget, action: view String, items: view List<controls.Item>, value: view String, open: Bool) -> ui.Widget
 menus: fn entry(label: view String, action: view String) -> Entry
 menus: fn hinted(item: Entry, hint: view String) -> Entry
+menus: fn menu(title: view String, entries: List<Entry>) -> Menu
+menus: fn menu_bar(theme: ui.Theme, body: ui.Widget, list: view List<Menu>, action: view String, opened: view String) -> ui.Widget
 menus: fn menu_button(theme: ui.Theme, caption: view String, label: view String, action: view String) -> ui.Widget
 menus: fn popup_menu(theme: ui.Theme, screen: ui.Widget, anchor: view String, entries: view List<Entry>, close: view String, open: Bool) -> ui.Widget
 menus: fn separator() -> Entry
 menus: fn value_entry(label: view String, action: view String, value: view String) -> Entry
 menus: struct Entry { label: String, action: String, value: String, hint: String, enabled: Bool, separator: Bool }
+menus: struct Menu { title: String, entries: List<Entry> }
 metrics: const SPILL: Int = 3
 metrics: fn advance(code: Int) -> Int
 metrics: fn cells(line: view String, pixels: Int, bold: Bool) -> Int

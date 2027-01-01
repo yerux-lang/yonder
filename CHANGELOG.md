@@ -28,6 +28,7 @@ Linux and the headless parts build as before.
   `Tree.dismiss` gives the event that closes it.
 - New module `yonder.menus`: `popup_menu` and `context_menu`, with disabled entries, separators and shortcut hints.
 - `menus.dropdown_button` and `menus.dropdown_menu`: a dropdown whose list floats over the screen.
+- `menus.menu_bar`: a row of menus, such as File and Machine, above the screen.
 
 ## 1.16.0
 

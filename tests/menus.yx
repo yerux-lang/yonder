@@ -111,3 +111,30 @@ test "a dropdown floats its list over what follows without moving it" {
   assert(linux.at(0).selected)
   assert(scene.tree.dismiss().unwrap().action.eq("os:close"))
 }
+
+fn bar(opened: view String) -> ui.Widget {
+  let theme = ui.material()
+  var list = List<menus.Menu>.new()
+  var file = List<menus.Entry>.new()
+  file.push(menus.entry("New machine", "new"))
+  list.push(menus.menu("File", move file))
+  list.push(menus.menu("Machine", actions()))
+  return menus.menu_bar(theme, ui.elevated_button(theme, "Body", "body"), list, "bar", opened)
+}
+
+test "a menu bar opens the menu of the chosen title under it" {
+  var scene = harness.tester(40, 14)
+  scene.pump_widget(bar(""))
+  scene.expect(harness.label("New machine"), 0)
+  assert(scene.tap(harness.label("Machine")).unwrap().action.eq("bar:open:Machine"))
+  assert(scene.tap(harness.label("Body")).unwrap().action.eq("body"))
+  let found = scene.find(harness.label("Machine"))
+  let title = found.at(0).bounds.x
+  scene.pump_widget(bar("Machine"))
+  assert(at(scene.tree).x == title && at(scene.tree).y == 1)
+  assert(scene.tap(harness.label("Stop")).unwrap().action.eq("vm:stop"))
+  assert(scene.tree.dismiss().unwrap().action.eq("bar:close"))
+  scene.pump_widget(bar("File"))
+  scene.expect(harness.label("New machine"), 1)
+  scene.expect(harness.label("Stop"), 0)
+}

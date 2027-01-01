@@ -1,6 +1,7 @@
 import yonder as ui
 import test as harness
 import components as widgets
+import menus
 
 fn question(open: Bool) -> ui.Widget {
   let theme = ui.material()
@@ -117,4 +118,16 @@ test "an expansion tile shows its section only while open" {
   scene.pump_widget(advanced(true))
   scene.expect_shows("UEFI")
   assert(scene.tap(harness.label("Advanced")).unwrap().value.eq("false"))
+}
+
+test "a row menu of a data table hangs from the button of its row" {
+  var entries = List<menus.Entry>.new()
+  entries.push(menus.value_entry("Start", "vm:start", "db"))
+  let screen = menus.popup_menu(ui.material(), machines("db", 0), "vms:menu:db", entries, "close", true)
+  var scene = harness.tester(50, 10)
+  scene.pump_widget(screen)
+  // the button of the second row is at the right edge of line 2, so the menu opens under it and to the left
+  let panel = scene.tree.render.children.at(2).bounds
+  assert(panel.y == 3 && panel.x + panel.width == 50)
+  assert(scene.tap(harness.label("Start")).unwrap().value.eq("db"))
 }

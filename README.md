@@ -164,7 +164,8 @@ date range selection.
 | `yonder.test` | scene pumps, semantic finders, taps, expectations, SVG `golden_test` and PNG `golden_png` |
 | `yonder.a11y` | WCAG sRGB contrast calculation and audit for unlabeled actions |
 | `yonder.locale` | scoped translation catalogs, fixed-point numbers, Gregorian date patterns and RTL scenes |
-| `yonder.components` | `ledger`, `tree_view`, `steps`, `tab_deck`, `bottom_panel`, `hint` and `context_panel` |
+| `yonder.components` | `ledger`, `data_table`, `tree_view`, `steps`, `tab_deck`, `navigation_rail`, `alert_dialog`, `expansion_tile`, `bottom_panel`, `hint` and `context_panel` |
+| `yonder.menus` | `popup_menu`, `context_menu`, `dropdown_menu` and `menu_bar`, floating over the screen |
 | `yonder.raster` | size-bounded PNG, JPEG and SVG loading for `image_board` and `media_board`; PNG headers are checked by Yolk and `raster.surface` decodes a PNG medium into pixels |
 | `yonder.vector` | build paths and pictures with solid fills, linear ramps, radial gradients, strokes and a path clip; `Trace.path` and `Pigment.paint` adapt them to Yolk paths and shaders |
 | `yonder.gestures` | route pointer events with configurable hold and double-tap intervals and group-matched drag and drop |

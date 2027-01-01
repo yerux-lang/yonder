@@ -341,3 +341,66 @@ pub fn navigation_rail(theme: ui.Theme, items: view List<Destination>, selected:
   let list = ui.container(theme.surface, ui.column(move lines, 1))
   return ui.semantic(ui.Role.TabList, "Sections", move list)
 }
+
+/// A column of a `data_table`, with its share of the width.
+pub struct Column { title: String, weight: Int }
+
+pub fn column(title: view String, weight: Int) -> Column { return Column { title: title.clone(), weight: math.max(1, weight) } }
+
+fn table_line(weights: view List<Int>, cells: List<ui.Widget>, tail: ui.Widget, menus: Bool) -> ui.Widget {
+  var shares = List<Int>.new()
+  for i in 0..weights.len() { shares.push(weights.at(i)) }
+  let matrix = ui.matrix(move shares, 1, move cells)
+  if !menus { return move matrix }
+  var parts = List<ui.Widget>.new()
+  parts.push(ui.expanded(1, move matrix))
+  parts.push(ui.sized_box(5, 1, move tail))
+  return ui.row(move parts, 1)
+}
+
+/// A table whose rows are chosen by pressing them, under headers that stay in place while the rows scroll.
+///
+/// The application keeps the key of the selected row, the sorted column (-1 for none) with its direction, and the
+/// scroll offset, and passes the rows already in order. Events: `{action}:sort` with the column index,
+/// `{action}:select` with the row key and `{action}:scroll` with the offset. With `menus`, each row ends in a button
+/// with the action `{action}:menu:{key}` and the key as value, the anchor for a `menus.popup_menu`.
+/// Give it a bounded height, such as inside `ui.expanded`.
+pub fn data_table(theme: ui.Theme, columns: view List<Column>, rows: view List<Record>, selected: view String, sorted: Int, descending: Bool, offset: Int, action: view String, menus: Bool) -> ui.Widget {
+  var weights = List<Int>.new()
+  var headers = List<ui.Widget>.new()
+  for i in 0..columns.len() {
+    let title = columns.at(i).title.clone()
+    weights.push(columns.at(i).weight)
+    let arrow = if sorted != i { "" } else if descending { " v" } else { " ^" }
+    var header = ui.choice(theme, "{title}{arrow}", title, prefix(action, "sort"), "{i}", ui.Role.ColumnHeader, sorted == i)
+    header.fill = theme.outline
+    header.ink = theme.on_primary
+    headers.push(move header)
+  }
+  var lines = List<ui.Widget>.new()
+  for i in 0..rows.len() {
+    let row = rows.at(i)
+    let on = row.key.eq(selected)
+    var cells = List<ui.Widget>.new()
+    for j in 0..columns.len() {
+      let value = cell(row, j)
+      // the first cell takes the keyboard focus for the row; the others only take the pointer
+      let role = if j == 0 { ui.Role.Button } else { ui.Role.Text }
+      var item = ui.choice(theme, value, value, prefix(action, "select"), row.key, role, on)
+      item.fill = if on { theme.primary } else { ui.Ink.Clear }
+      item.ink = if on { theme.on_primary } else { theme.on_surface }
+      cells.push(move item)
+    }
+    var tail = ui.text("")
+    if menus {
+      tail = ui.choice(theme, "...", "Actions for {row.key}", "{action}:menu:{row.key}", row.key, ui.Role.Button, false)
+      tail.fill = ui.Ink.Clear
+      tail.ink = theme.on_surface
+    }
+    lines.push(ui.keyed(row.key, table_line(weights, move cells, move tail, menus)))
+  }
+  var parts = List<ui.Widget>.new()
+  parts.push(table_line(weights, move headers, ui.text(""), menus))
+  parts.push(ui.expanded(1, ui.scrolling_list(move lines, offset, prefix(action, "scroll"))))
+  return ui.semantic(ui.Role.Table, "Table", ui.column(move parts, 0))
+}

@@ -31,6 +31,8 @@ Linux and the headless parts build as before.
 - `menus.menu_bar`: a row of menus, such as File and Machine, above the screen.
 - `components.alert_dialog`: a question with a cancel and a confirm button, which can be marked destructive.
 - `components.navigation_rail`: the sections of an application in a side column, with or without names.
+- `components.data_table`: rows chosen by a press, sortable headers that stay while the rows scroll, and a menu
+  button for each row.
 
 ## 1.16.0
 

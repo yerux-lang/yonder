@@ -158,6 +158,9 @@ for the tree, input, form, renderer and state APIs.
   A centred question with two answers; the background takes no input. A destructive confirm uses the error color.
 - `navigation_rail(theme: ui.Theme, items: view List<Destination>, selected: view String, extended: Bool) -> ui.Widget`
   Sections in a side column, built with `destination(glyph, label, action)`. Compact rails show the glyphs.
+- `data_table(theme: ui.Theme, columns: view List<Column>, rows: view List<Record>, selected: view String, sorted: Int, descending: Bool, offset: Int, action: view String, menus: Bool) -> ui.Widget`
+  Controlled table with fixed headers. Events are `{action}:sort`, `{action}:select` and `{action}:scroll`; with menus
+  each row has a button `{action}:menu:{key}` to anchor a popup menu. Give it a bounded height.
 
 ## `menus`
 

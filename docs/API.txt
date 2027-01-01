@@ -95,7 +95,9 @@ bindings: struct Value<T> { data: T, changed: Signal }
 components: fn alert_dialog(theme: ui.Theme, background: ui.Widget, title: view String, message: view String, cancel_label: view String, cancel: view String, confirm_label: view String, confirm: view String, destructive: Bool, open: Bool) -> ui.Widget
 components: fn bottom_panel(theme: ui.Theme, background: ui.Widget, heading: view String, content: ui.Widget, close: view String, open: Bool) -> ui.Widget
 components: fn branch(key: view String, label: view String, depth: Int, expandable: Bool) -> Branch
+components: fn column(title: view String, weight: Int) -> Column
 components: fn context_panel(theme: ui.Theme, background: ui.Widget, options: view List<MenuItem>, x: Int, y: Int, close: view String, open: Bool) -> ui.Widget
+components: fn data_table(theme: ui.Theme, columns: view List<Column>, rows: view List<Record>, selected: view String, sorted: Int, descending: Bool, offset: Int, action: view String, menus: Bool) -> ui.Widget
 components: fn destination(glyph: view String, label: view String, action: view String) -> Destination
 components: fn hint(theme: ui.Theme, content: ui.Widget, label: view String, show: Bool) -> ui.Widget
 components: fn horizontal_stepper(theme: ui.Theme, labels: view List<String>, current: Int, body: ui.Widget, action: view String, valid: Bool) -> ui.Widget
@@ -115,6 +117,7 @@ components: impl Ledger.fn sort_by(mut self, column: Int, descending: Bool)
 components: impl Ledger.fn table(view self, theme: ui.Theme, columns: view List<String>, action: view String, editable: Bool) -> ui.Widget
 components: impl Outline.fn handle(mut self, event: view ui.Event, action: view String) -> Bool
 components: struct Branch { key: String, label: String, depth: Int, expandable: Bool }
+components: struct Column { title: String, weight: Int }
 components: struct Destination { glyph: String, label: String, action: String }
 components: struct Ledger { rows: List<Record>, order: List<Int>, selected: Map<String, Bool>, column: Int, descending: Bool, page: Int, page_size: Int, }
 components: struct MenuItem { label: String, action: String }

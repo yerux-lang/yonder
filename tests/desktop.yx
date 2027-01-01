@@ -49,3 +49,58 @@ fn two(first: ui.Widget, second: ui.Widget) -> List<ui.Widget> {
   list.push(move second)
   return move list
 }
+
+fn machine(name: view String, state: view String) -> widgets.Record {
+  var cells = List<String>.new()
+  cells.push(name.clone())
+  cells.push(state.clone())
+  return widgets.record(name, move cells)
+}
+
+fn machines(selected: view String, offset: Int) -> ui.Widget {
+  var columns = List<widgets.Column>.new()
+  columns.push(widgets.column("Name", 2))
+  columns.push(widgets.column("State", 1))
+  var rows = List<widgets.Record>.new()
+  rows.push(machine("web", "running"))
+  rows.push(machine("db", "stopped"))
+  rows.push(machine("ci", "paused"))
+  rows.push(machine("mail", "off"))
+  return widgets.data_table(ui.material(), columns, rows, selected, 0, false, offset, "vms", true)
+}
+
+test "a data table selects a row from any cell and sorts by its headers" {
+  var scene = harness.tester(50, 8)
+  scene.pump_widget(machines("db", 0))
+  let first = scene.tap(harness.label("web")).unwrap()
+  assert(first.action.eq("vms:select") && first.value.eq("web"))
+  // the other cells take the pointer and stay out of the Tab order
+  let cellular = scene.find(harness.label("stopped"))
+  scene.tree.pointer_down(cellular.at(0).bounds.x, cellular.at(0).bounds.y)
+  let other = scene.tree.pointer_up(cellular.at(0).bounds.x, cellular.at(0).bounds.y).unwrap()
+  assert(other.action.eq("vms:select") && other.value.eq("db"))
+  let sort = scene.tap(harness.label("State")).unwrap()
+  assert(sort.action.eq("vms:sort") && sort.value.eq("1"))
+  scene.expect_shows("Name ^")
+  let chosen = scene.find(harness.label("db"))
+  assert(chosen.at(0).selected)
+  // the columns of the header and of the rows line up
+  let name = scene.find(harness.label("Name"))
+  let state = scene.find(harness.label("State"))
+  let paused = scene.find(harness.label("paused"))
+  assert(chosen.at(0).bounds.x == name.at(0).bounds.x && paused.at(0).bounds.x == state.at(0).bounds.x)
+  let menu = scene.tap(harness.action("vms:menu:ci")).unwrap()
+  assert(menu.value.eq("ci"))
+}
+
+test "a data table keeps its headers while the rows scroll" {
+  var scene = harness.tester(50, 3)
+  scene.pump_widget(machines("", 0))
+  scene.expect(harness.label("mail"), 0)
+  let moved = scene.scroll(harness.label("web"), 2).unwrap()
+  assert(moved.action.eq("vms:scroll") && moved.value.eq("2"))
+  scene.pump_widget(machines("", 2))
+  scene.expect(harness.label("mail"), 1)
+  scene.expect(harness.label("web"), 0)
+  scene.expect(harness.label("Name"), 1)
+}

@@ -162,6 +162,10 @@ for the tree, input, form, renderer and state APIs.
   `entry`, `value_entry`, `disabled`, `separator` and `hinted`.
 - `context_menu(theme: ui.Theme, screen: ui.Widget, x: Int, y: Int, entries: view List<Entry>, close: view String, open: Bool) -> ui.Widget`
   The same menu at a cell of the screen.
+- `dropdown_button(theme: ui.Theme, label: view String, action: view String, items: view List<controls.Item>, value: view String) -> ui.Widget`
+  The chosen item, opening with `{action}:open`.
+- `dropdown_menu(theme: ui.Theme, screen: ui.Widget, action: view String, items: view List<controls.Item>, value: view String, open: Bool) -> ui.Widget`
+  Its list, floating over the screen. Choosing emits the action with the value; `{action}:close` dismisses it.
 
 ## `skin`
 

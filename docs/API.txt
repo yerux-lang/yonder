@@ -309,6 +309,8 @@ macos: impl Window.fn wheel(mut self, message: Ptr<UInt8>, flags: Int)
 macos: struct Window { app: Int, window: Int, content: Int, layer: Int, width: Int, height: Int, pixels: Int, context: Int, shown_width: Int, shown_height: Int, held: Int, focused: Bool, gone: Bool, turned_x: Float, turned_y: Float, devices: List<input.DeviceEvent>, delegate: Int, accent: Int, }
 menus: fn context_menu(theme: ui.Theme, screen: ui.Widget, x: Int, y: Int, entries: view List<Entry>, close: view String, open: Bool) -> ui.Widget
 menus: fn disabled(label: view String) -> Entry
+menus: fn dropdown_button(theme: ui.Theme, label: view String, action: view String, items: view List<controls.Item>, value: view String) -> ui.Widget
+menus: fn dropdown_menu(theme: ui.Theme, screen: ui.Widget, action: view String, items: view List<controls.Item>, value: view String, open: Bool) -> ui.Widget
 menus: fn entry(label: view String, action: view String) -> Entry
 menus: fn hinted(item: Entry, hint: view String) -> Entry
 menus: fn menu_button(theme: ui.Theme, caption: view String, label: view String, action: view String) -> ui.Widget

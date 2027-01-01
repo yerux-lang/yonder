@@ -27,6 +27,7 @@ Linux and the headless parts build as before.
 - `yonder.popover` and `yonder.popover_at` float a panel over the screen, next to a button or at a cell, and
   `Tree.dismiss` gives the event that closes it.
 - New module `yonder.menus`: `popup_menu` and `context_menu`, with disabled entries, separators and shortcut hints.
+- `menus.dropdown_button` and `menus.dropdown_menu`: a dropdown whose list floats over the screen.
 
 ## 1.16.0
 

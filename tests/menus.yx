@@ -1,6 +1,7 @@
 import yonder as ui
 import test as harness
 import menus
+import controls
 
 fn at(frame: view ui.Tree) -> ui.Rect { return frame.render.children.at(2).bounds }
 
@@ -73,4 +74,40 @@ test "a context menu is placed at the point and kept inside the screen" {
   let tight = ui.tree(menus.context_menu(theme, ui.text(""), 39, 15, actions(), "x", true), 40, 16)
   // with no room to the right or below, it opens to the other side of the point
   assert(at(tight).x + at(tight).width == 39 && at(tight).y + at(tight).height == 15)
+}
+
+fn systems() -> List<controls.Item> {
+  var list = List<controls.Item>.new()
+  list.push(controls.item("Linux", "linux"))
+  list.push(controls.item("Windows", "windows"))
+  var old = controls.item("Plan 9", "plan9")
+  old.enabled = false
+  list.push(move old)
+  return move list
+}
+
+fn wizard(value: view String, open: Bool) -> ui.Widget {
+  let theme = ui.material()
+  var parts = List<ui.Widget>.new()
+  parts.push(menus.dropdown_button(theme, "System", "os", systems(), value))
+  parts.push(ui.elevated_button(theme, "Create", "create"))
+  return menus.dropdown_menu(theme, ui.column(move parts, 0), "os", systems(), value, open)
+}
+
+test "a dropdown floats its list over what follows without moving it" {
+  var scene = harness.tester(40, 12)
+  scene.pump_widget(wizard("linux", false))
+  assert(scene.tap(harness.label("System")).unwrap().action.eq("os:open"))
+  scene.expect_shows("System: Linux v")
+  let create = scene.find(harness.label("Create"))
+  assert(create.at(0).bounds.y == 1)
+  scene.pump_widget(wizard("linux", true))
+  // under the field, over the button
+  assert(at(scene.tree).x == 0 && at(scene.tree).y == 1)
+  let pick = scene.tap(harness.label("Windows")).unwrap()
+  assert(pick.action.eq("os") && pick.value.eq("windows"))
+  assert(scene.tap(harness.label("Plan 9")).is_none())
+  let linux = scene.find(harness.label("Linux"))
+  assert(linux.at(0).selected)
+  assert(scene.tree.dismiss().unwrap().action.eq("os:close"))
 }

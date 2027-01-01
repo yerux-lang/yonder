@@ -1,6 +1,7 @@
 // Floating menus over `yonder.popover`: popup and context menus. The application keeps which menu is open.
 import yonder as ui
 import std.math
+import controls
 import metrics
 
 /// A line of a menu. A disabled entry is shown and takes no input; a separator is a rule between groups.
@@ -95,4 +96,44 @@ pub fn popup_menu(theme: ui.Theme, screen: ui.Widget, anchor: view String, entri
 /// A menu at the cell `x`, `y` of the screen, for a long press or a pointer position of the application.
 pub fn context_menu(theme: ui.Theme, screen: ui.Widget, x: Int, y: Int, entries: view List<Entry>, close: view String, open: Bool) -> ui.Widget {
   return ui.popover_at(move screen, x, y, panel(theme, "Context menu", entries), close, open)
+}
+
+// The label of the chosen item, "" when `value` is none of them.
+fn chosen(items: view List<controls.Item>, value: view String) -> String {
+  for i in 0..items.len() {
+    if items.at(i).value.eq(value) { return items.at(i).label.clone() }
+  }
+  return String.new()
+}
+
+/// A field that shows the chosen item and opens its list with `{action}:open`. Place `dropdown_menu` around the screen.
+pub fn dropdown_button(theme: ui.Theme, label: view String, action: view String, items: view List<controls.Item>, value: view String) -> ui.Widget {
+  let current = chosen(items, value)
+  let caption = if current.is_empty() { "{label} v" } else { "{label}: {current} v" }
+  var button = ui.elevated_button(theme, caption, "{action}:open")
+  button.label = label.clone()
+  button.fill = theme.outline
+  return move button
+}
+
+/// The list of a `dropdown_button`, floating over the screen. Choosing emits `action` with the item's value, and a
+/// press outside taps `{action}:close`.
+pub fn dropdown_menu(theme: ui.Theme, screen: ui.Widget, action: view String, items: view List<controls.Item>, value: view String, open: Bool) -> ui.Widget {
+  var width = 8
+  for i in 0..items.len() { width = math.max(width, columns(items.at(i).label) + 2) }
+  var lines = List<ui.Widget>.new()
+  for i in 0..items.len() {
+    let item = items.at(i)
+    let selected = item.value.eq(value)
+    let target = if item.enabled { action.clone() } else { String.new() }
+    var button = ui.choice(theme, item.label, item.label, target, item.value, ui.Role.OptionItem, selected)
+    if !selected {
+      button.fill = ui.Ink.Clear
+      button.ink = if item.enabled { theme.on_surface } else { theme.outline }
+    }
+    lines.push(ui.keyed(item.value, ui.sized_box(width, 1, move button)))
+  }
+  let inner = ui.container(theme.surface, ui.column(move lines, 0))
+  let framed = ui.semantic(ui.Role.Dialog, "Options", ui.container(theme.outline, ui.padding(1, move inner)))
+  return ui.popover(move screen, "{action}:open", move framed, "{action}:close", open)
 }

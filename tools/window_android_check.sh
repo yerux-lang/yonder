@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Drives tools/window_demo.yx, built for Android, on a running emulator with touches and keys, and reads the screen and
+# the log. Build the package with a yerux that has `--target android-arm64` and the scripts of its repository:
+#   sed 's/^import window$/import window_android as window/' tools/window_demo.yx > tools/demo_android.yx
+#   yerux build tools/demo_android.yx --target android-arm64 -o libyerux.so && rm tools/demo_android.yx
+#   YERUX/tools/android_apk.sh libyerux.so demo.apk
+#   YERUX/tools/android_emu.sh "$PWD/tools/window_android_check.sh" demo.apk [DIRECTORY_FOR_CAPTURES]
+set -euo pipefail
+apk=${1:?usage: window_android_check.sh APP.apk [DIRECTORY_FOR_CAPTURES]}
+shots=${2:-$(mktemp -d)}
+mkdir -p "$shots"
+id=dev.yerux.app
+raw=$(mktemp)
+fails=0
+restore() {
+  rm -f "$raw"
+  adb uninstall "$id" >/dev/null 2>&1 || true
+  adb shell 'wm size reset; wm density reset; settings put system user_rotation 0' >/dev/null 2>&1 || true
+}
+trap restore EXIT
+expect() { # what got want
+  if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: got '$2', expected '$3'"; fails=$((fails+1)); fi
+}
+# what the program has printed since the last call
+said() { sleep "${1:-3}"; adb logcat -d -s 'yerux:*' | sed '/^-/d' | sed 's/.*yerux *: //' | tr '\n' ' ' | sed 's/ $//'; adb logcat -c; }
+capture() { adb exec-out screencap >"$raw"; adb exec-out screencap -p >"$shots/$1.png"; }
+# the top of the first run of the color of the button in the column 4 of the last capture, and its pixel at x y
+button() {
+  python3 -I -c 'import struct,sys
+d=open(sys.argv[1],"rb").read(); w,h=struct.unpack_from("<II",d)
+print(next((y for y in range(h) if tuple(d[16+4*(y*w+4):16+4*(y*w+4)+3])==(0x24,0x54,0x63)), -1))' "$raw"
+}
+pixel() {
+  python3 -I -c 'import struct,sys
+d=open(sys.argv[1],"rb").read(); w=struct.unpack_from("<I",d)[0]; at=16+4*(int(sys.argv[3])*w+int(sys.argv[2]))
+print("%d,%d,%d" % tuple(d[at:at+3]))' "$raw" "$@"
+}
+start() { adb shell am start -W -n "$id/android.app.NativeActivity" | grep -E '^Status:' | tr -d '\r'; sleep 6; }
+resumed() { adb shell dumpsys activity activities | grep -cE "ResumedActivity.*$id/" | sed 's/^[1-9].*/yes/; s/^0$/no/'; }
+
+adb shell 'wm size 720x1600; wm density 320; settings put system accelerometer_rotation 0; settings put system user_rotation 0' >/dev/null
+for attempt in 1 2 3; do
+  adb install -r "$apk" >/dev/null && break
+  [[ $attempt == 3 ]] && exit 1
+  sleep 10
+done
+adb logcat -c
+expect start "$(start)" 'Status: ok'
+capture 1-start
+# a cell is 16 pixels wide at this density and a row 32; the button is on the third row of the content
+top=$(button)
+expect 'the content starts below the status bar' "$((top - 64 >= 40))" 1
+tap() { adb shell input tap "$1" "$2"; }
+tap 60 $((top + 16))
+expect tap "$(said)" 'add='
+tap 100 $((top + 80))
+sleep 1
+adb shell input text Ab
+expect typing "$(said)" 'name=A name=Ab'
+adb shell input swipe 100 $((top + 298)) 100 $((top + 198)) 600
+expect 'a finger drags the list' "$(said)" 'list=1 list=2 list=3'
+capture 2-used
+adb shell input keyevent KEYCODE_HOME
+sleep 3
+expect 'back from the home screen' "$(start)" 'Status: ok'
+capture 3-returned
+expect 'the same picture' "$(button) $(pixel 100 $((top + 80)))" "$top 74,104,116"
+said 0 >/dev/null
+adb shell input keyevent KEYCODE_BACK
+expect 'back ends the program' "$(said 5)" 'closed count=1 name=Ab level=0'
+expect 'back leaves the activity' "$(resumed)" no
+pid=$(adb shell pidof "$id" | tr -d '\r')
+expect 'started again' "$(start)" 'Status: ok'
+capture 4-again
+expect 'main runs again in the same process' "$(button) $(adb shell pidof "$id" | tr -d '\r')" "$top $pid"
+adb shell settings put system user_rotation 1
+sleep 6
+capture 5-landscape
+expect 'turned on its side' "$(adb shell wm size | grep -c 720x1600) $(( $(button) > 64 )) $(adb shell pidof "$id" | tr -d '\r')" "1 1 $pid"
+tap 60 $(($(button) + 16))
+expect 'a tap when turned' "$(said)" 'add='
+adb shell settings put system user_rotation 0
+sleep 4
+said 0 >/dev/null
+for _ in $(seq 20); do
+  adb shell input keyevent KEYCODE_HOME
+  sleep 1
+  adb shell am start -W -n "$id/android.app.NativeActivity" >/dev/null
+done
+for _ in $(seq 5); do
+  adb shell input keyevent KEYCODE_BACK
+  sleep 2
+  adb shell am start -W -n "$id/android.app.NativeActivity" >/dev/null
+  sleep 3
+done
+capture 6-cycles
+expect 'alive after 25 cycles' "$(button) $(adb shell pidof "$id" | tr -d '\r')" "$top $pid"
+expect 'no crash and no unanswered input' "$(adb logcat -d -s DEBUG:* AndroidRuntime:E ActivityManager:E | grep -cE "FATAL|Fatal signal|ANR in $id")" 0
+echo "window_android_check: captures in $shots"
+[[ $fails == 0 ]] || { echo "window_android_check: $fails failure(s)"; exit 1; }
+echo "window_android_check: ok"

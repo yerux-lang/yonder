@@ -1,0 +1,587 @@
+// A window on Android, over the NativeActivity of the system: no Java. Nothing imports this module unless a program
+// asks for it, and a program that does builds for Android only (`--target android-arm64`).
+//
+// The system calls the activity on its own thread, and `main` runs on another. The callbacks here only pass what
+// happened to `main` through a pipe, which `Window.poll` reads together with the input queue; where the system takes
+// something away (the window, the queue, the activity) they wait until `main` has let go of it. So every window call
+// is made by the program's own thread.
+import input
+import std.math
+import yolk
+
+link "libandroid.so"
+
+extern "C" {
+  fn pipe(ends: Ptr<Int>) -> Int32
+  fn read(fd: Int32, into: Ptr<UInt8>, count: Int) -> Int
+  fn write(fd: Int32, from: Ptr<UInt8>, count: Int) -> Int
+  fn close(fd: Int32) -> Int32
+  fn setenv(name: Ptr<UInt8>, value: Ptr<UInt8>, overwrite: Int32) -> Int32
+  fn getenv(name: Ptr<UInt8>) -> Ptr<UInt8>
+  fn ALooper_prepare(options: Int32) -> Ptr<UInt8>
+  fn ALooper_addFd(looper: Ptr<UInt8>, fd: Int32, ident: Int32, events: Int32, callback: Ptr<UInt8>, data: Ptr<UInt8>) -> Int32
+  fn ALooper_removeFd(looper: Ptr<UInt8>, fd: Int32) -> Int32
+  fn ALooper_pollOnce(timeout: Int32, fd: Ptr<UInt8>, events: Ptr<UInt8>, data: Ptr<UInt8>) -> Int32
+  fn AInputQueue_attachLooper(queue: Ptr<UInt8>, looper: Ptr<UInt8>, ident: Int32, callback: Ptr<UInt8>, data: Ptr<UInt8>)
+  fn AInputQueue_detachLooper(queue: Ptr<UInt8>)
+  fn AInputQueue_getEvent(queue: Ptr<UInt8>, event: Ptr<Int>) -> Int32
+  fn AInputQueue_preDispatchEvent(queue: Ptr<UInt8>, event: Ptr<UInt8>) -> Int32
+  fn AInputQueue_finishEvent(queue: Ptr<UInt8>, event: Ptr<UInt8>, handled: Int32)
+  fn AInputEvent_getType(event: Ptr<UInt8>) -> Int32
+  fn AMotionEvent_getAction(event: Ptr<UInt8>) -> Int32
+  fn AMotionEvent_getX(event: Ptr<UInt8>, pointer: Int) -> Float32
+  fn AMotionEvent_getY(event: Ptr<UInt8>, pointer: Int) -> Float32
+  fn AKeyEvent_getAction(event: Ptr<UInt8>) -> Int32
+  fn AKeyEvent_getKeyCode(event: Ptr<UInt8>) -> Int32
+  fn AKeyEvent_getMetaState(event: Ptr<UInt8>) -> Int32
+  fn ANativeWindow_getWidth(window: Ptr<UInt8>) -> Int32
+  fn ANativeWindow_getHeight(window: Ptr<UInt8>) -> Int32
+  fn ANativeWindow_setBuffersGeometry(window: Ptr<UInt8>, width: Int32, height: Int32, format: Int32) -> Int32
+  fn ANativeWindow_lock(window: Ptr<UInt8>, buffer: Ptr<Int>, area: Ptr<UInt8>) -> Int32
+  fn ANativeWindow_unlockAndPost(window: Ptr<UInt8>) -> Int32
+  fn ANativeActivity_finish(activity: Ptr<Int>)
+  fn AConfiguration_new() -> Ptr<UInt8>
+  fn AConfiguration_fromAssetManager(configuration: Ptr<UInt8>, assets: Ptr<UInt8>)
+  fn AConfiguration_getDensity(configuration: Ptr<UInt8>) -> Int32
+  fn AConfiguration_delete(configuration: Ptr<UInt8>)
+}
+
+// the words of the block an activity and the program share
+const ACTIVITY: Int = 0
+const COMMANDS_IN: Int = 1
+const COMMANDS_OUT: Int = 2
+const DONE_IN: Int = 3
+const DONE_OUT: Int = 4
+const WORDS: Int = 5
+// what a command says happened
+const WINDOW_CREATED: Int = 1
+const WINDOW_DESTROYED: Int = 2
+const WINDOW_CHANGED: Int = 3
+const QUEUE_CREATED: Int = 4
+const QUEUE_DESTROYED: Int = 5
+const CONTENT_CHANGED: Int = 6
+const FOCUS_CHANGED: Int = 7
+const DESTROYED: Int = 8
+// the looper's names for its two sources
+const FROM_ACTIVITY: Int = 1
+const FROM_QUEUE: Int = 2
+
+// `YONDER_ANDROID` with the zero that ends it: where the program finds the block of its activity
+fn variable() -> Ptr<UInt8> {
+  let name = String.from("YONDER_ANDROID")
+  unsafe {
+    let out = Ptr<UInt8>.alloc(name.len() + 1)
+    for i in 0..name.len() { out.add(i).write(name.byte(i).to_uint8()) }
+    out.add(name.len()).write(0.to_uint8())
+    return out
+  }
+}
+
+fn end(block: Ptr<Int>, word: Int) -> Int32 {
+  unsafe { return block.add(word).read().to_int32() }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// On the system's thread.
+
+fn block_of(activity: Ptr<Int>) -> Ptr<Int> {
+  unsafe { return Ptr<Int>.from_addr(activity.add(7).read()) } // ANativeActivity.instance
+}
+
+fn send(activity: Ptr<Int>, kind: Int, first: Int, second: Int) {
+  unsafe {
+    let message = Ptr<Int>.alloc(3)
+    message.write(kind)
+    message.add(1).write(first)
+    message.add(2).write(second)
+    let _sent = write(end(block_of(activity), COMMANDS_OUT), Ptr<UInt8>.from_addr(message.addr()), 24)
+    message.free()
+  }
+}
+
+// `send`, and wait until the program has done with it
+fn hand_back(activity: Ptr<Int>, kind: Int) {
+  send(activity, kind, 0, 0)
+  unsafe {
+    let byte = Ptr<UInt8>.alloc(1)
+    let _done = read(end(block_of(activity), DONE_IN), byte, 1)
+    byte.free()
+  }
+}
+
+extern "C" fn on_window_created(activity: Ptr<Int>, window: Ptr<UInt8>) { unsafe { send(activity, WINDOW_CREATED, window.addr(), 0) } }
+
+extern "C" fn on_window_changed(activity: Ptr<Int>, window: Ptr<UInt8>) { unsafe { send(activity, WINDOW_CHANGED, window.addr(), 0) } }
+
+extern "C" fn on_window_destroyed(activity: Ptr<Int>, window: Ptr<UInt8>) { hand_back(activity, WINDOW_DESTROYED) }
+
+extern "C" fn on_queue_created(activity: Ptr<Int>, queue: Ptr<UInt8>) { unsafe { send(activity, QUEUE_CREATED, queue.addr(), 0) } }
+
+extern "C" fn on_queue_destroyed(activity: Ptr<Int>, queue: Ptr<UInt8>) { hand_back(activity, QUEUE_DESTROYED) }
+
+// an ARect: left, top, right and bottom, of 32 bits
+extern "C" fn on_content_changed(activity: Ptr<Int>, rect: Ptr<Int>) {
+  unsafe { send(activity, CONTENT_CHANGED, rect.read(), rect.add(1).read()) }
+}
+
+extern "C" fn on_focus_changed(activity: Ptr<Int>, focused: Int32) { send(activity, FOCUS_CHANGED, focused.to_int(), 0) }
+
+extern "C" fn on_destroy(activity: Ptr<Int>) {
+  hand_back(activity, DESTROYED)
+  let block = block_of(activity)
+  unsafe {
+    for word in COMMANDS_IN..WORDS { let _closed = close(end(block, word)) }
+    block.free()
+  }
+}
+
+// The compiler's library calls this in onCreate, before `main` starts.
+extern "C" fn android_create(activity: Ptr<Int>, saved: Ptr<UInt8>, size: Int) {
+  unsafe {
+    let block = Ptr<Int>.alloc(WORDS)
+    block.add(ACTIVITY).write(activity.addr())
+    let ends = Ptr<Int>.alloc(1)
+    for word in [COMMANDS_IN, DONE_IN] {
+      if pipe(ends) != 0i32 { panic("no pipe for the activity") }
+      block.add(word).write(ends.read() % 4294967296)
+      block.add(word + 1).write(ends.read() / 4294967296)
+    }
+    ends.free()
+    activity.add(7).write(block.addr())
+    // the address in decimal, for `open`
+    let digits = "{block.addr()}"
+    let value = Ptr<UInt8>.alloc(digits.len() + 1)
+    for i in 0..digits.len() { value.add(i).write(digits.byte(i).to_uint8()) }
+    value.add(digits.len()).write(0.to_uint8())
+    let name = variable()
+    let _set = setenv(name, value, 1i32)
+    name.free()
+    value.free()
+    // ANativeActivity.callbacks, by position in ANativeActivityCallbacks
+    let table = Ptr<Int>.from_addr(activity.read())
+    let destroy: Ptr<UInt8> = on_destroy
+    let focus: Ptr<UInt8> = on_focus_changed
+    let created: Ptr<UInt8> = on_window_created
+    let changed: Ptr<UInt8> = on_window_changed
+    let destroyed: Ptr<UInt8> = on_window_destroyed
+    let queued: Ptr<UInt8> = on_queue_created
+    let unqueued: Ptr<UInt8> = on_queue_destroyed
+    let content: Ptr<UInt8> = on_content_changed
+    table.add(5).write(destroy.addr())
+    table.add(6).write(focus.addr())
+    table.add(7).write(created.addr())
+    table.add(8).write(changed.addr())
+    table.add(9).write(changed.addr())
+    table.add(10).write(destroyed.addr())
+    table.add(11).write(queued.addr())
+    table.add(12).write(unqueued.addr())
+    table.add(13).write(content.addr())
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// On the program's thread.
+
+/// The window of the activity. Coordinates and sizes are in device pixels of its content, the part that the status
+/// bar, the navigation bar and cut-outs leave free: the rest of the window takes the color that `present` is given.
+pub struct Window {
+  block: Int,
+  looper: Int,
+  window: Int,
+  queue: Int,
+  // the content rectangle as the system gave it: all zero until it does
+  left: Int,
+  top: Int,
+  right: Int,
+  bottom: Int,
+  width: Int,
+  height: Int,
+  unit: Int,
+  // what is shown, kept so that a change of a part, or a window that comes back, sends a whole picture
+  picture: List<yolk.Surface>,
+  under: Int,
+  stale: Bool,
+  gone: Bool,
+  held: String,
+  pending: List<input.Input>,
+}
+
+// the number in the text that ends with a zero at `at`
+fn number(at: Ptr<UInt8>) -> Int {
+  var value = 0
+  unsafe {
+    var i = 0
+    while at.add(i).read() != 0.to_uint8() {
+      value = value * 10 + at.add(i).read().to_int() - 48
+      i = i + 1
+    }
+  }
+  return value
+}
+
+/// The window of the activity that started this program, once the system has made it. It fails outside an activity.
+pub fn open() -> Result<Window, String> {
+  var block = 0
+  unsafe {
+    let name = variable()
+    let value = getenv(name)
+    name.free()
+    if value.addr() != 0 { block = number(value) }
+  }
+  if block == 0 { return Err("Not running inside an Android activity") }
+  var screen = Window {
+    block: block, looper: 0, window: 0, queue: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, unit: 8,
+    picture: List<yolk.Surface>.new(), under: 0, stale: false, gone: false, held: String.new(), pending: List<input.Input>.new(),
+  }
+  unsafe {
+    let looper = ALooper_prepare(1i32) // ALOOPER_PREPARE_ALLOW_NON_CALLBACKS
+    screen.looper = looper.addr()
+    let shared = Ptr<Int>.from_addr(block)
+    let _added = ALooper_addFd(looper, end(shared, COMMANDS_IN), FROM_ACTIVITY.to_int32(), 1i32, Ptr<UInt8>.null(), Ptr<UInt8>.null())
+    let activity = Ptr<Int>.from_addr(shared.read())
+    let configuration = AConfiguration_new()
+    AConfiguration_fromAssetManager(configuration, Ptr<UInt8>.from_addr(activity.add(8).read())) // assetManager
+    let density = AConfiguration_getDensity(configuration).to_int()
+    AConfiguration_delete(configuration)
+    // dots per inch, 160 at one pixel per point: a cell is 8 points wide. 65534 and 65535 say there is none
+    if density > 0 && density < 65534 { screen.unit = math.clamp((density + 10) / 20, 8, 32) }
+  }
+  while screen.window == 0 && !screen.gone { screen.pump(-1)? }
+  if screen.gone { return Err("The activity ended before its window was made") }
+  // the content rectangle follows the window
+  for _ in 0..3 {
+    if screen.bottom > screen.top { break }
+    screen.pump(50)?
+  }
+  screen.measure()
+  screen.pending = List<input.Input>.new()
+  return Ok(move screen)
+}
+
+// the key of an Android key code as `input.Input` names it and what it types on a US keyboard; empty for the rest.
+// The on-screen keyboard is not shown: this is a keyboard that is plugged in.
+fn key_of(code: Int, shift: Bool) -> (String, String) {
+  var typed = String.new()
+  if code >= 29 && code <= 54 { typed.push_char(Char.from_int(code - 29 + if shift { 65 } else { 97 })) }
+  if code >= 7 && code <= 16 {
+    let digits = String.from(if shift { ")!@#$%^&*(" } else { "0123456789" })
+    typed.push_char(digits.char_at(code - 7))
+  }
+  if code == 55 { typed.push_str(if shift { "<" } else { "," }) }
+  if code == 56 { typed.push_str(if shift { ">" } else { "." }) }
+  if code == 69 { typed.push_str(if shift { "_" } else { "-" }) }
+  if code == 62 { return (String.from("Space"), String.from(" ")) }
+  if !typed.is_empty() { return (typed.clone(), move typed) }
+  var name = ""
+  if code == 66 { name = "Enter" }
+  if code == 67 { name = "Backspace" }
+  if code == 112 { name = "Delete" }
+  if code == 61 { name = "Tab" }
+  if code == 111 { name = "Escape" }
+  if code == 19 { name = "Up" }
+  if code == 20 { name = "Down" }
+  if code == 21 { name = "Left" }
+  if code == 22 { name = "Right" }
+  if code == 122 { name = "Home" }
+  if code == 123 { name = "End" }
+  return (String.from(name), String.new())
+}
+
+impl Window {
+  /// The width of the content in pixels.
+  fn content_width(view self) -> Int { return self.width }
+
+  fn content_height(view self) -> Int { return self.height }
+
+  /// The pixels a cell of 8 points is wide on this screen: `window.Options.unit`.
+  fn cell_width(view self) -> Int { return self.unit }
+
+  /// The left and top corner of the content in the window, in pixels.
+  fn inset(view self) -> (Int, Int) { return (self.left, self.top) }
+
+  // Take the size of the content from the window and its content rectangle. True when it changed.
+  fn measure(mut self) -> Bool {
+    if self.window == 0 { return false }
+    var width = 0
+    var height = 0
+    unsafe {
+      let window = Ptr<UInt8>.from_addr(self.window)
+      width = ANativeWindow_getWidth(window).to_int()
+      height = ANativeWindow_getHeight(window).to_int()
+    }
+    if self.right > self.left { width = math.min(width, self.right) - self.left }
+    if self.bottom > self.top { height = math.min(height, self.bottom) - self.top }
+    if width == self.width && height == self.height { return false }
+    self.width = width
+    self.height = height
+    return true
+  }
+
+  fn changed(mut self) {
+    if self.measure() { self.pending.push(input.resize(self.width, self.height)) }
+    self.pending.push(input.event(input.Kind.Expose))
+    self.stale = true
+  }
+
+  fn done(view self) {
+    unsafe {
+      let byte = Ptr<UInt8>.alloc(1)
+      byte.write(1.to_uint8())
+      let _sent = write(end(Ptr<Int>.from_addr(self.block), DONE_OUT), byte, 1)
+      byte.free()
+    }
+  }
+
+  fn command(mut self) -> Result<Int, String> {
+    var kind = 0
+    var first = 0
+    var second = 0
+    unsafe {
+      let message = Ptr<Int>.alloc(3)
+      let got = read(end(Ptr<Int>.from_addr(self.block), COMMANDS_IN), Ptr<UInt8>.from_addr(message.addr()), 24)
+      if got == 24 {
+        kind = message.read()
+        first = message.add(1).read()
+        second = message.add(2).read()
+      }
+      message.free()
+      if got != 24 { return Err("The activity's pipe is broken") }
+      let looper = Ptr<UInt8>.from_addr(self.looper)
+      if kind == WINDOW_CREATED {
+        self.window = first
+        let _set = ANativeWindow_setBuffersGeometry(Ptr<UInt8>.from_addr(first), 0i32, 0i32, 1i32) // RGBA_8888
+        self.changed()
+      } else if kind == WINDOW_CHANGED {
+        if self.window != 0 { self.changed() }
+      } else if kind == WINDOW_DESTROYED {
+        self.window = 0
+        self.done()
+      } else if kind == QUEUE_CREATED {
+        self.queue = first
+        AInputQueue_attachLooper(Ptr<UInt8>.from_addr(first), looper, FROM_QUEUE.to_int32(), Ptr<UInt8>.null(), Ptr<UInt8>.null())
+      } else if kind == QUEUE_DESTROYED {
+        AInputQueue_detachLooper(Ptr<UInt8>.from_addr(self.queue))
+        self.queue = 0
+        self.done()
+      } else if kind == CONTENT_CHANGED {
+        self.left = first % 4294967296
+        self.top = first / 4294967296
+        self.right = second % 4294967296
+        self.bottom = second / 4294967296
+        self.changed()
+      } else if kind == FOCUS_CHANGED {
+        if first == 0 { self.pending.push(input.event(input.Kind.FocusLost)) }
+      } else if kind == DESTROYED {
+        // the system's thread closes the pipes and frees the block once it is answered
+        let _removed = ALooper_removeFd(looper, end(Ptr<Int>.from_addr(self.block), COMMANDS_IN))
+        self.window = 0
+        self.gone = true
+        self.pending.push(input.event(input.Kind.Close))
+        self.done()
+        self.block = 0
+      }
+    }
+    return Ok(kind)
+  }
+
+  // One event of the queue; 1 when the program uses it, so that the system does not.
+  fn take(mut self, event: Ptr<UInt8>) -> Int32 {
+    unsafe {
+      let kind = AInputEvent_getType(event).to_int()
+      if kind == 2 {
+        let action = AMotionEvent_getAction(event).to_int() % 256
+        let x = AMotionEvent_getX(event, 0).to_float().to_int() - self.left
+        let y = AMotionEvent_getY(event, 0).to_float().to_int() - self.top
+        if action == 0 {
+          self.pending.push(input.pointer(input.Kind.PointerDown, x, y))
+        } else if action == 1 {
+          self.pending.push(input.pointer(input.Kind.PointerUp, x, y))
+        } else if action == 2 {
+          self.pending.push(input.pointer(input.Kind.PointerMove, x, y))
+        } else if action == 3 {
+          // cancelled: the system took the gesture
+          self.pending.push(input.event(input.Kind.FocusLost))
+        } else {
+          return 0i32
+        }
+        return 1i32
+      }
+      if kind != 1 { return 0i32 }
+      let code = AKeyEvent_getKeyCode(event).to_int()
+      let up = AKeyEvent_getAction(event).to_int() == 1
+      if code == 4 {
+        // the back button acts when it is let go
+        if up { self.pending.push(input.key("Back", "")) }
+        return 1i32
+      }
+      let meta = AKeyEvent_getMetaState(event).to_int()
+      let (name, typed) = key_of(code, meta % 2 == 1)
+      if name.is_empty() { return 0i32 }
+      if !up {
+        var key = input.key(name, typed)
+        key.shift = meta % 2 == 1
+        key.alt = meta / 2 % 2 == 1
+        key.ctrl = meta / 4096 % 2 == 1
+        self.pending.push(move key)
+      }
+      return 1i32
+    }
+  }
+
+  fn events(mut self) {
+    unsafe {
+      let slot = Ptr<Int>.alloc(1)
+      let queue = Ptr<UInt8>.from_addr(self.queue)
+      while self.queue != 0 && AInputQueue_getEvent(queue, slot) >= 0i32 {
+        let event = Ptr<UInt8>.from_addr(slot.read())
+        // the keyboard may take it first
+        if AInputQueue_preDispatchEvent(queue, event) != 0i32 { continue }
+        let handled = self.take(event)
+        AInputQueue_finishEvent(queue, event, handled)
+      }
+      slot.free()
+    }
+  }
+
+  // Take what the activity and the queue have, waiting up to `timeout_ms` for the first; negative waits without limit.
+  fn pump(mut self, timeout_ms: Int) -> Result<Int, String> {
+    var wait = timeout_ms
+    for _ in 0..512 {
+      if self.gone { break }
+      var source = 0
+      unsafe { source = ALooper_pollOnce(wait.to_int32(), Ptr<UInt8>.null(), Ptr<UInt8>.null(), Ptr<UInt8>.null()).to_int() }
+      if source == FROM_ACTIVITY {
+        self.command()?
+      } else if source == FROM_QUEUE {
+        self.events()
+      } else {
+        break
+      }
+      wait = 0
+    }
+    return Ok(0)
+  }
+
+  /// Send what `present` was given since the last call, then wait up to `timeout_ms` for input and return everything
+  /// pending, oldest first. While there is no window (the program is not on the screen) it waits without limit. The
+  /// back button is the key `Back`; `Close` says that the system has ended the activity.
+  fn poll(mut self, timeout_ms: Int) -> Result<List<input.Input>, String> {
+    self.flush()
+    self.pump(if !self.pending.is_empty() { 0 } else if self.window == 0 { -1 } else { timeout_ms })?
+    var out = List<input.Input>.new()
+    while !self.pending.is_empty() { out.push(self.pending.remove(0)) }
+    return Ok(move out)
+  }
+
+  /// Show `surface` from the top left corner of the content, everything else in the color `under` (0xRRGGBB). The
+  /// screen changes at the next `poll`.
+  fn present(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String> {
+    self.picture = List<yolk.Surface>.new()
+    self.picture.push(surface.clone())
+    self.under = under
+    self.stale = true
+    return Ok(0)
+  }
+
+  /// `present` for one rectangle of the content, in pixels.
+  fn present_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> {
+    if self.picture.is_empty() || self.picture.at(0).width != surface.width || self.picture.at(0).height != surface.height || self.under != under {
+      return self.present(surface, under)
+    }
+    var kept = self.picture.pop()
+    let left = math.max(0, x)
+    let right = math.min(surface.width, x + w)
+    for row in math.max(0, y)..math.min(surface.height, y + h) {
+      for at in (row * surface.width + left) * 4..(row * surface.width + right) * 4 { kept.pixels.set(at, surface.pixels.at(at)) }
+    }
+    self.picture.push(move kept)
+    self.stale = true
+    return Ok(0)
+  }
+
+  // Draw the kept picture into the window, and post it.
+  fn flush(mut self) {
+    if !self.stale || self.window == 0 || self.picture.is_empty() { return }
+    unsafe {
+      let window = Ptr<UInt8>.from_addr(self.window)
+      // ANativeWindow_Buffer: width, height, stride and format of 32 bits, the pixels, and 24 reserved bytes
+      let buffer = Ptr<Int>.alloc(6)
+      if ANativeWindow_lock(window, buffer, Ptr<UInt8>.null()) != 0i32 {
+        buffer.free()
+        return
+      }
+      let width = buffer.read() % 4294967296
+      let height = buffer.read() / 4294967296
+      let stride = buffer.add(1).read() % 4294967296
+      let bits = Ptr<UInt8>.from_addr(buffer.add(2).read())
+      copy(self.picture.at(0), self.under, bits, width, height, stride, self.left, self.top)
+      let _posted = ANativeWindow_unlockAndPost(window)
+      buffer.free()
+    }
+    self.stale = false
+  }
+
+  /// End the activity and wait until the system has taken its window back. `window_android.run` does it when the
+  /// program's loop ends.
+  fn close(mut self) {
+    if self.gone { return }
+    unsafe {
+      let shared = Ptr<Int>.from_addr(self.block)
+      ANativeActivity_finish(Ptr<Int>.from_addr(shared.read()))
+    }
+    while !self.gone {
+      if self.pump(-1).is_err() { break }
+    }
+  }
+
+  /// The text the program last copied: the clipboard of the system needs Java, which this window does not have.
+  fn clipboard(view self) -> String { return self.held.clone() }
+
+  fn set_clipboard(mut self, text: view String) { self.held = text.clone() }
+}
+
+// The pixels of a window of RGBA bytes, `stride` pixels to a row: `surface` with its corner at `left`, `top`, and the
+// color `under` around it and behind its transparent parts.
+fn copy(surface: view yolk.Surface, under: Int, bits: Ptr<UInt8>, width: Int, height: Int, stride: Int, left: Int, top: Int) {
+  let red = under / 65536 % 256
+  let green = under / 256 % 256
+  let blue = under % 256
+  let bare = (4278190080 + blue * 65536 + green * 256 + red).to_uint64()
+  unsafe {
+    let words = Ptr<UInt64>.from_addr(bits.addr())
+    let pair = bare + bare * 4294967296u64
+    for y in 0..height {
+      let row = y * stride
+      let inside = y >= top && y < top + surface.height
+      let from = if inside { math.min(width, left) } else { width }
+      let to = if inside { math.min(width, left + surface.width) } else { width }
+      // around the surface, two pixels at a time where there are two
+      for x in 0..from / 2 { words.add(row / 2 + x).write(pair) }
+      for x in from / 2 * 2..from { put(bits, (row + x) * 4, red, green, blue) }
+      for x in to..width { put(bits, (row + x) * 4, red, green, blue) }
+      var at = ((y - top) * surface.width + from - left) * 4
+      for x in from..to {
+        let alpha = surface.pixels.at(at + 3).to_int()
+        var r = surface.pixels.at(at).to_int()
+        var g = surface.pixels.at(at + 1).to_int()
+        var b = surface.pixels.at(at + 2).to_int()
+        if alpha != 255 {
+          r = r + red * (255 - alpha) / 255
+          g = g + green * (255 - alpha) / 255
+          b = b + blue * (255 - alpha) / 255
+        }
+        put(bits, (row + x) * 4, r, g, b)
+        at = at + 4
+      }
+    }
+  }
+}
+
+fn put(bits: Ptr<UInt8>, at: Int, red: Int, green: Int, blue: Int) {
+  unsafe {
+    bits.add(at).write(red.to_uint8())
+    bits.add(at + 1).write(green.to_uint8())
+    bits.add(at + 2).write(blue.to_uint8())
+    bits.add(at + 3).write(255.to_uint8())
+  }
+}

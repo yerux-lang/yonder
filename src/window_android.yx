@@ -1,0 +1,45 @@
+// `window.run` on Android: the same scene, options and behavior, in the window of the activity. A program writes
+// `import window_android as window` where it writes `import window` on Linux, and builds with
+// `--target android-arm64`. The size and the cell width of the options are those of the screen, and the pointer is a
+// finger.
+import android
+import input
+import window
+import yolk
+import yonder as ui
+
+impl window.Backend for android.Window {
+  fn inputs(mut self, timeout_ms: Int) -> Result<List<input.Input>, String> { return self.poll(timeout_ms) }
+
+  fn show(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String> { return self.present(surface, under) }
+
+  fn show_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> {
+    return self.present_area(surface, under, x, y, w, h)
+  }
+
+  fn read_clipboard(mut self) -> Result<String, String> { return Ok(self.clipboard()) }
+
+  fn write_clipboard(mut self, text: view String) -> Result<Int, String> {
+    self.set_clipboard(text)
+    return Ok(0)
+  }
+}
+
+/// `window.options`.
+pub fn options(title: view String, width: Int, height: Int) -> window.Options {
+  return window.options(title, width, height)
+}
+
+/// Run `state` in the window of the activity until the program goes back from its first route or the system ends the
+/// activity.
+pub fn run<S: ui.StatefulWidget>(state: mut S, config: view window.Options) -> Result<Int, String> {
+  var screen = android.open()?
+  var fitted = window.options(config.title, screen.content_width(), screen.content_height())
+  fitted.dark = config.dark
+  fitted.chords = config.chords.clone()
+  fitted.unit = screen.cell_width()
+  fitted.touch = true
+  let result = window.run_on(screen, state, fitted)
+  screen.close()
+  return result
+}

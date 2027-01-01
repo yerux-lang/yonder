@@ -77,3 +77,29 @@ test "a run a few pixels wider than its cells is not drawn smaller" {
   }
   assert(inked > 0)
 }
+
+// the ink of two drawings is the same in the pixels left of `width`
+fn same(a: view painting.Pixels, b: view painting.Pixels, width: Int) -> Bool {
+  for y in 0..16 { for x in 0..width { if dot(a, x, y) != dot(b, x, y) { return false } } }
+  return true
+}
+
+test "a wide text gets the cells it needs and keeps its size" {
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  // four W are 50 pixels wide at 13 per em: six cells, not four
+  assert(typeface.measure(face, "WWWW", 13).unwrap() > 32 + 3)
+  let screen = ui.tree(ui.text("WWWW MMMM"), 8, 3)
+  assert(painting.ascii(painting.display(screen.render)).starts_with("|WWWW    |\n|MMMM    |\n"))
+  // a word wider than the line is cut between characters, where its pixels end
+  assert(painting.ascii(painting.display(ui.tree(ui.text("WWWWWW"), 6, 2).render)).starts_with("|WWWW  |\n|WW    |\n"))
+  // in one line with room and without it the letters are the same, cut where the box ends
+  let roomy = painting.pixels(painting.display(ui.tree(ui.text("WWWWWWWW"), 20, 1).render), painting.light(), face, glyphs).unwrap()
+  let cut = painting.pixels(painting.display(ui.tree(alone(ui.sized_box(4, 1, ui.text("WWWWWWWW"))), 20, 1).render), painting.light(), face, glyphs).unwrap()
+  assert(same(cut, roomy, 32))
+  for y in 0..16 { for x in 35..160 { assert(dot(cut, x, y) == 0) } }
+  // and the whole run is drawn when there is room, past the cells of its characters
+  var far = 0
+  for y in 0..16 { for x in 72..120 { if dot(roomy, x, y) > 0 { far = far + 1 } } }
+  assert(far > 0)
+}

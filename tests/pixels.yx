@@ -51,13 +51,14 @@ test "text is drawn in the free font, inside its cells, with a measure in pixels
   assert(glyphs.memory() > 0 && glyphs.memory() <= 4194304)
 }
 
-test "a run wider than its cells is made smaller instead of spilling" {
+test "a run wider than its box is cut there at its own size" {
   let face = typeface.font().unwrap()
   var glyphs = typeface.glyphs().unwrap()
   let frame = frame_of(ui.text("WWWWWW"), 8, 1)
   let drawn = painting.pixels(frame, painting.light(), face, glyphs).unwrap()
-  for y in 0..16 { for x in 48..64 { assert(pixel(drawn, x, y).a == 0) } }
-  assert(typeface.measure(face, "WWWWWW", 13).unwrap() > 48)
+  let roomy = painting.pixels(frame_of(ui.text("WWWWWW"), 12, 1), painting.light(), face, glyphs).unwrap()
+  for y in 0..16 { for x in 0..64 { assert(same(pixel(drawn, x, y), pixel(roomy, x, y))) } }
+  assert(typeface.measure(face, "WWWWWW", 13).unwrap() > 64)
 }
 
 test "opacity groups blend as layers and a tile equals the same area of the whole frame" {

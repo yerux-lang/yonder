@@ -226,6 +226,10 @@ locale: impl Catalog.fn render(view self, build: view fn(view Catalog) -> ui.Wid
 locale: impl Catalog.fn rtl(view self) -> Bool
 locale: struct Bundle { catalogs: List<Catalog> }
 locale: struct Catalog { language: Language, phrases: Map<String, String> }
+metrics: const SPILL: Int = 3
+metrics: fn advance(code: Int) -> Int
+metrics: fn cells(line: view String, pixels: Int, bold: Bool) -> Int
+metrics: fn cells_for(count: Int, units: Int, pixels: Int, bold: Bool) -> Int
 motion: enum Curve { Linear, EaseIn, EaseOut, EaseInOut, SmoothStep, StepEnd }
 motion: enum Playback { Resting, Forward, Reverse, Paused, AtStart, AtEnd }
 motion: fn blend(from: Int, to: Int, permille: Int, curve: Curve) -> Int

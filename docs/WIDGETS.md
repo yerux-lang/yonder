@@ -225,7 +225,7 @@ for the tree, input, form, renderer and state APIs.
   `typeface.font_from(path)` and `typeface.font_bytes(data)` read another TrueType file, `typeface.glyphs()` makes a
   glyph cache capped at 4 MiB to reuse across frames, and `typeface.measure(font, text, pixels)` and
   `typeface.line_height(font, pixels)` measure in pixels.
-- Text uses the SVG size and baseline rules, is shrunk when wider than its cells, is right-aligned for RTL runs,
+- Text uses the SVG size and baseline rules, is cut when wider than its cells, is right-aligned for RTL runs,
   bold is drawn twice a pixel apart and underline is a rule; italic and glyphs missing from the font are not drawn.
 - `vector.mapping(left, top, scale_x, scale_y)`, `Trace.path(mapping)` and `Pigment.paint(mapping)` adapt vector
   artwork to Yolk paths and paints, with scales in 4096ths limited to 1 to 1,048,576.

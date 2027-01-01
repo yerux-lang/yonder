@@ -1,5 +1,6 @@
 // yonder: widgets, layout and input without a window. See ../README.md.
 import std.math as math
+import metrics
 import vector
 import raster
 
@@ -1288,9 +1289,10 @@ fn joins(ch: Char) -> Bool {
 }
 
 // Where the first line of `content`, from `start`, ends and where the next one begins.
-fn break_line(content: view String, start: Int, columns: Int) -> (Int, Int) {
+fn break_line(content: view String, start: Int, columns: Int, face: Face) -> (Int, Int) {
   var at = start
   var count = 0
+  var units = 0
   var space = -1
   var words = false
   var before = ' '
@@ -1301,10 +1303,13 @@ fn break_line(content: view String, start: Int, columns: Int) -> (Int, Int) {
     let blank = ch == ' ' || ch == '\t' || ch == '\r'
     if blank && words { space = at }
     if !blank { words = true }
-    if count == columns { break }
+    let advance = metrics.advance(ch.to_int())
+    // a line holds at least one character
+    if count > 0 && metrics.cells_for(count + 1, units + advance, face.pixels, face.bold) > columns { break }
     if !joins(ch) && before.to_int() != 0x200d { whole = at }
     before = ch
     count = count + 1
+    units = units + advance
     at = at + content.char_size(at)
   }
   if at >= content.len() { return (at, at) }
@@ -1325,12 +1330,12 @@ fn break_line(content: view String, start: Int, columns: Int) -> (Int, Int) {
   return (space, next)
 }
 
-// `content` cut into lines of `columns` characters at most, at line breaks and between words.
-fn text_lines(content: view String, columns: Int) -> List<String> {
+// `content` cut into lines of `columns` cells at most, at line breaks and between words.
+fn text_lines(content: view String, columns: Int, face: Face) -> List<String> {
   var lines = List<String>.new()
   var start = 0
   while true {
-    let (end, next) = break_line(content, start, columns)
+    let (end, next) = break_line(content, start, columns, face)
     lines.push(content.slice(start, end).trim_end().to_string())
     if next >= content.len() {
       // a line break at the very end leaves an empty line
@@ -1342,27 +1347,16 @@ fn text_lines(content: view String, columns: Int) -> List<String> {
   return move lines
 }
 
-// one cell for each character
-fn count_cells(line: view String) -> Int {
-  var count = 0
-  var at = 0
-  while at < line.len() {
-    count = count + 1
-    at = at + line.char_size(at)
-  }
-  return count
-}
-
 // A text takes one line, and more when it does not fit the width or has line breaks and there is height for them. In a
 // box one cell high it is one line, cut at the right edge.
 fn layout_text(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
   var lines = List<String>.new()
-  if c.max_height > 1 && c.max_width > 0 { lines = text_lines(w.caption, c.max_width) }
+  if c.max_height > 1 && c.max_width > 0 { lines = text_lines(w.caption, c.max_width, w.face) }
   var width = 0
   if lines.len() < 2 {
-    width = count_cells(w.caption)
+    width = metrics.cells(w.caption, w.face.pixels, w.face.bold)
   } else {
-    for i in 0..lines.len() { width = math.max(width, count_cells(lines.at(i))) }
+    for i in 0..lines.len() { width = math.max(width, metrics.cells(lines.at(i), w.face.pixels, w.face.bold)) }
   }
   let size = fit(c, width, math.max(1, lines.len()))
   var result = render_box(w, e.id, size, List<RenderObject>.new())
@@ -1393,12 +1387,7 @@ fn layout(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
   if w.kind == Kind.Stack || w.kind == Kind.ListView { return layout_multiple(w, e, c) }
   if w.children.len() > 0 { return layout_single(w, e, c) }
   if w.kind == Kind.Text { return layout_text(w, e, c) }
-  var columns = 0
-  var offset = 0
-  while offset < w.caption.len() && columns < c.max_width {
-    columns = columns + 1
-    offset = offset + w.caption.char_size(offset)
-  }
+  let columns = math.min(metrics.cells(w.caption, w.face.pixels, w.face.bold), c.max_width)
   if w.kind == Kind.Button || w.kind == Kind.Field {
     return render_box(w, e.id, fit(c, columns + 2, 1), List<RenderObject>.new())
   }

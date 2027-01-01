@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="376" height="384" viewBox="0 0 376 384">
   <rect x="8" y="0" width="360" height="48" fill="#245463"/>
-  <text x="16" y="30" fill="#ffffff" font-family="monospace" font-size="16" font-weight="bold" xml:space="preserve" textLength="104" lengthAdjust="spacingAndGlyphs">Beacon Survey</text>
+  <text x="16" y="30" fill="#ffffff" font-family="monospace" font-size="16" font-weight="bold" xml:space="preserve" textLength="112" lengthAdjust="spacingAndGlyphs">Beacon Survey</text>
   <text x="8" y="76" fill="#17242a" font-family="monospace" font-size="13" xml:space="preserve" textLength="160" lengthAdjust="spacingAndGlyphs">21 / 30 safe signals</text>
   <rect x="8" y="96" width="112" height="16" fill="#245463"/>
   <text x="16" y="108" fill="#ffffff" font-family="monospace" font-size="13" xml:space="preserve" textLength="96" lengthAdjust="spacingAndGlyphs">Mode: Survey</text>

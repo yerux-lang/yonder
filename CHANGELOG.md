@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A wide text is no longer drawn smaller by the pixel renderer. The layout gives it the cells its width needs in the
+  font of Yonder (`yonder.metrics`), so it wraps where there is height, widens its button or column where there is
+  room, and is cut where there is none. A text field scrolls by that width, so the caret stays in view. With another
+  font, what passes the cells is cut.
+
 ## 1.15.0
 
 - `yonder.win32.leave_console()` rids a program of the empty console window that Windows opens for it when it is not

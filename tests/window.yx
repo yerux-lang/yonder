@@ -624,6 +624,22 @@ test "a long text scrolls with the caret" {
   assert(scene.text.id == 0)
 }
 
+test "a wide text scrolls by its width, so that the caret stays in the field" {
+  let (first, second) = field_form()
+  var state = move first
+  var scene = move second
+  let face = typeface.font().unwrap()
+  // 23 cells are 184 pixels, and each W is 12 at 13 per em
+  type_in(scene, state, "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW")
+  let shown = 30 - scene.text.left
+  assert(typeface.measure(face, state.name.slice(0, shown), 13).unwrap() <= 184)
+  assert(typeface.measure(face, state.name.slice(0, shown + 1), 13).unwrap() > 184)
+  move_key(scene, state, "Home", false)
+  assert(scene.text.left == 0)
+  move_key(scene, state, "End", false)
+  assert(scene.text.left == 30 - shown)
+}
+
 test "the selection and the caret are drawn, and a partial repaint gives the same pixels" {
   let (first, second) = field_form()
   var state = move first

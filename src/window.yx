@@ -2,6 +2,7 @@
 // `window_win32.run` is the same on Windows. Import these modules only in programs that open a window; everything
 // else in Yonder stays headless and portable.
 import input
+import metrics
 import painting
 import shortcuts
 import std.math
@@ -102,14 +103,27 @@ fn visible_text(field: view Field, left: Int) -> String {
   return move out
 }
 
-// the size the pixel renderer draws `shown` at: it makes a run that is wider than its cells smaller
-fn text_size(field: view Field, shown: view String, face: view yolk.Font) -> Int {
+// the size the pixel renderer draws the text of the field at
+fn text_size(field: view Field) -> Int {
   let natural = math.clamp(field.face.pixels, 6, 16)
-  var size = math.clamp(natural * math.clamp(field.scale_y, 1, 1048576) / 4096, 1, 512)
-  let width = count_chars(shown, shown.len()) * field.advance * 8
-  let measured = typeface.measure(face, shown, size).unwrap_or(0)
-  if measured > width && measured > 0 { size = math.max(1, size * width / measured) }
+  let size = math.clamp(natural * math.clamp(field.scale_y, 1, 1048576) / 4096, 1, 512)
+  if field.advance * 4096 < field.scale_y { return math.max(1, size * field.advance * 4096 / field.scale_y) }
   return size
+}
+
+// whether the characters from `left` to `to`, and a caret after them, are all inside the field
+fn fits(field: view Field, left: Int, to: Int, face: view yolk.Font) -> Bool {
+  if to - left > capacity(field) { return false }
+  let from = offset_of(field.caption, left)
+  let part = field.caption.slice(from, offset_of(field.caption, to))
+  return typeface.measure(face, part, text_size(field)).unwrap_or(0) <= capacity(field) * field.advance * 8
+}
+
+// the fewest characters to scroll out so that those up to `to` are seen
+fn first_seen(field: view Field, to: Int, face: view yolk.Font) -> Int {
+  var left = math.max(0, to - capacity(field))
+  while left < to && !fits(field, left, to, face) { left = left + 1 }
+  return left
 }
 
 // the pixel where the shown text starts
@@ -199,9 +213,17 @@ fn sync_field(host: mut Host) {
         host.dirty = true
       }
       let column = count_chars(field.caption, host.text.editor.caret)
-      let room = capacity(field)
-      let most = math.max(0, count_chars(field.caption, field.caption.len()) - room)
-      host.text.left = math.clamp(host.text.left, math.max(0, column - room), math.min(column, most))
+      let count = count_chars(field.caption, field.caption.len())
+      var least = math.max(0, column - capacity(field))
+      var most = math.max(0, count - capacity(field))
+      match host.text.face {
+        Some(face) => {
+          least = first_seen(field, column, face)
+          most = first_seen(field, count, face)
+        }
+        None => {}
+      }
+      host.text.left = math.clamp(host.text.left, least, math.max(least, math.min(column, most)))
     }
     None => {
       host.text.id = 0
@@ -219,7 +241,7 @@ fn place_caret(host: mut Host, x: Int, extend: Bool) {
         Some(face) => {
           let shown = visible_text(field, host.text.left)
           let count = count_chars(shown, shown.len())
-          let size = text_size(field, shown, face)
+          let size = text_size(field)
           let start = text_left(field, shown, size, face)
           var best = 0
           var distance = math.abs(x - start)
@@ -330,7 +352,8 @@ fn scene_frame(host: view Host) -> painting.DisplayList {
         }
       }
       if at < 0 { return move frame }
-      let width = count_chars(shown, shown.len()) * field.advance
+      let cells = metrics.cells(shown, field.face.pixels, field.face.bold) * field.advance
+      let width = math.min(cells, field.area.x + field.area.width - frame.commands.at(at).bounds.x)
       var command = frame.commands.remove(at)
       command.bounds = ui.Rect { x: command.bounds.x, y: command.bounds.y, width: width, height: command.bounds.height }
       command.caption = shown.clone()
@@ -349,7 +372,7 @@ fn decorate(host: view Host, surface: yolk.Surface, palette: view painting.Palet
     Some(field) => {
       let shown = visible_text(field, host.text.left)
       let count = count_chars(shown, shown.len())
-      let size = text_size(field, shown, face)
+      let size = text_size(field)
       let start = text_left(field, shown, size, face)
       let left = field.area.x * 8
       let right = (field.area.x + field.area.width) * 8

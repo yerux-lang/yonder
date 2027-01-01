@@ -371,7 +371,7 @@ ecosystem: a CPU rasterizer in integer arithmetic, so the same frame gives the s
 A cell is 8 by 16 device pixels, as in the SVG output, so `pixels` gives a surface of `width * 8` by `height * 16`
 pixels, and `pixels_region` draws a `display_region` tile to blit at `bounds.x * 8, bounds.y * 16`. Text is drawn
 in the embedded font (see below), on the same baseline and size rules as the SVG text; a run wider than its cells is
-shrunk to fit, bold is drawn twice a pixel apart, underline is a rule, and italic is not drawn because the font has
+cut where its cells end, bold is drawn twice a pixel apart, underline is a rule, and italic is not drawn because the font has
 one upright weight. JPEG and SVG media stay in the SVG output only (Yolk decodes PNG), and Yolk never gets a draw
 call that exceeds its caps: a shape, image or text that Yolk refuses is skipped and counted in `Pixels.skipped`
 while the rest of the frame is drawn. Frames larger than 1024 by 512 cells are refused.
@@ -465,7 +465,8 @@ and `docs` directories. The framework, tools and examples at that revision were 
 ## Limits
 
 Yonder renders headless frames as text, SVG or pixels, and `yonder.window` shows them on an X11 display or on Windows. IME is provided by the
-host, as in Task Desk. Text uses one cell per Unicode scalar and can be soft-wrapped. SVG supports
+host, as in Task Desk. Text uses one cell per Unicode scalar, more for a wide run in the
+font of Yonder, and can be soft-wrapped. SVG supports
 renderer font stacks and emoji. The GTK entry keeps IME preedit local until commit. The host
 supplies the gesture clock, keyboard and contact events, and animation ticks.
 

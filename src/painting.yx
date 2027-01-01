@@ -4,6 +4,7 @@ import std.math as math
 import vector
 import raster
 import typeface
+import metrics
 import yolk
 import yolk.stroke as strokes
 import yolk.path as outline
@@ -31,11 +32,7 @@ pub struct Command {
 
 pub struct DisplayList { width: Int, height: Int, commands: List<Command> }
 
-// A run may pass its cells by this many pixels before it is made smaller: `CPUs` is two pixels wider than four cells,
-// and would otherwise be drawn smaller than the text around it.
-const SPILL: Int = 3
-
-// The cells a command may draw in: a run may pass its own by `SPILL`, to the right, or to the left when it ends there.
+// The cells a command may draw in: a run may pass its own by `metrics.SPILL`, to the right, or to the left when it ends there.
 fn inked(command: view Command) -> ui.Rect {
   let r = command.bounds
   if command.drawing != Drawing.Glyphs { return r }
@@ -48,7 +45,7 @@ fn write_run(out: mut List<Command>, node: view ui.RenderObject, content: view S
   var start = bounds.x
   if node.kind == ui.Kind.Button || node.kind == ui.Kind.Field { start = start + node.scale_x / 4096 }
   if node.rtl {
-    let count = text.chars(content).len()
+    let count = metrics.cells(content, node.face.pixels, node.face.bold)
     let padding = if node.kind == ui.Kind.Button || node.kind == ui.Kind.Field { node.scale_x / 4096 } else { 0 }
     start = math.max(start, bounds.x + bounds.width - count * node.scale_x / 4096 - padding)
   }
@@ -72,6 +69,9 @@ fn write_run(out: mut List<Command>, node: view ui.RenderObject, content: view S
       column = column + 1
       offset = offset + content.char_size(offset)
     }
+    // a wide run has the cells that the layout gave it, past the last character
+    let wide = metrics.cells(content, node.face.pixels, node.face.bold)
+    last = math.max(last, math.min(right, start + wide * node.scale_x / 4096))
     if !caption.is_empty() && last > first {
       // one line of several is one line high
       let height = if node.lines.len() == 0 { visible.height } else { math.min(visible.y + visible.height - y, math.max(1, node.scale_y / 4096)) }
@@ -557,11 +557,9 @@ fn paint_text(canvas: mut yolk.Canvas, face: view yolk.Font, glyphs: mut yolk.Gl
   var size = math.clamp(natural * math.clamp(command.scale_y, 1, 1048576) / 4096, 1, 512)
   let base = if natural > 13 { 14 } else { 12 }
   let baseline = math.min(r.height * 16, math.max(1, base * math.clamp(command.scale_y, 1, 1048576) / 4096))
-  // The layout reserves one cell per character, so a wide run is made smaller to fit its cells.
-  match typeface.measure(face, command.caption, size) {
-    Ok(measured) => { if measured > width + SPILL && measured > 0 { size = math.max(1, size * width / measured) } }
-    Err(_) => { return 1 }
-  }
+  // The layout gives a run the cells it needs, so the text is never made smaller to fit: what passes them is cut. Only
+  // a tree squeezed more across than down is drawn narrower.
+  if command.scale_x < command.scale_y { size = math.max(1, size * math.max(1, command.scale_x) / command.scale_y) }
   var style = yolk.text_style(size)
   var x = r.x * 8 - ox
   if command.rtl {
@@ -572,8 +570,8 @@ fn paint_text(canvas: mut yolk.Canvas, face: view yolk.Font, glyphs: mut yolk.Gl
   let ink_paint = yolk.paint(ink)
   if canvas.save().is_err() { return 1 }
   let clip = device_rect(r, ox, oy)
-  let left = if command.rtl { clip.left - SPILL } else { clip.left }
-  let right = if command.rtl { clip.right } else { clip.right + SPILL }
+  let left = if command.rtl { clip.left - metrics.SPILL } else { clip.left }
+  let right = if command.rtl { clip.right } else { clip.right + metrics.SPILL }
   canvas.clip_rect(yolk.rect(left, clip.top, right, clip.bottom))
   var skipped = 0
   if canvas.draw_text(face, glyphs, command.caption, x, line, style, ink_paint).is_err() { skipped = 1 }

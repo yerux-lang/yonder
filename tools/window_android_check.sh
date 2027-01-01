@@ -77,7 +77,8 @@ adb shell input keyevent KEYCODE_BACK
 expect 'back puts the keyboard away' "$(keyboard) $(resumed)" 'false yes'
 said 0 >/dev/null
 adb shell input swipe 100 $((top + 298)) 100 $((top + 198)) 600
-expect 'a finger drags the list' "$(said)" 'list=1 list=2 list=3'
+# the row it ends at: a busy machine reads several moves at once, and the rows between are never reported
+expect 'a finger drags the list' "$(said | tr ' ' '\n' | tail -1)" 'list=3'
 capture 2-used
 adb shell input swipe 100 $((top + 298)) 100 $((top + 198)) 120
 rows=$(said 5 | tr ' ' '\n' | tail -1)

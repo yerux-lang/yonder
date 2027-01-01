@@ -12,7 +12,9 @@ Windows on macOS, Windows and Android. The windows of macOS, Windows and Android
   the on screen keyboard and the clipboard of the system, without Java. It builds with `--target android-arm64`.
 - `yonder.win32` draws while a border or the title bar is dragged (`poll_live`).
 - With `Options.touch` a scrolling list let go while moving coasts on, and a finger held on a text field opens a menu
-  to cut, copy, paste and select all.
+  to cut, copy, paste and select all. How fast a finger goes is measured in time: `window.Host` has `tick_after`, told
+  how long since the last tick, and `input.Input` has `time`, when a pointer event happened (0 where the window system
+  does not say).
 - `window.Backend` has `inputs_live`, for a window that is resized in a loop of the system, and `text_field`, told
   which text field has the keyboard; by default the first is `inputs` and the second does nothing.
 - `window.Options` has `unit`, the pixels a cell is wide, and `touch`. `painting.DisplayList` has `unit` too: a program

@@ -29,14 +29,25 @@ pub fn options(title: view String, width: Int, height: Int) -> Options {
 /// The scene of a running window and its input routing. It needs no display, so tests can drive it directly.
 pub struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool, text: Editing, unit: Int, finger: Finger }
 
-// Where a finger went down and whether it has moved since; `at` is where it is. `speed` is how far it goes in a tick,
+// Where a finger went down and whether it has moved since; `at` is where it is. A tick is `TICK_MS` of time, whatever
+// the calls that tell of it: a program whose frames are slow tells of several at once. `speed` is how far it goes in a tick,
 // in 16ths of a pixel, and `coast` what of that is left after it was lifted from a list, whose `rest` pixels do not yet
 // make a row.
 // `still` counts the ticks a finger has stayed where it went down on a text field.
-struct Finger { touch: Bool, x: Int, y: Int, moved: Bool, at: Int, last: Int, speed: Int, coast: Int, rest: Int, still: Int }
+// Where the window system says when each event happened, `path` holds the last tenth of a second of the finger, and
+// the speed it is let go with comes from that: events that arrive late, or many at once, change nothing.
+struct Finger { touch: Bool, x: Int, y: Int, moved: Bool, at: Int, last: Int, speed: Int, coast: Int, rest: Int, still: Int, path: List<Sample> }
+
+struct Sample { time: Int, y: Int }
+
+// how much of the way of a finger its speed is measured over, in milliseconds
+const RECENT_MS: Int = 100
 
 // ticks of a finger held still before the menu of a text field opens: about half a second
 const LONG_PRESS: Int = 30
+const TICK_MS: Int = 16
+// the most ticks one call stands for: half a second, past which the program was not drawing
+const MOST_TICKS: Int = 30
 
 /// The caret and selection of the focused text field, and the clipboard of the host. `editor` holds byte offsets
 /// into the field's text, `left` the number of characters scrolled out of the field on the left.
@@ -192,7 +203,24 @@ pub fn host<S: ui.StatefulWidget>(state: view S, config: view Options) -> Host {
   let nav = ui.navigator("home")
   let unit = math.clamp(config.unit, 1, 64)
   let screen = ui.tree(state.build(nav), columns(config.width, unit), rows(config.height, unit))
-  return Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false, text: editing(), unit: unit, finger: Finger { touch: config.touch, x: 0, y: 0, moved: false, at: 0, last: 0, speed: 0, coast: 0, rest: 0, still: 0 } }
+  return Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false, text: editing(), unit: unit, finger: Finger { touch: config.touch, x: 0, y: 0, moved: false, at: 0, last: 0, speed: 0, coast: 0, rest: 0, still: 0, path: List<Sample>.new() } }
+}
+
+// Remember where the finger was at `time`, dropping what is older than the window but the last of it, which the speed
+// is measured from when nothing newer is left.
+fn trace(finger: mut Finger, time: Int, y: Int) {
+  while finger.path.len() > 1 && finger.path.at(1).time <= time - RECENT_MS { let _old = finger.path.remove(0) }
+  finger.path.push(Sample { time: time, y: y })
+}
+
+// The speed, in 16ths of a pixel a tick, of a finger lifted at `y` at `time`; None when there are no times to tell.
+fn lifted_speed(finger: view Finger, time: Int, y: Int) -> Option<Int> {
+  if time == 0 || finger.path.is_empty() { return None }
+  var from = 0
+  while from + 1 < finger.path.len() && finger.path.at(from).time < time - RECENT_MS { from = from + 1 }
+  let since = time - finger.path.at(from).time
+  if since <= 0 { return None }
+  return Some((y - finger.path.at(from).y) * 16 * TICK_MS / since)
 }
 
 fn chord_of(event: view input.Input) -> String {
@@ -668,6 +696,8 @@ impl Host {
         self.finger.last = event.y
         self.finger.speed = 0
         self.finger.still = 0
+        self.finger.path.clear()
+        if event.time != 0 { trace(self.finger, event.time, event.y) }
         // a finger on a coasting list stops it, and presses nothing
         let stopped = self.finger.coast != 0
         self.finger.coast = 0
@@ -685,6 +715,7 @@ impl Host {
       }
       input.Kind.PointerMove => {
         self.finger.at = event.y
+        if self.held && event.time != 0 { trace(self.finger, event.time, event.y) }
         let across = math.abs(event.x - self.finger.x)
         let down = math.abs(event.y - self.finger.y)
         if self.held && self.finger.touch && !self.finger.moved {
@@ -713,6 +744,10 @@ impl Host {
         } else if self.held {
           self.held = false
           // a list that was being dragged goes on by itself
+          match lifted_speed(self.finger, event.time, y) {
+            Some(speed) => { self.finger.speed = speed }
+            None => {}
+          }
           if self.finger.touch && self.finger.moved && self.screen.scroll_target != 0 && self.screen.range_target == 0
             && math.abs(self.finger.speed) >= 8 * self.unit {
             self.finger.coast = self.finger.speed
@@ -814,24 +849,33 @@ impl Host {
     }
   }
 
-  // The speed of a held finger, and the rows that a lifted one still scrolls.
-  fn coast<S: ui.StatefulWidget>(mut self, state: mut S) {
+  // The speed of a held finger, and the rows that a lifted one still scrolls, `ticks` after the last time.
+  fn coast<S: ui.StatefulWidget>(mut self, state: mut S, ticks: Int) {
     if !self.finger.touch { return }
     if self.held {
       if self.text.selecting && !self.finger.moved {
-        self.finger.still = self.finger.still + 1
-        if self.finger.still == LONG_PRESS { open_menu(self) }
+        let before = self.finger.still
+        self.finger.still = before + ticks
+        if before < LONG_PRESS && self.finger.still >= LONG_PRESS { open_menu(self) }
       }
-      // half of it is the past, so that one late event does not decide
-      self.finger.speed = (self.finger.speed + (self.finger.at - self.finger.last) * 16) / 2
+      // half of it is the past for each tick, so that one late event does not decide
+      let speed = (self.finger.at - self.finger.last) * 16 / ticks
+      var past = self.finger.speed - speed
+      for _ in 0..ticks { past = past / 2 }
+      self.finger.speed = speed + past
       self.finger.last = self.finger.at
       return
     }
     if self.finger.coast == 0 { return }
-    self.finger.rest = self.finger.rest + self.finger.coast / 16
+    for _ in 0..ticks {
+      self.finger.rest = self.finger.rest + self.finger.coast / 16
+      self.finger.coast = self.finger.coast * 15 / 16
+      if math.abs(self.finger.coast) < 16 {
+        self.finger.coast = 0
+        break
+      }
+    }
     let rows = self.finger.rest / (2 * self.unit)
-    self.finger.coast = self.finger.coast * 15 / 16
-    if math.abs(self.finger.coast) < 16 { self.finger.coast = 0 }
     if rows == 0 { return }
     self.finger.rest = self.finger.rest - rows * 2 * self.unit
     match self.screen.wheel(cell(self.finger.x, self.unit), cell(self.finger.y, 2 * self.unit), 0 - rows) {
@@ -841,9 +885,13 @@ impl Host {
     }
   }
 
-  /// Advance route and model animation by one tick, and a list that coasts.
-  fn tick<S: ui.StatefulWidget>(mut self, state: mut S) {
-    self.coast(state)
+  /// Advance route and model animation by one tick, and a list that coasts by 16 ms.
+  fn tick<S: ui.StatefulWidget>(mut self, state: mut S) { self.tick_after(state, TICK_MS) }
+
+  /// `tick` when `elapsed_ms` went by since the last one: the speed of a finger, how far a list coasts and how long a
+  /// finger is held are measured in time, so they are the same however often the program gets to call.
+  fn tick_after<S: ui.StatefulWidget>(mut self, state: mut S, elapsed_ms: Int) {
+    self.coast(state, math.clamp((elapsed_ms + TICK_MS / 2) / TICK_MS, 1, MOST_TICKS))
     let sliding = self.nav.step_route()
     let changed = state.tick()
     if sliding || changed { self.rebuild(state) }
@@ -1072,7 +1120,8 @@ pub fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, con
   let palette = if dark { painting.dark() } else { painting.light() }
   var scene = host(state, config)
   var frames = 0
-  var next = time.monotonic_ns() + 16000000
+  var ticked = time.monotonic_ns()
+  var next = ticked + 16000000
   var shown = retain(scene, palette, face, glyphs)?
   while !scene.closed {
     var wait = (next - time.monotonic_ns()) / 1000000
@@ -1103,8 +1152,10 @@ pub fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, con
       }
     }
     if scene.closed { break }
-    if time.monotonic_ns() >= next {
-      scene.tick(state)
+    let now = time.monotonic_ns()
+    if now >= next {
+      scene.tick_after(state, (now - ticked) / 1000000)
+      ticked = now
       next = time.monotonic_ns() + 16000000
     }
     let _told = window.text_field(field_pixels(scene), tapped)?

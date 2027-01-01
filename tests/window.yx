@@ -855,3 +855,65 @@ test "a finger held on a field selects the word and opens a menu that copies and
   assert(!scene.text.menu)
   assert(state.level == 1)
 }
+
+// A slow drag of 100 pixels a second, drawn by a program whose frames take 96 ms: ten pixels arrive each time.
+test "a slow drag does not fling a list, however long the frames take" {
+  var state = Feed { offset: 0, taps: 0 }
+  var config = window.options("t", 320, 240)
+  config.touch = true
+  var scene = window.host(state, config)
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 40, 72))
+  for i in 1..6 {
+    scene.handle(state, input.pointer(input.Kind.PointerMove, 40, 72 - 10 * i))
+    scene.tick_after(state, 96)
+  }
+  scene.handle(state, input.pointer(input.Kind.PointerUp, 40, 22))
+  assert(scene.finger.coast == 0)
+}
+
+test "a fast drag still flings, and a long press takes half a second of slow frames" {
+  var state = Feed { offset: 0, taps: 0 }
+  var config = window.options("t", 320, 240)
+  config.touch = true
+  var scene = window.host(state, config)
+  // 60 pixels every 96 ms: 625 a second
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 40, 72))
+  scene.handle(state, input.pointer(input.Kind.PointerMove, 40, 12))
+  scene.tick_after(state, 96)
+  scene.handle(state, input.pointer(input.Kind.PointerUp, 40, 12))
+  assert(scene.finger.coast != 0)
+
+  var form_state = form()
+  var field = window.host(form_state, config)
+  field.handle(form_state, input.pointer(input.Kind.PointerDown, 12, 72))
+  field.tick_after(form_state, 250)
+  assert(!field.text.menu)
+  field.tick_after(form_state, 250)
+  assert(field.text.menu)
+}
+
+fn at(kind: input.Kind, y: Int, time: Int) -> input.Input {
+  var event = input.pointer(kind, 40, y)
+  event.time = time
+  return move event
+}
+
+// The events carry their times: 100 pixels a second, delivered all at once after the program was away for a while.
+test "events that arrive together do not turn a slow drag into a fling" {
+  var state = Feed { offset: 0, taps: 0 }
+  var config = window.options("t", 320, 240)
+  config.touch = true
+  var scene = window.host(state, config)
+  scene.handle(state, at(input.Kind.PointerDown, 72, 1000))
+  for _ in 0..20 { scene.tick(state) }
+  for i in 1..26 { scene.handle(state, at(input.Kind.PointerMove, 72 - 2 * i, 1000 + 20 * i)) }
+  scene.tick(state)
+  scene.handle(state, at(input.Kind.PointerUp, 22, 1500))
+  assert(scene.finger.coast == 0)
+
+  // the same way in a fifth of the time is a fling
+  scene.handle(state, at(input.Kind.PointerDown, 72, 3000))
+  for i in 1..6 { scene.handle(state, at(input.Kind.PointerMove, 72 - 10 * i, 3000 + 20 * i)) }
+  scene.handle(state, at(input.Kind.PointerUp, 22, 3100))
+  assert(scene.finger.coast != 0)
+}

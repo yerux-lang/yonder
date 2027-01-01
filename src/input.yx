@@ -3,7 +3,8 @@ pub enum Kind { PointerDown, PointerMove, PointerUp, Wheel, Key, Resize, Expose,
 
 /// One event. `x`, `y`, `width` and `height` are window pixels. For `Key`, `key` is the chord name of the key
 /// ("a", "Enter", "Left", "F5") and `text` is what it types, empty when it types nothing. For `Wheel`, `rows` is
-/// negative towards the start of the list.
+/// negative towards the start of the list. `time` is when a pointer event happened, in milliseconds of a clock of the
+/// window system, 0 when it does not say.
 pub struct Input {
   kind: Kind,
   x: Int,
@@ -16,10 +17,11 @@ pub struct Input {
   ctrl: Bool,
   alt: Bool,
   shift: Bool,
+  time: Int,
 }
 
 pub fn event(kind: Kind) -> Input {
-  return Input { kind: kind, x: 0, y: 0, width: 0, height: 0, rows: 0, key: String.new(), text: String.new(), ctrl: false, alt: false, shift: false }
+  return Input { kind: kind, x: 0, y: 0, width: 0, height: 0, rows: 0, key: String.new(), text: String.new(), ctrl: false, alt: false, shift: false, time: 0 }
 }
 
 pub fn pointer(kind: Kind, x: Int, y: Int) -> Input {

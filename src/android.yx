@@ -31,6 +31,7 @@ extern "C" {
   fn AInputQueue_finishEvent(queue: Ptr<UInt8>, event: Ptr<UInt8>, handled: Int32)
   fn AInputEvent_getType(event: Ptr<UInt8>) -> Int32
   fn AMotionEvent_getAction(event: Ptr<UInt8>) -> Int32
+  fn AMotionEvent_getEventTime(event: Ptr<UInt8>) -> Int
   fn AMotionEvent_getX(event: Ptr<UInt8>, pointer: Int) -> Float32
   fn AMotionEvent_getY(event: Ptr<UInt8>, pointer: Int) -> Float32
   fn AKeyEvent_getAction(event: Ptr<UInt8>) -> Int32
@@ -513,18 +514,20 @@ impl Window {
         let action = AMotionEvent_getAction(event).to_int() % 256
         let x = AMotionEvent_getX(event, 0).to_float().to_int() - self.left
         let y = AMotionEvent_getY(event, 0).to_float().to_int() - self.top + self.pan
+        var out = input.event(input.Kind.FocusLost)
         if action == 0 {
-          self.pending.push(input.pointer(input.Kind.PointerDown, x, y))
+          out = input.pointer(input.Kind.PointerDown, x, y)
         } else if action == 1 {
-          self.pending.push(input.pointer(input.Kind.PointerUp, x, y))
+          out = input.pointer(input.Kind.PointerUp, x, y)
         } else if action == 2 {
-          self.pending.push(input.pointer(input.Kind.PointerMove, x, y))
-        } else if action == 3 {
-          // cancelled: the system took the gesture
-          self.pending.push(input.event(input.Kind.FocusLost))
-        } else {
+          out = input.pointer(input.Kind.PointerMove, x, y)
+        } else if action != 3 {
+          // 3 is cancelled: the system took the gesture
           return 0i32
         }
+        // in nanoseconds of the monotonic clock
+        out.time = AMotionEvent_getEventTime(event) / 1000000
+        self.pending.push(move out)
         return 1i32
       }
       if kind != 1 { return 0i32 }

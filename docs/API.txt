@@ -217,7 +217,7 @@ input: fn resize(width: Int, height: Int) -> Input
 input: fn watch(handle: Int) -> Watch
 input: fn wheel(x: Int, y: Int, rows: Int) -> Input
 input: struct DeviceEvent { action: Action, x: Int, y: Int, width: Int, height: Int, button: Int, rows: Int, columns: Int, code: Int, key: String, text: String, repeat: Bool, ctrl: Bool, alt: Bool, shift: Bool, super_key: Bool, screen_x: Int, screen_y: Int, }
-input: struct Input { kind: Kind, x: Int, y: Int, width: Int, height: Int, rows: Int, key: String, text: String, ctrl: Bool, alt: Bool, shift: Bool, }
+input: struct Input { kind: Kind, x: Int, y: Int, width: Int, height: Int, rows: Int, key: String, text: String, ctrl: Bool, alt: Bool, shift: Bool, time: Int, }
 input: struct Watch { handle: Int, ready: Bool }
 interactions: enum Direction { Left, Right }
 interactions: fn bind_reorder(pointer: mut gestures.Pointer, handles: view String, destinations: view String, group: view String)
@@ -614,7 +614,7 @@ window: fn retain(host: view Host, palette: view painting.Palette, face: view yo
 window: fn run<S: ui.StatefulWidget>(state: mut S, config: view Options) -> Result<Int, String>
 window: fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, config: view Options) -> Result<Int, String>
 window: impl Host.fn apply<S: ui.StatefulWidget>(mut self, state: mut S, outcome: Option<ui.Event>)
-window: impl Host.fn coast<S: ui.StatefulWidget>(mut self, state: mut S)
+window: impl Host.fn coast<S: ui.StatefulWidget>(mut self, state: mut S, ticks: Int)
 window: impl Host.fn handle<S: ui.StatefulWidget>(mut self, state: mut S, event: view input.Input)
 window: impl Host.fn key<S: ui.StatefulWidget>(mut self, state: mut S, event: view input.Input)
 window: impl Host.fn press<S: ui.StatefulWidget>(mut self, state: mut S, action: view String)
@@ -623,6 +623,7 @@ window: impl Host.fn render(view self, palette: view painting.Palette, face: vie
 window: impl Host.fn set_clipboard(mut self, content: view String)
 window: impl Host.fn take_copied(mut self) -> Option<String>
 window: impl Host.fn tick<S: ui.StatefulWidget>(mut self, state: mut S)
+window: impl Host.fn tick_after<S: ui.StatefulWidget>(mut self, state: mut S, elapsed_ms: Int)
 window: impl Host.fn wants_clipboard(view self, event: view input.Input) -> Bool
 window: impl Retained.fn picture(view self) -> yolk.Surface
 window: struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool, text: Editing, unit: Int, finger: Finger }

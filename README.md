@@ -23,7 +23,7 @@ yonder = { git = "https://github.com/yerux-lang/yonder.git", tag = "v1.16.0" }
 
 ## A window
 
-On Linux, `yonder.window` shows a `StatefulWidget` in a real window, drawn by Yolk (on Windows, `yonder.window_win32`):
+On Linux, `yonder.window` shows a `StatefulWidget` in a real window, drawn by Yolk (on Windows, `yonder.window_win32`; on Android, `yonder.window_android`):
 
 ```yerux
 import yonder.window
@@ -465,7 +465,7 @@ and `docs` directories. The framework, tools and examples at that revision were 
 
 ## Limits
 
-Yonder renders headless frames as text, SVG or pixels, and `yonder.window` shows them on an X11 display or on Windows. IME is provided by the
+Yonder renders headless frames as text, SVG or pixels, and `yonder.window` shows them on an X11 display, on Windows or on Android. IME is provided by the
 host, as in Task Desk. Text uses one cell per Unicode scalar, more for a wide run in the
 font of Yonder, and can be soft-wrapped. SVG supports
 renderer font stacks and emoji. The GTK entry keeps IME preedit local until commit. The host

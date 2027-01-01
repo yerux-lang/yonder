@@ -229,6 +229,41 @@ program run as administrator gets no drops from programs that are not.
 - Closing the window (its button, Alt+F4) only reports `Close`; the window goes when it is dropped.
 - The keyboard is not grabbed, so Alt+Tab and the Windows key combinations do not arrive.
 
+## On Android
+
+A program that uses `window.run` imports `window_android` instead, and builds for `android-arm64` with a yerux that has
+that target:
+
+```yerux
+import window_android as window
+```
+
+```bash
+yerux build app.yx --target android-arm64 -o libyerux.so
+YERUX/tools/android_apk.sh libyerux.so app.apk        # YERUX: a checkout of the yerux repository
+adb install -r app.apk
+```
+
+There is no Java: the program runs in the system's `NativeActivity`, and `main` runs on its own thread.
+
+* **Size.** A cell is 8 points wide, by the density of the screen (`Options.unit`, 16 pixels at 320 dots per inch), and
+  text is drawn at the screen's pixels. `width` and `height` of the options are ignored.
+* **System bars.** The program draws in the content rectangle the activity reports. The package made by
+  `android_apk.sh` opts out of drawing edge to edge, which is the only way to have that rectangle without Java; Android
+  ignores the opt out for an application with a target of 36.
+* **Touch.** A tap presses. A finger that travels a cell's width drags: up or down it scrolls a `scrolling_list`, and on a
+  range it moves it. There is no inertia and only the first finger counts.
+* **Back.** The back button is the key `Back`: a chord of the program bound to it wins, else the navigator goes to the
+  route before, and with none `run` returns and the activity ends. Starting the application again runs `main` again.
+* **Lifecycle.** While the program is not on the screen it waits and `tick` is not called. Turning the screen only
+  changes the size. Nothing is saved: the system may end a program in the background without telling it.
+* **Keyboard.** The on screen keyboard is not shown. Keys of a plugged in keyboard type as on a US layout.
+* **Clipboard.** Copy and paste stay inside the program.
+* **Colors.** The icons of the system bars are dark, so a dark program leaves them hard to see.
+
+`yonder.android` is the window underneath, for a program with its own loop, and `window.Options.unit` works on any
+window. `tools/window_android_check.sh` drives the window demo on an emulator.
+
 ## Limits
 
 - A text field is one line. It has no word jumps, double click selection, Shift+click or undo, and the caret does

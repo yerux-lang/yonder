@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.16.0
 
 - A wide text is no longer drawn smaller by the pixel renderer. The layout gives it the cells its width needs in the
   font of Yonder (`yonder.metrics`), so it wraps where there is height, widens its button or column where there is

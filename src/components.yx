@@ -1,5 +1,6 @@
 import yonder as ui
 import std.math
+import metrics
 import std.sort
 
 pub struct Record { key: String, cells: List<String> }
@@ -303,4 +304,40 @@ pub fn alert_dialog(theme: ui.Theme, background: ui.Widget, title: view String, 
   let narrow = ui.bounded(ui.constraints(0, 52, 0, 4096), move framed)
   let panel = ui.semantic(ui.Role.Dialog, title, move narrow)
   return ui.modal_panel(move background, ui.align(ui.Alignment.Center, ui.Alignment.Center, move panel), open)
+}
+
+/// A section of the application: a short glyph, its name and the action that goes to it.
+pub struct Destination { glyph: String, label: String, action: String }
+
+pub fn destination(glyph: view String, label: view String, action: view String) -> Destination {
+  return Destination { glyph: glyph.clone(), label: label.clone(), action: action.clone() }
+}
+
+/// The sections of the application in a column at the side of the screen. `selected` is the action of the current
+/// one. A rail that is not `extended` shows the glyphs only. Put it in a row beside an `expanded` body.
+pub fn navigation_rail(theme: ui.Theme, items: view List<Destination>, selected: view String, extended: Bool) -> ui.Widget {
+  var width = 5
+  for i in 0..items.len() {
+    let item = items.at(i)
+    let face = ui.body_face()
+    var need = metrics.cells(item.glyph, face.pixels, face.bold) + 2
+    if extended { need = need + metrics.cells(item.label, face.pixels, face.bold) + 1 }
+    width = math.max(width, need)
+  }
+  var lines = List<ui.Widget>.new()
+  for i in 0..items.len() {
+    let item = items.at(i)
+    let caption = if extended { "{item.glyph} {item.label}" } else { item.glyph.clone() }
+    var button = ui.elevated_button(theme, caption, item.action)
+    button.role = ui.Role.Tab
+    button.label = item.label.clone()
+    button.selected = item.action.eq(selected)
+    if !button.selected {
+      button.fill = ui.Ink.Clear
+      button.ink = theme.on_surface
+    }
+    lines.push(ui.keyed(item.action, ui.sized_box(width, 1, move button)))
+  }
+  let list = ui.container(theme.surface, ui.column(move lines, 1))
+  return ui.semantic(ui.Role.TabList, "Sections", move list)
 }

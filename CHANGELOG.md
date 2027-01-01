@@ -30,6 +30,7 @@ Linux and the headless parts build as before.
 - `menus.dropdown_button` and `menus.dropdown_menu`: a dropdown whose list floats over the screen.
 - `menus.menu_bar`: a row of menus, such as File and Machine, above the screen.
 - `components.alert_dialog`: a question with a cancel and a confirm button, which can be marked destructive.
+- `components.navigation_rail`: the sections of an application in a side column, with or without names.
 
 ## 1.16.0
 

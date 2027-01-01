@@ -21,3 +21,31 @@ test "an alert dialog asks with two answers and blocks the screen behind" {
   let panel = scene.find(harness.label("Delete web-01?"))
   assert(panel.at(0).bounds.width <= 52 && panel.at(0).bounds.x > 0)
 }
+
+fn sections() -> List<widgets.Destination> {
+  var list = List<widgets.Destination>.new()
+  list.push(widgets.destination("M", "Machines", "machines"))
+  list.push(widgets.destination("D", "Disks", "disks"))
+  return move list
+}
+
+test "a navigation rail marks the current section and can show glyphs only" {
+  let theme = ui.material()
+  var scene = harness.tester(40, 8)
+  scene.pump_widget(ui.row(two(widgets.navigation_rail(theme, sections(), "machines", true), ui.text("body")), 0))
+  assert(scene.tap(harness.label("Disks")).unwrap().action.eq("disks"))
+  let current = scene.find(harness.label("Machines"))
+  assert(current.at(0).selected && current.at(0).bounds.width == 12)
+  scene.expect_shows("M Machines")
+  scene.pump_widget(ui.row(two(widgets.navigation_rail(theme, sections(), "disks", false), ui.text("body")), 0))
+  assert(!scene.shows("Machines"))
+  let narrow = scene.find(harness.label("Machines"))
+  assert(narrow.at(0).bounds.width == 5)
+}
+
+fn two(first: ui.Widget, second: ui.Widget) -> List<ui.Widget> {
+  var list = List<ui.Widget>.new()
+  list.push(move first)
+  list.push(move second)
+  return move list
+}

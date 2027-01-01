@@ -1101,7 +1101,30 @@ impl Window {
     let sent = send(self.fd, out)?
     self.clip_text = String.from(text)
     self.owns_clipboard = true
-    return Ok(sent)
+    // GetSelectionOwner: its answer says that the server has the new owner, so another program that asks from now on
+    // finds it
+    var asked = request(23, 0, 2)
+    put32(asked, self.clipboard_selection)
+    send(self.fd, asked)?
+    while true {
+      let data = packet(self.fd)?
+      let kind = byte_of(data, 0)
+      if kind == 0 {
+        // about a window that is gone: its Close event follows
+        let code = byte_of(data, 1)
+        if code == 3 || code == 9 { continue }
+        return Err("X request {byte_of(data, 10)} failed with error {code}")
+      }
+      if kind == 1 {
+        if u32_at(data, 8) != self.id {
+          self.owns_clipboard = false
+          return Err("Cannot take the clipboard")
+        }
+        return Ok(sent)
+      }
+      self.translate(data)?
+    }
+    return Err("unreachable")
   }
 
   /// Show or hide the title bar and the border the window manager draws. It is a request: most window managers

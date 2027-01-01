@@ -464,8 +464,9 @@ def read_selection(screen, target=None, timeout=10):
     x.XFlush(d)
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        left = deadline - time.monotonic()
-        if not select.select([x.XConnectionNumber(d)], [], [], max(0, left))[0]:
+        # the answer may already be in Xlib's queue, read along with another event: then the socket says nothing
+        if not x.XPending(d):
+            select.select([x.XConnectionNumber(d)], [], [], max(0, deadline - time.monotonic()))
             continue
         buf = C.create_string_buffer(192)
         x.XNextEvent(d, buf)

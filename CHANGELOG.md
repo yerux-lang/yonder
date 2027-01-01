@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- X11: `set_clipboard` returns once the server has the window as the owner. Another program that asked right after could
+  find no owner.
+
 ## 1.16.0
 
 - A wide text is no longer drawn smaller by the pixel renderer. The layout gives it the cells its width needs in the

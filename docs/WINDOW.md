@@ -40,7 +40,7 @@ One widget cell is 8 by 16 pixels. Resizing the window resizes the viewport.
 | Left, Right, Home, End in a field | move the caret; with Shift they select |
 | Press and drag in a field | places the caret and selects |
 | Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V in a field | select all, copy, cut and paste through the clipboard of the system |
-| Escape | closes an open menu or popover, else pops the navigator |
+| Escape | closes an open menu or popover, or cancels an alert dialog, else pops the navigator |
 | Chords in `config.chords` | press their action, also in place of the field keys above; in a focused field, plain characters are typed instead |
 | Close button of the window | ends `run` |
 

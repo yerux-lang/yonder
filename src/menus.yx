@@ -57,7 +57,11 @@ fn menu_width(entries: view List<Entry>) -> Int {
 }
 
 fn line(theme: ui.Theme, item: view Entry, width: Int) -> ui.Widget {
-  if item.separator { return ui.sized_box(width, 1, ui.text(String.from("-").repeat(width))) }
+  if item.separator {
+    var rule = ui.plain()
+    rule.rule = true
+    return ui.sized_box(width, 1, ui.decorated(ui.Ink.Clear, rule, ui.text("")))
+  }
   var caption = item.label.clone()
   if !item.hint.is_empty() {
     let gap = String.from(" ").repeat(math.max(1, width - 2 - columns(item.label) - columns(item.hint)))
@@ -69,7 +73,19 @@ fn line(theme: ui.Theme, item: view Entry, width: Int) -> ui.Widget {
   button.label = item.label.clone()
   button.fill = ui.Ink.Clear
   button.ink = if item.enabled { theme.on_surface } else { theme.outline }
-  return ui.sized_box(width, 1, move button)
+  button.decor = ui.rounded(4)
+  return ui.sized_box(width, 2, move button)
+}
+
+// The card of a floating menu: rounded, with a thin border and a shadow in the margin around it.
+fn card(theme: ui.Theme, lines: List<ui.Widget>) -> ui.Widget {
+  var shape = ui.plain()
+  shape.radius = 4
+  shape.edge = 35
+  shape.shadow = 4
+  shape.inset_x = 4
+  shape.inset_y = 8
+  return ui.decorated(theme.surface, shape, ui.padding(1, ui.column(move lines, 0)))
 }
 
 // The framed column of a menu.
@@ -77,14 +93,14 @@ fn panel(theme: ui.Theme, name: view String, entries: view List<Entry>) -> ui.Wi
   let width = menu_width(entries)
   var lines = List<ui.Widget>.new()
   for i in 0..entries.len() { lines.push(line(theme, entries.at(i), width)) }
-  let inner = ui.container(theme.surface, ui.column(move lines, 0))
-  return ui.semantic(ui.Role.Dialog, name, ui.container(theme.outline, ui.padding(1, move inner)))
+  return ui.semantic(ui.Role.Dialog, name, card(theme, move lines))
 }
 
 /// A button that a menu hangs from. Give its action as the anchor of `popup_menu`.
 pub fn menu_button(theme: ui.Theme, caption: view String, label: view String, action: view String) -> ui.Widget {
   var button = ui.elevated_button(theme, caption, action)
   button.label = label.clone()
+  button.decor = ui.rounded(4)
   return move button
 }
 
@@ -112,8 +128,13 @@ pub fn dropdown_button(theme: ui.Theme, label: view String, action: view String,
   let caption = if current.is_empty() { "{label} v" } else { "{label}: {current} v" }
   var button = ui.elevated_button(theme, caption, "{action}:open")
   button.label = label.clone()
-  button.fill = theme.outline
-  return move button
+  button.fill = theme.surface
+  button.ink = theme.on_surface
+  var shape = ui.rounded(4)
+  shape.edge = 100
+  shape.icon = ui.Icon.ArrowDown
+  button.decor = move shape
+  return ui.tall(move button)
 }
 
 /// The list of a `dropdown_button`, floating over the screen. Choosing emits `action` with the item's value, and a
@@ -127,14 +148,18 @@ pub fn dropdown_menu(theme: ui.Theme, screen: ui.Widget, action: view String, it
     let selected = item.value.eq(value)
     let target = if item.enabled { action.clone() } else { String.new() }
     var button = ui.choice(theme, item.label, item.label, target, item.value, ui.Role.OptionItem, selected)
-    if !selected {
+    button.ink = if item.enabled { theme.on_surface } else { theme.outline }
+    var shape = ui.rounded(4)
+    if selected {
+      button.fill = theme.primary
+      shape.alpha = 14
+    } else {
       button.fill = ui.Ink.Clear
-      button.ink = if item.enabled { theme.on_surface } else { theme.outline }
     }
-    lines.push(ui.keyed(item.value, ui.sized_box(width, 1, move button)))
+    button.decor = move shape
+    lines.push(ui.keyed(item.value, ui.sized_box(width, 2, move button)))
   }
-  let inner = ui.container(theme.surface, ui.column(move lines, 0))
-  let framed = ui.semantic(ui.Role.Dialog, "Options", ui.container(theme.outline, ui.padding(1, move inner)))
+  let framed = ui.semantic(ui.Role.Dialog, "Options", card(theme, move lines))
   return ui.popover(move screen, "{action}:open", move framed, "{action}:close", open)
 }
 
@@ -158,11 +183,18 @@ pub fn menu_bar(theme: ui.Theme, body: ui.Widget, list: view List<Menu>, action:
     }
     var button = ui.elevated_button(theme, title, target)
     button.fill = if title.eq(opened) { theme.primary } else { ui.Ink.Clear }
-    button.ink = if title.eq(opened) { theme.on_primary } else { theme.on_surface }
-    titles.push(ui.keyed(title, move button))
+    button.ink = theme.on_surface
+    var shape = ui.rounded(4)
+    if title.eq(opened) { shape.alpha = 14 }
+    button.decor = move shape
+    titles.push(ui.keyed(title, ui.tall(move button)))
   }
+  // the bar, and the divider under it, take the whole width
+  titles.push(ui.expanded(1, ui.text("")))
   var parts = List<ui.Widget>.new()
-  parts.push(ui.container(theme.surface, ui.row(move titles, 0)))
+  var divider = ui.plain()
+  divider.underline = true
+  parts.push(ui.decorated(theme.surface, divider, ui.row(move titles, 0)))
   parts.push(ui.expanded(1, move body))
   let screen = ui.column(move parts, 0)
   var shown = ui.text("")

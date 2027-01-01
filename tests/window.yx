@@ -1,5 +1,6 @@
 // The window host and the X11 client's parsing, without a display server. tools/window_x11_check.py covers the
 // live connection.
+import components
 import input
 import painting
 import std.text
@@ -943,5 +944,33 @@ test "Escape and Back close an open popover before they leave" {
     assert(!state.open && state.closed == 1 && !scene.closed)
     scene.handle(state, input.key(name, ""))
     assert(state.closed == 1 && scene.closed == (name == "Back"))
+  }
+}
+
+struct Asking { open: Bool, cancelled: Int }
+
+impl ui.StatefulWidget for Asking {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    return components.alert_dialog(ui.material(), ui.text("behind"), "Delete?", "Sure?", "No", "no", "Yes", "yes", true, self.open)
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    if event.action.eq("no") {
+      self.open = false
+      self.cancelled = self.cancelled + 1
+    }
+  }
+
+  fn tick(mut self) -> Bool { return false }
+}
+
+test "Escape and Back cancel an alert dialog before they leave" {
+  for name in ["Escape", "Back"] {
+    var state = Asking { open: true, cancelled: 0 }
+    var scene = window.host(state, window.options("t", 640, 320))
+    scene.handle(state, input.key(name, ""))
+    assert(!state.open && state.cancelled == 1 && !scene.closed)
+    scene.handle(state, input.key(name, ""))
+    assert(state.cancelled == 1 && scene.closed == (name == "Back"))
   }
 }

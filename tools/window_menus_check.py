@@ -41,46 +41,47 @@ def run(demo, screen, env, command):
             out.expect(said)
             time.sleep(0.4)
 
-        x11.settle(lambda: color(2, 24) != color(2, 40), "first frame")
-        # where a menu will be, before any is open
-        bare = color(4, 40)
+        x11.settle(lambda: color(200, 20) != color(200, 31), "first frame")
+        # where the border of a menu will be, before any is open
+        bare = color(4, 100)
 
         def opened(what):
-            x11.settle(lambda: color(4, 40) != bare, what + " is drawn")
+            x11.settle(lambda: color(4, 100) != bare, what + " is drawn")
 
         def closed(what):
-            x11.settle(lambda: color(4, 40) == bare, what + " is gone")
+            x11.settle(lambda: color(4, 100) == bare, what + " is gone")
 
-        click(14, 8, "bar:open:File=")
+        click(14, 16, "bar:open:File=")
         opened("the File menu")
         escape("bar:close=")
         closed("the File menu")
         # a press outside closes it and reaches nothing behind it
-        click(14, 8, "bar:open:File=")
+        click(14, 16, "bar:open:File=")
         click(300, 200, "bar:close=")
         closed("the File menu")
-        click(14, 8, "bar:open:File=")
-        click(30, 39, "new=")
+        click(14, 16, "bar:open:File=")
+        click(28, 63, "new=")
         closed("the File menu")
 
-        click(40, 24, "mode:open=")
+        click(40, 48, "mode:open=")
         escape("mode:close=")
-        click(40, 24, "mode:open=")
-        click(30, 71, "mode=slow")
+        click(40, 48, "mode:open=")
+        click(30, 127, "mode=slow")
 
-        click(294, 104, "table:menu:alpha=alpha")
+        click(294, 160, "table:menu:alpha=alpha")
         escape("row:close=")
-        click(294, 104, "table:menu:alpha=alpha")
-        click(270, 135, "open=alpha")
+        click(294, 160, "table:menu:alpha=alpha")
+        click(270, 207, "open=alpha")
 
-        click(20, 56, "ask=")
-        # a dialog takes no press beside it, and Escape leaves it: it wants an answer
+        click(20, 88, "ask=")
+        # a dialog takes no press beside it; Escape cancels it
         screen.click(300, 200)
-        screen.key(ESCAPE)
         time.sleep(0.4)
-        click(128, 151, "no=")
-        click(20, 56, "ask=")
-        click(178, 151, "yes=")
+        escape("no=")
+        click(20, 88, "ask=")
+        click(232, 143, "no=")
+        click(20, 88, "ask=")
+        click(274, 143, "yes=")
 
         screen.close_window(window)
         out.expect("closed done=1 mode=slow")

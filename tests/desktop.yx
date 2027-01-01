@@ -36,8 +36,8 @@ test "a navigation rail marks the current section and can show glyphs only" {
   scene.pump_widget(ui.row(two(widgets.navigation_rail(theme, sections(), "machines", true), ui.text("body")), 0))
   assert(scene.tap(harness.label("Disks")).unwrap().action.eq("disks"))
   let current = scene.find(harness.label("Machines"))
-  assert(current.at(0).selected && current.at(0).bounds.width == 12)
-  scene.expect_shows("M Machines")
+  assert(current.at(0).selected && current.at(0).bounds.width == 15 && current.at(0).bounds.height == 2)
+  scene.expect_shows("M  Machines")
   scene.pump_widget(ui.row(two(widgets.navigation_rail(theme, sections(), "disks", false), ui.text("body")), 0))
   assert(!scene.shows("Machines"))
   let narrow = scene.find(harness.label("Machines"))
@@ -95,12 +95,13 @@ test "a data table selects a row from any cell and sorts by its headers" {
 }
 
 test "a data table keeps its headers while the rows scroll" {
-  var scene = harness.tester(50, 3)
+  // two header rows and two lines of two rows
+  var scene = harness.tester(50, 6)
   scene.pump_widget(machines("", 0))
   scene.expect(harness.label("mail"), 0)
-  let moved = scene.scroll(harness.label("web"), 2).unwrap()
-  assert(moved.action.eq("vms:scroll") && moved.value.eq("2"))
-  scene.pump_widget(machines("", 2))
+  let moved = scene.scroll(harness.label("web"), 4).unwrap()
+  assert(moved.action.eq("vms:scroll") && moved.value.eq("4"))
+  scene.pump_widget(machines("", 4))
   scene.expect(harness.label("mail"), 1)
   scene.expect(harness.label("web"), 0)
   scene.expect(harness.label("Name"), 1)
@@ -124,10 +125,10 @@ test "a row menu of a data table hangs from the button of its row" {
   var entries = List<menus.Entry>.new()
   entries.push(menus.value_entry("Start", "vm:start", "db"))
   let screen = menus.popup_menu(ui.material(), machines("db", 0), "vms:menu:db", entries, "close", true)
-  var scene = harness.tester(50, 10)
+  var scene = harness.tester(50, 16)
   scene.pump_widget(screen)
-  // the button of the second row is at the right edge of line 2, so the menu opens under it and to the left
+  // the button of the second row is at the right edge, on rows 4 and 5, so the menu opens under it and to the left
   let panel = scene.tree.render.children.at(2).bounds
-  assert(panel.y == 3 && panel.x + panel.width == 50)
+  assert(panel.y == 6 && panel.x + panel.width == 50)
   assert(scene.tap(harness.label("Start")).unwrap().value.eq("db"))
 }

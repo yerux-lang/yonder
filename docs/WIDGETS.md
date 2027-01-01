@@ -113,6 +113,11 @@ for the tree, input, form, renderer and state APIs.
 - `popover(background: Widget, anchor: view String, panel: Widget, dismiss: view String, opened: Bool) -> Widget`
   Float the panel next to the button or field with the anchor action, without moving the rest. A press outside taps
   dismiss. `Tree.dismiss()` returns the same event: `yonder.window` applies it for Escape and Back, before leaving the route.
+- `decorated(fill: Ink, decor: Decor, child: Widget) -> Widget`
+  A fill drawn as `decor` says: rounded corners, part cover, border, shadow or divider, in pixels and SVG. Start from
+  `plain()` or `rounded(radius)`. Text output keeps the characters and leaves out what only covers in part.
+- `tall(child: Widget) -> Widget`
+  Two rows high, the height of the rows of menus and tables.
 - `popover_at(background: Widget, x: Int, y: Int, panel: Widget, dismiss: view String, opened: Bool) -> Widget`
   The same at a cell of the background.
 

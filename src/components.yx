@@ -286,24 +286,41 @@ pub fn horizontal_stepper(theme: ui.Theme, labels: view List<String>, current: I
 }
 
 /// A question over the screen, with the button that cancels and the one that goes ahead. A `destructive` one, such as
-/// deleting, is drawn in the error color. The background takes no input while it is open.
+/// deleting, is drawn in the error color. The background takes no input while it is open, and a press beside it does
+/// nothing; `Tree.dismiss`, and with it Escape in `yonder.window`, answers `cancel`.
 pub fn alert_dialog(theme: ui.Theme, background: ui.Widget, title: view String, message: view String, cancel_label: view String, cancel: view String, confirm_label: view String, confirm: view String, destructive: Bool, open: Bool) -> ui.Widget {
   var answers = List<ui.Widget>.new()
+  // the answers at the right: the one that cancels is words only, the other a filled pill
+  answers.push(ui.expanded(1, ui.text("")))
   var no = ui.elevated_button(theme, cancel_label, cancel)
-  no.fill = theme.outline
-  answers.push(move no)
+  no.fill = ui.Ink.Clear
+  no.ink = theme.primary
+  no.decor = ui.rounded(16)
+  answers.push(ui.tall(move no))
   var yes = ui.elevated_button(theme, confirm_label, confirm)
   if destructive { yes.fill = ui.Ink.Error }
-  answers.push(move yes)
+  yes.decor = ui.rounded(16)
+  answers.push(ui.tall(move yes))
   var parts = List<ui.Widget>.new()
-  parts.push(ui.colored_text(title, theme.primary))
-  parts.push(ui.text(message))
-  parts.push(ui.row(move answers, 2))
-  let body = ui.container(theme.surface, ui.padding(1, ui.column(move parts, 1)))
-  let framed = ui.container(theme.outline, ui.padding(1, move body))
+  parts.push(ui.styled_text(title, theme.on_surface, ui.Face { pixels: 16, bold: true, italic: false, underline: false }))
+  parts.push(ui.colored_text(message, theme.outline))
+  parts.push(ui.row(move answers, 1))
+  var shape = ui.plain()
+  shape.radius = 12
+  shape.edge = 20
+  shape.shadow = 8
+  shape.inset_x = 8
+  shape.inset_y = 24
+  let framed = ui.decorated(theme.surface, shape, ui.padding(3, ui.column(move parts, 1)))
   let narrow = ui.bounded(ui.constraints(0, 52, 0, 4096), move framed)
   let panel = ui.semantic(ui.Role.Dialog, title, move narrow)
-  return ui.modal_panel(move background, ui.align(ui.Alignment.Center, ui.Alignment.Center, move panel), open)
+  var shade = ui.plain()
+  shade.scrim = true
+  let centred = ui.align(ui.Alignment.Center, ui.Alignment.Center, move panel)
+  var result = ui.modal_panel(move background, ui.decorated(ui.Ink.Clear, shade, move centred), open)
+  // Escape and Back answer as the button that cancels
+  result.value = Some(cancel.clone())
+  return move result
 }
 
 /// A section of the application: a short glyph, its name and the action that goes to it.
@@ -321,24 +338,31 @@ pub fn navigation_rail(theme: ui.Theme, items: view List<Destination>, selected:
     let item = items.at(i)
     let face = ui.body_face()
     var need = metrics.cells(item.glyph, face.pixels, face.bold) + 2
-    if extended { need = need + metrics.cells(item.label, face.pixels, face.bold) + 1 }
+    if extended { need = need + metrics.cells(item.label, face.pixels, face.bold) + 4 } else { need = need + 1 }
     width = math.max(width, need)
   }
   var lines = List<ui.Widget>.new()
   for i in 0..items.len() {
     let item = items.at(i)
-    let caption = if extended { "{item.glyph} {item.label}" } else { item.glyph.clone() }
+    let caption = if extended { " {item.glyph}  {item.label}" } else { " {item.glyph}" }
     var button = ui.elevated_button(theme, caption, item.action)
     button.role = ui.Role.Tab
     button.label = item.label.clone()
     button.selected = item.action.eq(selected)
-    if !button.selected {
+    // the current section has a tinted pill behind it
+    var shape = ui.rounded(16)
+    shape.inset_x = 2
+    if button.selected {
+      button.fill = theme.primary
+      shape.alpha = 16
+    } else {
       button.fill = ui.Ink.Clear
-      button.ink = theme.on_surface
     }
-    lines.push(ui.keyed(item.action, ui.sized_box(width, 1, move button)))
+    button.ink = theme.on_surface
+    button.decor = move shape
+    lines.push(ui.keyed(item.action, ui.sized_box(width, 2, move button)))
   }
-  let list = ui.container(theme.surface, ui.column(move lines, 1))
+  let list = ui.container(theme.surface, ui.column(move lines, 0))
   return ui.semantic(ui.Role.TabList, "Sections", move list)
 }
 
@@ -347,15 +371,21 @@ pub struct Column { title: String, weight: Int }
 
 pub fn column(title: view String, weight: Int) -> Column { return Column { title: title.clone(), weight: math.max(1, weight) } }
 
-fn table_line(weights: view List<Int>, cells: List<ui.Widget>, tail: ui.Widget, menus: Bool) -> ui.Widget {
+// One line of a table, over its divider and, when chosen, its tint: the cells touch, so both run unbroken.
+fn table_line(weights: view List<Int>, cells: List<ui.Widget>, tail: ui.Widget, menus: Bool, tint: ui.Ink) -> ui.Widget {
   var shares = List<Int>.new()
   for i in 0..weights.len() { shares.push(weights.at(i)) }
-  let matrix = ui.matrix(move shares, 1, move cells)
-  if !menus { return move matrix }
-  var parts = List<ui.Widget>.new()
-  parts.push(ui.expanded(1, move matrix))
-  parts.push(ui.sized_box(5, 1, move tail))
-  return ui.row(move parts, 1)
+  var line = ui.matrix(move shares, 0, move cells)
+  if menus {
+    var parts = List<ui.Widget>.new()
+    parts.push(ui.expanded(1, move line))
+    parts.push(ui.sized_box(5, 2, move tail))
+    line = ui.row(move parts, 0)
+  }
+  var shape = ui.plain()
+  shape.underline = true
+  if tint != ui.Ink.Clear { shape.alpha = 14 }
+  return ui.decorated(tint, shape, move line)
 }
 
 /// A table whose rows are chosen by pressing them, under headers that stay in place while the rows scroll.
@@ -373,9 +403,12 @@ pub fn data_table(theme: ui.Theme, columns: view List<Column>, rows: view List<R
     weights.push(columns.at(i).weight)
     let arrow = if sorted != i { "" } else if descending { " v" } else { " ^" }
     var header = ui.choice(theme, "{title}{arrow}", title, prefix(action, "sort"), "{i}", ui.Role.ColumnHeader, sorted == i)
-    header.fill = theme.outline
-    header.ink = theme.on_primary
-    headers.push(move header)
+    header.fill = ui.Ink.Clear
+    header.ink = theme.outline
+    var shape = ui.rounded(0)
+    if sorted == i { shape.icon = if descending { ui.Icon.ArrowDown } else { ui.Icon.ArrowUp } }
+    header.decor = move shape
+    headers.push(ui.tall(move header))
   }
   var lines = List<ui.Widget>.new()
   for i in 0..rows.len() {
@@ -387,20 +420,24 @@ pub fn data_table(theme: ui.Theme, columns: view List<Column>, rows: view List<R
       // the first cell takes the keyboard focus for the row; the others only take the pointer
       let role = if j == 0 { ui.Role.Button } else { ui.Role.Text }
       var item = ui.choice(theme, value, value, prefix(action, "select"), row.key, role, on)
-      item.fill = if on { theme.primary } else { ui.Ink.Clear }
-      item.ink = if on { theme.on_primary } else { theme.on_surface }
-      cells.push(move item)
+      item.fill = ui.Ink.Clear
+      item.ink = theme.on_surface
+      item.decor = ui.rounded(0)
+      cells.push(ui.tall(move item))
     }
     var tail = ui.text("")
     if menus {
       tail = ui.choice(theme, "...", "Actions for {row.key}", "{action}:menu:{row.key}", row.key, ui.Role.Button, false)
       tail.fill = ui.Ink.Clear
       tail.ink = theme.on_surface
+      var shape = ui.rounded(0)
+      shape.icon = ui.Icon.More
+      tail.decor = move shape
     }
-    lines.push(ui.keyed(row.key, table_line(weights, move cells, move tail, menus)))
+    lines.push(ui.keyed(row.key, table_line(weights, move cells, move tail, menus, if on { theme.primary } else { ui.Ink.Clear })))
   }
   var parts = List<ui.Widget>.new()
-  parts.push(table_line(weights, move headers, ui.text(""), menus))
+  parts.push(table_line(weights, move headers, ui.text(""), menus, ui.Ink.Clear))
   parts.push(ui.expanded(1, ui.scrolling_list(move lines, offset, prefix(action, "scroll"))))
   return ui.semantic(ui.Role.Table, "Table", ui.column(move parts, 0))
 }
@@ -413,8 +450,12 @@ pub fn expansion_tile(theme: ui.Theme, title: view String, action: view String, 
   var header = ui.choice(theme, "{marker} {title}", title, action, next, ui.Role.Button, open)
   header.fill = ui.Ink.Clear
   header.ink = theme.on_surface
+  var shape = ui.rounded(4)
+  shape.icon = if open { ui.Icon.ArrowDown } else { ui.Icon.ArrowRight }
+  shape.leading = true
+  header.decor = move shape
   var parts = List<ui.Widget>.new()
-  parts.push(move header)
+  parts.push(ui.tall(move header))
   if open { parts.push(ui.padding(1, move body)) }
   return ui.column(move parts, 0)
 }

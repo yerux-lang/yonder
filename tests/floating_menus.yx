@@ -37,9 +37,9 @@ fn press(scene: mut harness.SceneTester, x: Int, y: Int) -> Option<ui.Event> {
 
 test "a popup menu opens under its button and flips where there is no room" {
   let below = ui.tree(menu(2, 3, true), 40, 16)
-  assert(at(below).x == 3 && at(below).y == 3 && at(below).height == 6)
+  assert(at(below).x == 3 && at(below).y == 3 && at(below).height == 9)
   let corner = ui.tree(menu(14, 35, true), 40, 16)
-  assert(at(corner).y == 14 - 6 && at(corner).x + at(corner).width == 40)
+  assert(at(corner).y == 14 - 9 && at(corner).x + at(corner).width == 40)
   let closed = ui.tree(menu(2, 3, false), 40, 16)
   assert(closed.render.children.len() == 1 && closed.dismiss().is_none())
 }
@@ -63,7 +63,7 @@ test "a press outside dismisses the menu and one on its frame does not" {
   assert(press(scene, 30, 12).unwrap().action.eq("menu:close"))
   // the frame and the disabled entry are part of the panel
   assert(press(scene, 3, 3).is_none())
-  assert(press(scene, 5, 7).is_none())
+  assert(press(scene, 5, 9).is_none())
   assert(scene.tree.dismiss().unwrap().action.eq("menu:close"))
 }
 
@@ -100,10 +100,10 @@ test "a dropdown floats its list over what follows without moving it" {
   assert(scene.tap(harness.label("System")).unwrap().action.eq("os:open"))
   scene.expect_shows("System: Linux v")
   let create = scene.find(harness.label("Create"))
-  assert(create.at(0).bounds.y == 1)
+  assert(create.at(0).bounds.y == 2)
   scene.pump_widget(wizard("linux", true))
   // under the field, over the button
-  assert(at(scene.tree).x == 0 && at(scene.tree).y == 1)
+  assert(at(scene.tree).x == 0 && at(scene.tree).y == 2)
   let pick = scene.tap(harness.label("Windows")).unwrap()
   assert(pick.action.eq("os") && pick.value.eq("windows"))
   assert(scene.tap(harness.label("Plan 9")).is_none())
@@ -131,7 +131,7 @@ test "a menu bar opens the menu of the chosen title under it" {
   let found = scene.find(harness.label("Machine"))
   let title = found.at(0).bounds.x
   scene.pump_widget(bar("Machine"))
-  assert(at(scene.tree).x == title && at(scene.tree).y == 1)
+  assert(at(scene.tree).x == title && at(scene.tree).y == 2)
   assert(scene.tap(harness.label("Stop")).unwrap().action.eq("vm:stop"))
   assert(scene.tree.dismiss().unwrap().action.eq("bar:close"))
   scene.pump_widget(bar("File"))

@@ -379,7 +379,7 @@ motion: struct Morph { start: Appearance, end: Appearance, clock: Timeline, curv
 motion: struct Scheduler { animations: List<Animation> }
 motion: struct Timeline { duration: Int, cursor: Int, direction: Int, status: Playback, loop: Bool, }
 painting: enum ColorScheme { Light, Dark }
-painting: enum Drawing { Fill, Glyphs, Vector, OpenOpacity, CloseOpacity, Raster, RasterLabel }
+painting: enum Drawing { Fill, Glyphs, Vector, OpenOpacity, CloseOpacity, Raster, RasterLabel, Symbol }
 painting: fn ascii(frame: view DisplayList) -> String
 painting: fn changed(old: view DisplayList, new: view DisplayList) -> List<ui.Rect>
 painting: fn compare_png(frame: view DisplayList, palette: view Palette, face: view yolk.Font, glyphs: mut yolk.GlyphCache, path: view String) -> Result<String, String>
@@ -400,7 +400,7 @@ painting: fn svg_focused(scene: view ui.Tree, palette: view Palette) -> String
 painting: fn svg_region(patch: view Patch, palette: view Palette) -> String
 painting: fn svg_scheme(frame: view DisplayList, scheme: ColorScheme) -> String
 painting: fn svg_with(frame: view DisplayList, palette: view Palette) -> String
-painting: struct Command { drawing: Drawing, bounds: ui.Rect, ink: ui.Ink, caption: String, face: ui.Face, family: ui.FontFamily, image: Option<raster.Placement>, picture: Option<vector.Picture>, local_x: Int, local_y: Int, scale_x: Int, scale_y: Int, opacity: Int, rtl: Bool, }
+painting: struct Command { drawing: Drawing, bounds: ui.Rect, ink: ui.Ink, caption: String, face: ui.Face, family: ui.FontFamily, image: Option<raster.Placement>, picture: Option<vector.Picture>, local_x: Int, local_y: Int, scale_x: Int, scale_y: Int, opacity: Int, rtl: Bool, decor: ui.Decor, }
 painting: struct DisplayList { width: Int, height: Int, commands: List<Command>, unit: Int }
 painting: struct Palette { surface: String, primary: String, on_primary: String, on_surface: String, outline: String, error: String }
 painting: struct Patch { bounds: ui.Rect, frame: DisplayList }
@@ -729,7 +729,9 @@ x11: struct Address { path: String, number: String }
 x11: struct Keyboard { first: Int, per: Int, syms: List<Int> }
 x11: struct Setup { id_base: Int, id_mask: Int, max_request: Int, min_keycode: Int, max_keycode: Int, root: Int, depth: Int, blue_first: Bool, }
 x11: struct Window { fd: Int, setup: Setup, id: Int, gc: Int, protocols: Int, delete_atom: Int, clipboard_selection: Int, utf8_atom: Int, targets_atom: Int, clipboard_property: Int, motif_hints: Int, active_atom: Int, clip_text: String, owns_clipboard: Bool, big_requests: Bool, xdnd: List<Int>, drag_source: Int, drag_files: Bool, drag_x: Int, drag_y: Int, keyboard: Keyboard, queue: List<input.Input>, pending: Int, detailed: Bool, devices: List<input.DeviceEvent>, release: List<List<UInt8>>, width: Int, height: Int, x: Int, y: Int, lost: Bool, }
+yonder: derive Clone for Decor
 yonder: derive Clone for Face
+yonder: derive Clone for Icon
 yonder: derive Clone for Ink
 yonder: derive Show for Kind
 yonder: enum Alignment { Start, Center, End }
@@ -737,6 +739,7 @@ yonder: enum CrossAxis { Start, Center, End, Stretch }
 yonder: enum EventKind { Tap, Change, Submit, Scroll, Hold, DoubleTap, Drop }
 yonder: enum FitMode { Contain, Down, Cover }
 yonder: enum FontFamily { Mono, Sans, Serif, Emoji }
+yonder: enum Icon { Nothing, ArrowDown, ArrowUp, ArrowRight, More }
 yonder: enum Ink { Clear, Surface, Primary, OnPrimary, OnSurface, Outline, Error }
 yonder: enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList, RangeTrack, EntryPane, Anchored, Ratio, Bounds, Insets, Fit, Adaptive, Matrix, Overlay, Directional, Raster, Popover }
 yonder: enum MainAxis { Start, Center, End, Between, Around, Evenly }
@@ -755,6 +758,7 @@ yonder: fn column(children: List<Widget>, gap: Int) -> Widget
 yonder: fn constraints(min_width: Int, max_width: Int, min_height: Int, max_height: Int) -> BoxConstraints
 yonder: fn container(fill: Ink, child: Widget) -> Widget
 yonder: fn contains(rect: Rect, x: Int, y: Int) -> Bool
+yonder: fn decorated(fill: Ink, decor: Decor, child: Widget) -> Widget
 yonder: fn decoration(child: Widget) -> Widget
 yonder: fn dialog(theme: Theme, background: Widget, title: view String, body: Widget, dismiss: view String, opened: Bool) -> Widget
 yonder: fn dispatch<S: StatefulWidget>(state: mut S, nav: mut Navigator, ui: mut Tree, event: view Event)
@@ -785,6 +789,7 @@ yonder: fn navigator(home: view String) -> Navigator
 yonder: fn padding(inset: Int, child: Widget) -> Widget
 yonder: fn painted_board(width: Int, height: Int, paint: view fn(Size) -> vector.Picture) -> Widget
 yonder: fn pinned_feed(header: Widget, count: Int, offset: Int, visible_rows: Int, row_height: Int, action: view String, build: view fn(Int) -> Widget) -> Widget
+yonder: fn plain() -> Decor
 yonder: fn popover(background: Widget, anchor: view String, panel: Widget, dismiss: view String, opened: Bool) -> Widget
 yonder: fn popover_at(background: Widget, x: Int, y: Int, panel: Widget, dismiss: view String, opened: Bool) -> Widget
 yonder: fn press<S: StatefulWidget>(state: mut S, nav: mut Navigator, ui: mut Tree, action: view String) -> Bool
@@ -793,6 +798,7 @@ yonder: fn range_track(theme: Theme, label: view String, action: view String, wi
 yonder: fn ratio(columns: Int, rows: Int, child: Widget) -> Widget
 yonder: fn right_to_left(child: Widget) -> Widget
 yonder: fn role_name(role: Role) -> String
+yonder: fn rounded(radius: Int) -> Decor
 yonder: fn route_view(nav: view Navigator, screen: Widget) -> Widget
 yonder: fn row(children: List<Widget>, gap: Int) -> Widget
 yonder: fn scaffold(theme: Theme, bar: Widget, body: Widget) -> Widget
@@ -807,6 +813,7 @@ yonder: fn styled_text(caption: view String, ink: Ink, face: Face) -> Widget
 yonder: fn table(headers: view List<String>, rows: view List<List<String>>) -> Widget
 yonder: fn table_sized(headers: view List<String>, rows: view List<List<String>>, widths: view List<Int>) -> Widget
 yonder: fn tabs(theme: Theme, items: view List<Tab>, selected: view String) -> Widget
+yonder: fn tall(child: Widget) -> Widget
 yonder: fn tap<S: StatefulWidget>(state: mut S, nav: mut Navigator, ui: mut Tree, x: Int, y: Int) -> Bool
 yonder: fn text(caption: view String) -> Widget
 yonder: fn text_field(theme: Theme, key: view String, caption: view String, action: view String) -> Widget
@@ -847,18 +854,19 @@ yonder: impl Tree.fn target_at(view self, x: Int, y: Int) -> Option<SemanticNode
 yonder: impl Tree.fn wheel(view self, x: Int, y: Int, rows: Int) -> Option<Event>
 yonder: struct Accessible { parent: Int, node: SemanticNode }
 yonder: struct BoxConstraints { min_width: Int, max_width: Int, min_height: Int, max_height: Int }
+yonder: struct Decor { radius: Int, alpha: Int, edge: Int, shadow: Int, inset_x: Int, inset_y: Int, underline: Bool, rule: Bool, scrim: Bool, center: Bool, icon: Icon, leading: Bool }
 yonder: struct Edges { left: Int, top: Int, right: Int, bottom: Int }
 yonder: struct Element { id: Int, key: String, kind: Kind, children: List<Element> }
 yonder: struct Event { kind: EventKind, action: String, value: String }
 yonder: struct Face { pixels: Int, bold: Bool, italic: Bool, underline: Bool }
 yonder: struct Navigator { routes: List<String>, stack: List<String>, slide_ticks: Int, slide_left: Int, slide_direction: Int, revision: Int, }
 yonder: struct Rect { x: Int, y: Int, width: Int, height: Int }
-yonder: struct RenderObject { id: Int, kind: Kind, bounds: Rect, fill: Ink, ink: Ink, caption: String, action: String, role: Role, label: String, selected: Bool, picture: Option<vector.Picture>, face: Face, family: FontFamily, image: Option<raster.Placement>, value: Option<String>, range_steps: Int, range_value: Int, scroll_offset: Int, scroll_limit: Int, opacity: Int, shared: String, scale_x: Int, scale_y: Int, rtl: Bool, lines: List<String>, children: List<RenderObject>, }
+yonder: struct RenderObject { id: Int, kind: Kind, bounds: Rect, fill: Ink, ink: Ink, caption: String, action: String, role: Role, label: String, selected: Bool, picture: Option<vector.Picture>, face: Face, family: FontFamily, image: Option<raster.Placement>, value: Option<String>, range_steps: Int, range_value: Int, scroll_offset: Int, scroll_limit: Int, opacity: Int, shared: String, scale_x: Int, scale_y: Int, rtl: Bool, lines: List<String>, decor: Decor, children: List<RenderObject>, }
 yonder: struct SemanticNode { id: Int, role: Role, label: String, action: String, bounds: Rect, selected: Bool, focused: Bool, value: String, }
 yonder: struct Size { width: Int, height: Int }
 yonder: struct Tab { label: String, action: String }
 yonder: struct Theme { surface: Ink, primary: Ink, on_primary: Ink, on_surface: Ink, outline: Ink }
 yonder: struct Tree { elements: Element, render: RenderObject, viewport: BoxConstraints, serial: Int, pressed: Int, focus: Int, pointer_active: Bool, scroll_target: Int, range_target: Int, pointer_y: Int, tab_order: List<String>, }
-yonder: struct Widget { kind: Kind, key: String, caption: String, action: String, role: Role, label: String, selected: Bool, fill: Ink, ink: Ink, width: Int, height: Int, amount: Int, offset: Int, horizontal: Alignment, vertical: Alignment, picture: Option<vector.Picture>, face: Face, family: FontFamily, image: Option<raster.Placement>, value: Option<String>, edges: Edges, bounds: BoxConstraints, mode: FitMode, widths: List<Int>, opacity: Int, shared: String, children: List<Widget>, }
+yonder: struct Widget { kind: Kind, key: String, caption: String, action: String, role: Role, label: String, selected: Bool, fill: Ink, ink: Ink, width: Int, height: Int, amount: Int, offset: Int, horizontal: Alignment, vertical: Alignment, picture: Option<vector.Picture>, face: Face, family: FontFamily, image: Option<raster.Placement>, value: Option<String>, edges: Edges, bounds: BoxConstraints, mode: FitMode, widths: List<Int>, opacity: Int, shared: String, decor: Decor, children: List<Widget>, }
 yonder: trait StatefulWidget { fn build(view self, nav: view Navigator) -> Widget fn set_state(mut self, event: view Event, nav: mut Navigator) fn tick(mut self) -> Bool [default] }
 yonder: trait StatelessWidget { fn build(view self) -> Widget }

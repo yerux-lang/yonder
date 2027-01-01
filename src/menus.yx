@@ -1,0 +1,98 @@
+// Floating menus over `yonder.popover`: popup and context menus. The application keeps which menu is open.
+import yonder as ui
+import std.math
+import metrics
+
+/// A line of a menu. A disabled entry is shown and takes no input; a separator is a rule between groups.
+pub struct Entry { label: String, action: String, value: String, hint: String, enabled: Bool, separator: Bool }
+
+/// An entry that emits `action` when pressed.
+pub fn entry(label: view String, action: view String) -> Entry {
+  return Entry { label: label.clone(), action: action.clone(), value: String.new(), hint: String.new(), enabled: true, separator: false }
+}
+
+/// An entry that emits a change with `value`, such as the key of the row that the menu belongs to.
+pub fn value_entry(label: view String, action: view String, value: view String) -> Entry {
+  var result = entry(label, action)
+  result.value = value.clone()
+  return move result
+}
+
+/// An entry that can not be chosen now.
+pub fn disabled(label: view String) -> Entry {
+  var result = entry(label, "")
+  result.enabled = false
+  return move result
+}
+
+pub fn separator() -> Entry {
+  var result = disabled("")
+  result.separator = true
+  return move result
+}
+
+/// Show a shortcut, such as "Ctrl+S", at the right of the entry. Bind it with `yonder.shortcuts`.
+pub fn hinted(item: Entry, hint: view String) -> Entry {
+  var result = move item
+  result.hint = hint.clone()
+  return move result
+}
+
+fn columns(content: view String) -> Int {
+  let face = ui.body_face()
+  return metrics.cells(content, face.pixels, face.bold)
+}
+
+// The cells a menu needs inside its frame.
+fn menu_width(entries: view List<Entry>) -> Int {
+  var width = 8
+  for i in 0..entries.len() {
+    let item = entries.at(i)
+    var need = columns(item.label) + 2
+    if !item.hint.is_empty() { need = need + columns(item.hint) + 2 }
+    width = math.max(width, need)
+  }
+  return width
+}
+
+fn line(theme: ui.Theme, item: view Entry, width: Int) -> ui.Widget {
+  if item.separator { return ui.sized_box(width, 1, ui.text(String.from("-").repeat(width))) }
+  var caption = item.label.clone()
+  if !item.hint.is_empty() {
+    let gap = String.from(" ").repeat(math.max(1, width - 2 - columns(item.label) - columns(item.hint)))
+    caption = "{item.label}{gap}{item.hint}"
+  }
+  let action = if item.enabled { item.action.clone() } else { String.new() }
+  var button = ui.elevated_button(theme, caption, action)
+  if !item.value.is_empty() { button = ui.choice(theme, caption, item.label, action, item.value, ui.Role.Button, false) }
+  button.label = item.label.clone()
+  button.fill = ui.Ink.Clear
+  button.ink = if item.enabled { theme.on_surface } else { theme.outline }
+  return ui.sized_box(width, 1, move button)
+}
+
+// The framed column of a menu.
+fn panel(theme: ui.Theme, name: view String, entries: view List<Entry>) -> ui.Widget {
+  let width = menu_width(entries)
+  var lines = List<ui.Widget>.new()
+  for i in 0..entries.len() { lines.push(line(theme, entries.at(i), width)) }
+  let inner = ui.container(theme.surface, ui.column(move lines, 0))
+  return ui.semantic(ui.Role.Dialog, name, ui.container(theme.outline, ui.padding(1, move inner)))
+}
+
+/// A button that a menu hangs from. Give its action as the anchor of `popup_menu`.
+pub fn menu_button(theme: ui.Theme, caption: view String, label: view String, action: view String) -> ui.Widget {
+  var button = ui.elevated_button(theme, caption, action)
+  button.label = label.clone()
+  return move button
+}
+
+/// A menu floating next to the button whose action is `anchor`. Pressing outside it taps `close`.
+pub fn popup_menu(theme: ui.Theme, screen: ui.Widget, anchor: view String, entries: view List<Entry>, close: view String, open: Bool) -> ui.Widget {
+  return ui.popover(move screen, anchor, panel(theme, "Menu", entries), close, open)
+}
+
+/// A menu at the cell `x`, `y` of the screen, for a long press or a pointer position of the application.
+pub fn context_menu(theme: ui.Theme, screen: ui.Widget, x: Int, y: Int, entries: view List<Entry>, close: view String, open: Bool) -> ui.Widget {
+  return ui.popover_at(move screen, x, y, panel(theme, "Context menu", entries), close, open)
+}

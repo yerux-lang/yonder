@@ -4,7 +4,8 @@ import metrics
 import vector
 import raster
 
-pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList, RangeTrack, EntryPane, Anchored, Ratio, Bounds, Insets, Fit, Adaptive, Matrix, Overlay, Directional, Raster }
+pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList, RangeTrack, EntryPane, Anchored, Ratio, Bounds, Insets, Fit, Adaptive, Matrix, Overlay, Directional, Raster, Popover }
+
 derive Show for Kind
 
 pub enum Ink { Clear, Surface, Primary, OnPrimary, OnSurface, Outline, Error }
@@ -89,7 +90,9 @@ pub struct Size { width: Int, height: Int }
 pub struct Rect { x: Int, y: Int, width: Int, height: Int }
 
 pub struct Edges { left: Int, top: Int, right: Int, bottom: Int }
+
 pub enum FitMode { Contain, Down, Cover }
+
 pub struct BoxConstraints { min_width: Int, max_width: Int, min_height: Int, max_height: Int }
 
 fn limit(value: Int) -> Int { return math.clamp(value, 0, 4096) }
@@ -248,6 +251,35 @@ pub fn modal_panel(background: Widget, panel: Widget, opened: Bool) -> Widget {
   layers.push(move background)
   if opened { layers.push(move panel) }
   return widget(Kind.Modal, move layers)
+}
+
+// The parts of a popover: the screen, the barrier that takes the presses outside, and the panel.
+fn popover_layers(background: Widget, panel: Widget, dismiss: view String, opened: Bool) -> Widget {
+  var layers = List<Widget>.new()
+  layers.push(move background)
+  if opened {
+    var barrier = widget(Kind.Button, List<Widget>.new())
+    barrier.action = dismiss.clone()
+    layers.push(move barrier)
+    layers.push(move panel)
+  }
+  return widget(Kind.Popover, move layers)
+}
+
+/// Float `panel` over `background` next to the button or field whose action is `anchor`: below it and aligned to its
+/// left edge, or above it or shifted to the left where there is no room. The background takes no input while open, and
+/// a press outside the panel taps `dismiss`. Without an anchor on the screen the panel is at the top left corner.
+pub fn popover(background: Widget, anchor: view String, panel: Widget, dismiss: view String, opened: Bool) -> Widget {
+  var result = popover_layers(move background, move panel, dismiss, opened)
+  result.value = Some(anchor.clone())
+  return move result
+}
+
+/// A `popover` with its top left corner at the cell `x`, `y` of the background, moved inside it when it does not fit.
+pub fn popover_at(background: Widget, x: Int, y: Int, panel: Widget, dismiss: view String, opened: Bool) -> Widget {
+  var result = popover_layers(move background, move panel, dismiss, opened)
+  result.edges = Edges { left: limit(x), top: limit(y), right: -1, bottom: -1 }
+  return move result
 }
 
 pub fn elevated_button(theme: Theme, caption: view String, action: view String) -> Widget {
@@ -534,8 +566,10 @@ pub fn dialog(theme: Theme, background: Widget, title: view String, body: Widget
 pub fn anchored(edges: Edges, child: Widget) -> Widget {
   var result = single(Kind.Anchored, move child)
   result.edges = Edges {
-    left: math.clamp(edges.left, -1, 4096), top: math.clamp(edges.top, -1, 4096),
-    right: math.clamp(edges.right, -1, 4096), bottom: math.clamp(edges.bottom, -1, 4096),
+    left: math.clamp(edges.left, -1, 4096),
+    top: math.clamp(edges.top, -1, 4096),
+    right: math.clamp(edges.right, -1, 4096),
+    bottom: math.clamp(edges.bottom, -1, 4096),
   }
   return move result
 }
@@ -1140,7 +1174,8 @@ fn scale_render(node: mut RenderObject, x: Int, y: Int, sx: Int, sy: Int) {
   let left = scale_cell(x + r.x, sx)
   let top = scale_cell(y + r.y, sy)
   node.bounds = Rect {
-    x: left - scale_cell(x, sx), y: top - scale_cell(y, sy),
+    x: left - scale_cell(x, sx),
+    y: top - scale_cell(y, sy),
     width: scale_cell(x + r.x + r.width, sx) - left,
     height: scale_cell(y + r.y + r.height, sy) - top,
   }
@@ -1254,6 +1289,61 @@ fn layout_modal(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObj
   var children = List<RenderObject>.new()
   for i in 0..w.children.len() { children.push(layout(w.children.at(i), e.children.at(i), tight)) }
   return render_box(w, e.id, size, move children)
+}
+
+// The place of the button or field carrying `action`, from the origin of the parent of `node`.
+fn find_anchor(node: view RenderObject, action: view String, ox: Int, oy: Int) -> Option<Rect> {
+  let rect = absolute(node.bounds, ox, oy)
+  if node.action.eq(action) && (node.kind == Kind.Button || node.kind == Kind.Field) { return Some(rect) }
+  for i in first_active_child(node)..node.children.len() {
+    let found = find_anchor(node.children.at(i), action, rect.x, rect.y)
+    if found.is_some() { return found }
+  }
+  return None
+}
+
+fn layout_popover(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
+  let size = fit(c, c.max_width, c.max_height)
+  let tight = constraints(size.width, size.width, size.height, size.height)
+  var children = List<RenderObject>.new()
+  children.push(layout(w.children.at(0), e.children.at(0), tight))
+  if w.children.len() == 1 { return render_box(w, e.id, size, move children) }
+  children.push(layout(w.children.at(1), e.children.at(1), tight))
+  var panel = layout(w.children.at(2), e.children.at(2), loose(tight))
+  var anchor = Rect { x: math.max(0, w.edges.left), y: math.max(0, w.edges.top), width: 0, height: 0 }
+  match w.value {
+    Some(action) => {
+      match find_anchor(children.at(0), action, 0, 0) {
+        Some(found) => { anchor = found }
+        None => {}
+      }
+    }
+    None => {}
+  }
+  var x = anchor.x
+  if x + panel.bounds.width > size.width { x = anchor.x + anchor.width - panel.bounds.width }
+  panel.bounds.x = math.clamp(x, 0, math.max(0, size.width - panel.bounds.width))
+  var y = anchor.y + anchor.height
+  if y + panel.bounds.height > size.height {
+    y = if anchor.y >= panel.bounds.height { anchor.y - panel.bounds.height } else { size.height - panel.bounds.height }
+  }
+  panel.bounds.y = math.clamp(y, 0, math.max(0, size.height - panel.bounds.height))
+  children.push(move panel)
+  return render_box(w, e.id, size, move children)
+}
+
+// The barrier action of the topmost open popover that takes input.
+fn popover_dismiss(node: view RenderObject) -> Option<String> {
+  var i = node.children.len()
+  while i > first_active_child(node) {
+    i = i - 1
+    let found = popover_dismiss(node.children.at(i))
+    if found.is_some() { return move found }
+  }
+  if node.kind == Kind.Popover && node.children.len() > 1 && !node.children.at(1).action.is_empty() {
+    return Some(node.children.at(1).action.clone())
+  }
+  return None
 }
 
 fn layout_range(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
@@ -1383,6 +1473,7 @@ fn layout(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
   if w.kind == Kind.WindowedList { return layout_window(w, e, c) }
   if w.kind == Kind.Grid { return layout_grid(w, e, c) }
   if w.kind == Kind.Modal { return layout_modal(w, e, c) }
+  if w.kind == Kind.Popover { return layout_popover(w, e, c) }
   if w.kind == Kind.Row || w.kind == Kind.Column { return layout_flex(w, e, c) }
   if w.kind == Kind.Stack || w.kind == Kind.ListView { return layout_multiple(w, e, c) }
   if w.children.len() > 0 { return layout_single(w, e, c) }
@@ -1414,7 +1505,7 @@ pub fn intersect(a: Rect, b: Rect) -> Rect {
 }
 
 fn first_active_child(node: view RenderObject) -> Int {
-  if node.kind == Kind.Modal && node.children.len() > 1 { return 1 }
+  if (node.kind == Kind.Modal || node.kind == Kind.Popover) && node.children.len() > 1 { return 1 }
   return 0
 }
 
@@ -1431,6 +1522,8 @@ fn hit(node: view RenderObject, ox: Int, oy: Int, x: Int, y: Int) -> Int {
     i = i - 1
     let id = hit(node.children.at(i), rect.x, rect.y, x, y)
     if id != 0 { return id }
+    // the panel of a popover takes the presses on it, also where it has no button, so they do not dismiss it
+    if node.kind == Kind.Popover && i == 2 && contains(absolute(node.children.at(i).bounds, rect.x, rect.y), x, y) { return 0 }
   }
   if active(node) { return node.id }
   return 0
@@ -1697,6 +1790,12 @@ impl Tree {
   fn target_at(view self, x: Int, y: Int) -> Option<SemanticNode> {
     let id = hit(self.render, 0, 0, x, y)
     return self.target(id)
+  }
+
+  /// The tap of the dismiss action of the open popover, as a press outside its panel gives. None when no popover
+  /// that can be dismissed is open. A host calls it for the Escape key.
+  fn dismiss(view self) -> Option<Event> {
+    return popover_dismiss(self.render).map(|action| Event { kind: EventKind.Tap, action: move action, value: String.new() })
   }
 
   /// A previously hit control can become unavailable after a rebuild.

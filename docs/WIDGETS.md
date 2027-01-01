@@ -110,6 +110,11 @@ for the tree, input, form, renderer and state APIs.
   Lay out a bar above a body on a themed surface.
 - `route_view(nav: view Navigator, screen: Widget) -> Widget`
   Wrap the current screen in the navigator’s transition region.
+- `popover(background: Widget, anchor: view String, panel: Widget, dismiss: view String, opened: Bool) -> Widget`
+  Float the panel next to the button or field with the anchor action, without moving the rest. A press outside taps
+  dismiss. `Tree.dismiss()` returns the same event, for a host that closes it with Escape.
+- `popover_at(background: Widget, x: Int, y: Int, panel: Widget, dismiss: view String, opened: Bool) -> Widget`
+  The same at a cell of the background.
 
 ## `kit`
 
@@ -149,6 +154,14 @@ for the tree, input, form, renderer and state APIs.
   Show an optional noninteractive inline tooltip below its content.
 - `context_panel(theme: ui.Theme, background: ui.Widget, options: view List<MenuItem>, x: Int, y: Int, close: view String, open: Bool) -> ui.Widget`
   Position a modal menu at the supplied cell coordinates.
+
+## `menus`
+
+- `popup_menu(theme: ui.Theme, screen: ui.Widget, anchor: view String, entries: view List<Entry>, close: view String, open: Bool) -> ui.Widget`
+  A menu next to the button with the anchor action, such as one made with `menu_button`. Build the entries with
+  `entry`, `value_entry`, `disabled`, `separator` and `hinted`.
+- `context_menu(theme: ui.Theme, screen: ui.Widget, x: Int, y: Int, entries: view List<Entry>, close: view String, open: Bool) -> ui.Widget`
+  The same menu at a cell of the screen.
 
 ## `skin`
 

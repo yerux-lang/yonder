@@ -24,6 +24,9 @@ Linux and the headless parts build as before.
 - `input.compose` gives the letter a dead accent makes.
 - X11: `set_clipboard` returns once the server has the window as the owner. Another program that asked right after could
   find no owner.
+- `yonder.popover` and `yonder.popover_at` float a panel over the screen, next to a button or at a cell, and
+  `Tree.dismiss` gives the event that closes it.
+- New module `yonder.menus`: `popup_menu` and `context_menu`, with disabled entries, separators and shortcut hints.
 
 ## 1.16.0
 

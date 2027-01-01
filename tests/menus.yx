@@ -1,0 +1,76 @@
+import yonder as ui
+import test as harness
+import menus
+
+fn at(frame: view ui.Tree) -> ui.Rect { return frame.render.children.at(2).bounds }
+
+fn actions() -> List<menus.Entry> {
+  var list = List<menus.Entry>.new()
+  list.push(menus.value_entry("Start", "vm:start", "web"))
+  list.push(menus.hinted(menus.entry("Stop", "vm:stop"), "Ctrl+K"))
+  list.push(menus.separator())
+  list.push(menus.disabled("Delete"))
+  return move list
+}
+
+fn screen(row: Int, column: Int) -> ui.Widget {
+  let button = menus.menu_button(ui.material(), "...", "Actions", "vm:menu")
+  return ui.anchored(ui.Edges { left: column, top: row, right: -1, bottom: -1 }, move button)
+}
+
+fn page(row: Int, column: Int) -> ui.Widget {
+  var layers = List<ui.Widget>.new()
+  layers.push(ui.elevated_button(ui.material(), "Behind", "behind"))
+  layers.push(screen(row, column))
+  return ui.stack(move layers)
+}
+
+fn menu(row: Int, column: Int, open: Bool) -> ui.Widget {
+  return menus.popup_menu(ui.material(), page(row, column), "vm:menu", actions(), "menu:close", open)
+}
+
+fn press(scene: mut harness.SceneTester, x: Int, y: Int) -> Option<ui.Event> {
+  scene.tree.pointer_down(x, y)
+  return scene.tree.pointer_up(x, y)
+}
+
+test "a popup menu opens under its button and flips where there is no room" {
+  let below = ui.tree(menu(2, 3, true), 40, 16)
+  assert(at(below).x == 3 && at(below).y == 3 && at(below).height == 6)
+  let corner = ui.tree(menu(14, 35, true), 40, 16)
+  assert(at(corner).y == 14 - 6 && at(corner).x + at(corner).width == 40)
+  let closed = ui.tree(menu(2, 3, false), 40, 16)
+  assert(closed.render.children.len() == 1 && closed.dismiss().is_none())
+}
+
+test "menu entries emit their action and value, and disabled ones nothing" {
+  var scene = harness.tester(40, 16)
+  scene.pump_widget(menu(2, 3, true))
+  let start = scene.tap(harness.label("Start")).unwrap()
+  assert(start.action.eq("vm:start") && start.value.eq("web"))
+  assert(scene.tap(harness.label("Stop")).unwrap().action.eq("vm:stop"))
+  assert(scene.tap(harness.label("Delete")).is_none())
+  scene.expect_shows("Ctrl+K")
+  // the screen behind is not in reach while the menu is open
+  scene.expect(harness.label("Behind"), 0)
+  scene.expect(harness.label("Actions"), 0)
+}
+
+test "a press outside dismisses the menu and one on its frame does not" {
+  var scene = harness.tester(40, 16)
+  scene.pump_widget(menu(2, 3, true))
+  assert(press(scene, 30, 12).unwrap().action.eq("menu:close"))
+  // the frame and the disabled entry are part of the panel
+  assert(press(scene, 3, 3).is_none())
+  assert(press(scene, 5, 7).is_none())
+  assert(scene.tree.dismiss().unwrap().action.eq("menu:close"))
+}
+
+test "a context menu is placed at the point and kept inside the screen" {
+  let theme = ui.material()
+  let free = ui.tree(menus.context_menu(theme, ui.text(""), 5, 4, actions(), "x", true), 40, 16)
+  assert(at(free).x == 5 && at(free).y == 4)
+  let tight = ui.tree(menus.context_menu(theme, ui.text(""), 39, 15, actions(), "x", true), 40, 16)
+  // with no room to the right or below, it opens to the other side of the point
+  assert(at(tight).x + at(tight).width == 39 && at(tight).y + at(tight).height == 15)
+}

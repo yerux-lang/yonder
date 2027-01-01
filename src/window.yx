@@ -756,6 +756,12 @@ pub trait Backend {
   fn show_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String>
   fn read_clipboard(mut self) -> Result<String, String>
   fn write_clipboard(mut self, text: view String) -> Result<Int, String>
+  /// `inputs`, for a window that the system resizes in a loop of its own, which keeps `inputs` from returning:
+  /// `draw(width, height, show)` then draws the scene at that size and hands the whole frame to `show`.
+  fn inputs_live(mut self, timeout_ms: Int, under: Int,
+      draw: view fn(Int, Int, view fn(view yolk.Surface))) -> Result<List<input.Input>, String> {
+    return self.inputs(timeout_ms)
+  }
 }
 
 impl Backend for x11.Window {
@@ -792,7 +798,17 @@ pub fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, con
   while !scene.closed {
     var wait = (next - time.monotonic_ns()) / 1000000
     if wait < 0 { wait = 0 }
-    let events = window.inputs(wait)?
+    let events = window.inputs_live(wait, packed(palette.surface), |width: Int, height: Int, show: view fn(view yolk.Surface)| {
+      scene.handle(state, input.resize(width, height))
+      match repaint(scene, shown, palette, face, glyphs) {
+        Ok(_) => {
+          show(shown.layers.at(0))
+          scene.dirty = false
+          scene.exposed = false
+        }
+        Err(_) => {}
+      }
+    })?
     for i in 0..events.len() {
       let event = events.at(i)
       // a clipboard that can not be read or written is not a reason to end the program: nothing is pasted

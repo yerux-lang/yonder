@@ -340,21 +340,8 @@ pub fn dead_accent(sym: Int) -> Int {
   return 0
 }
 
-fn pick(base: Int, pairs: view List<Int>) -> Int {
-  var i = 0
-  while i + 1 < pairs.len() {
-    if pairs.at(i) == base { return pairs.at(i + 1) }
-    i = i + 2
-  }
-  return 0
-}
-
-/// The Latin-1 letter that `base` makes with the dead accent `accent`, or 0 when there is none.
-pub fn compose(accent: Int, base: Int) -> Int {
-  var table = List<Int>.new()
-  if accent == 0xb4 { for v in [97, 225, 65, 193, 101, 233, 69, 201, 105, 237, 73, 205, 111, 243, 79, 211, 117, 250, 85, 218, 121, 253, 89, 221] { table.push(v) } } else if accent == 0x60 { for v in [97, 224, 65, 192, 101, 232, 69, 200, 105, 236, 73, 204, 111, 242, 79, 210, 117, 249, 85, 217] { table.push(v) } } else if accent == 0x5e { for v in [97, 226, 65, 194, 101, 234, 69, 202, 105, 238, 73, 206, 111, 244, 79, 212, 117, 251, 85, 219] { table.push(v) } } else if accent == 0x7e { for v in [97, 227, 65, 195, 110, 241, 78, 209, 111, 245, 79, 213] { table.push(v) } } else if accent == 0xa8 { for v in [97, 228, 65, 196, 101, 235, 69, 203, 105, 239, 73, 207, 111, 246, 79, 214, 117, 252, 85, 220, 121, 255] { table.push(v) } } else if accent == 0xb8 { for v in [99, 231, 67, 199] { table.push(v) } }
-  return pick(base, table)
-}
+/// `input.compose`: the Latin-1 letter that `base` makes with the dead accent `accent`, or 0 when there is none.
+pub fn compose(accent: Int, base: Int) -> Int { return input.compose(accent, base) }
 
 fn char_text(code: Int) -> String {
   var s = String.new()

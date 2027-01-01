@@ -1,7 +1,8 @@
 // A window of macOS for software pixels: what `yonder.win32` is on Windows. Experimental, x86-64 only, and it needs a
 // Yerux that can name the symbol of an `extern` function. docs/MACOS.md says how it reaches the system: messages of
-// the object runtime, no callbacks, and no structs passed or returned by value.
+// the object runtime, a delegate whose method is a callback, and no structs passed or returned by value.
 import input
+import std.callback as callback
 import std.math
 import yolk
 
@@ -12,6 +13,11 @@ link "/System/Library/Frameworks/QuartzCore.framework/QuartzCore"
 
 extern "C" {
   fn objc_getClass(name: Text) -> Ptr<UInt8>
+  fn objc_allocateClassPair(superclass: Ptr<UInt8>, name: Text, extra: Int) -> Ptr<UInt8>
+  fn objc_registerClassPair(made: Ptr<UInt8>)
+  fn class_addMethod(to: Ptr<UInt8>, what: Ptr<UInt8>, body: Ptr<UInt8>, types: Text) -> UInt8
+  fn objc_setAssociatedObject(of: Ptr<UInt8>, key: Ptr<UInt8>, value: Ptr<UInt8>, policy: Int)
+  fn objc_getAssociatedObject(of: Ptr<UInt8>, key: Ptr<UInt8>) -> Ptr<UInt8>
   fn sel_registerName(name: Text) -> Ptr<UInt8>
   fn objc_autoreleasePoolPush() -> Ptr<UInt8>
   fn objc_autoreleasePoolPop(pool: Ptr<UInt8>)
@@ -63,6 +69,9 @@ pub struct Window {
   turned_x: Float,
   turned_y: Float,
   devices: List<input.DeviceEvent>,
+  // the delegate of the window, and the accent of a dead key waiting for its letter (0 for none)
+  delegate: Int,
+  accent: Int,
 }
 
 impl Drop for Window {
@@ -70,8 +79,10 @@ impl Drop for Window {
     unsafe {
       self.release_picture()
       let window = Ptr<UInt8>.from_addr(self.window)
+      let _unset = send_one(window, selector("setDelegate:"), Ptr<UInt8>.null())
       let _closed = send(window, selector("close"))
       let _released = send(window, selector("release"))
+      let _gone = send(Ptr<UInt8>.from_addr(self.delegate), selector("release"))
     }
   }
 }
@@ -131,6 +142,29 @@ fn boxed(object: Ptr<UInt8>, key: Text, size: Int, index: Int) -> Float {
   }
 }
 
+// `windowDidResize:` of the delegate. AppKit calls it from the loop it runs while an edge of the window is dragged,
+// inside our `sendEvent:`, where `poll_live` has left the closure that draws a frame.
+extern "C" fn window_resized(delegate: Ptr<UInt8>, what: Ptr<UInt8>, notification: Ptr<UInt8>) {
+  unsafe {
+    let lent = objc_getAssociatedObject(delegate, selector("yonderLent"))
+    if !lent.is_null() { callback.call(lent, 0) }
+  }
+}
+
+// An object of a class of our own, made the first time, that AppKit tells when the window changes size.
+fn delegate_object() -> Ptr<UInt8> {
+  unsafe {
+    var made = objc_getClass("YonderWindowDelegate")
+    if made.is_null() {
+      made = objc_allocateClassPair(objc_getClass("NSObject"), "YonderWindowDelegate", 0)
+      // no result, and three objects: the receiver, the selector and the notification
+      let _added = class_addMethod(made, selector("windowDidResize:"), window_resized, "v@:@")
+      objc_registerClassPair(made)
+    }
+    return send(send(made, selector("alloc")), selector("init"))
+  }
+}
+
 /// Open a window whose inside is `width` by `height` points, and take the keyboard.
 pub fn open(title: view String, width: Int, height: Int) -> Result<Window, String> {
   if width < 1 || height < 1 || width > 8192 || height > 8192 { return Err("Window sides must be 1 to 8192 pixels") }
@@ -159,11 +193,13 @@ pub fn open(title: view String, width: Int, height: Int) -> Result<Window, Strin
     let layer = send(class("CALayer"), selector("layer"))
     let _hosted = send_one(content, selector("setLayer:"), layer)
     let _wanted = send_number(content, selector("setWantsLayer:"), 1)
+    let delegate = delegate_object()
+    let _delegated = send_one(window, selector("setDelegate:"), delegate)
     let _centred = send(window, selector("center"))
     let _front = send_one(window, selector("makeKeyAndOrderFront:"), Ptr<UInt8>.null())
     let _active = send_number(app, selector("activateIgnoringOtherApps:"), 1)
     objc_autoreleasePoolPop(pool)
-    return Ok(Window { app: app.addr(), window: window.addr(), content: content.addr(), layer: layer.addr(), width: width, height: height, pixels: 0, context: 0, shown_width: 0, shown_height: 0, held: 0, focused: false, gone: false, turned_x: 0.0, turned_y: 0.0, devices: List<input.DeviceEvent>.new() })
+    return Ok(Window { app: app.addr(), window: window.addr(), content: content.addr(), layer: layer.addr(), width: width, height: height, pixels: 0, context: 0, shown_width: 0, shown_height: 0, held: 0, focused: false, gone: false, turned_x: 0.0, turned_y: 0.0, devices: List<input.DeviceEvent>.new(), delegate: delegate.addr(), accent: 0 })
   }
 }
 
@@ -191,6 +227,37 @@ fn printable(text: view String) -> String {
     }
     at = at + size
   }
+  return move out
+}
+
+// The accent of Latin-1 that `typed`, what a dead key types on its own, stands for; 0 for anything else.
+fn accent_of(typed: view String) -> Int {
+  if typed.is_empty() { return 0 }
+  let code = typed.char_at(0).to_int()
+  // the circumflex and the tilde of Option+I and Option+N, and the quotes of the international layouts
+  if code == 0x2c6 { return 0x5e }
+  if code == 0x2dc { return 0x7e }
+  if code == 0x27 { return 0xb4 }
+  if code == 0x22 { return 0xa8 }
+  if code == 0xb4 || code == 0x60 || code == 0x5e || code == 0x7e || code == 0xa8 || code == 0xb8 { return code }
+  return 0
+}
+
+fn character(code: Int) -> String {
+  var out = String.new()
+  out.push_char(Char.from_int(code))
+  return move out
+}
+
+// `text` as typed after the dead accent `accent`: the accented letter, the accent alone for a space, and otherwise
+// the accent before the text. What the system has composed already stays as it is.
+fn accented(accent: Int, text: view String) -> String {
+  let base = text.char_at(0).to_int()
+  if base > 127 { return text.clone() }
+  let composed = input.compose(accent, base)
+  if composed != 0 { return character(composed) }
+  var out = character(accent)
+  if base != 32 { out.push_str(text) }
   return move out
 }
 
@@ -349,6 +416,21 @@ impl Window {
         var text = printable(read_string(send(message, selector("characters"))))
         // with Control or Command the text is a control character or nothing: name the letter, as on X
         if (event.ctrl || event.super_key) && !event.alt && name.len() == 1 { text = name.clone() }
+        let chord = event.ctrl || event.super_key
+        if text.is_empty() && !chord && key_name(event.code).is_empty() {
+          // a dead key: no text, and a press that names no key, so that Option+E is not the chord Alt+E
+          // what the key writes alone with Shift and Option as they are held
+          let held = flags / 131072 % 2 * 131072 + flags / 524288 % 2 * 524288
+          let alone = read_string(send_number(message, selector("charactersByApplyingModifiers:"), held))
+          let accent = accent_of(alone)
+          if accent != 0 {
+            self.accent = accent
+            name = String.new()
+          }
+        } else if self.accent != 0 {
+          if !chord && !text.is_empty() { text = accented(self.accent, text) }
+          self.accent = 0
+        }
         event.text = move text
       }
       event.key = move name
@@ -372,7 +454,48 @@ impl Window {
     }
   }
 
-  fn handle_message(mut self, message: Ptr<UInt8>) {
+  // A frame of the new size, while AppKit is still resizing.
+  fn live_frame(mut self, under: Int, draw: view fn(Int, Int, view fn(view yolk.Surface))) {
+    if self.gone { return }
+    var width = 0
+    var height = 0
+    unsafe {
+      let inside = Ptr<UInt8>.from_addr(self.content)
+      width = boxed(inside, "frame", 32, 2).to_int()
+      height = boxed(inside, "frame", 32, 3).to_int()
+    }
+    if width < 1 || height < 1 || (width == self.width && height == self.height) { return }
+    let old_width = self.width
+    let old_height = self.height
+    self.width = width
+    self.height = height
+    var shown = false
+    draw(width, height, |surface: view yolk.Surface| {
+      let _presented = self.present(surface, under)
+      shown = true
+    })
+    // nothing drew it: `look` reports the new size when AppKit returns
+    if !shown {
+      self.width = old_width
+      self.height = old_height
+    }
+  }
+
+  // `sendEvent:`, which does not return while an edge of the window is dragged: the delegate draws meanwhile
+  fn forward(mut self, message: Ptr<UInt8>, under: Int, draw: view fn(Int, Int, view fn(view yolk.Surface))) {
+    let app = self.app
+    let delegate = self.delegate
+    callback.lend(|_value: Int| { self.live_frame(under, draw) }, |lent: Ptr<UInt8>| {
+      unsafe {
+        let target = Ptr<UInt8>.from_addr(delegate)
+        objc_setAssociatedObject(target, selector("yonderLent"), lent, 0)
+        let _sent = send_one(Ptr<UInt8>.from_addr(app), selector("sendEvent:"), message)
+        objc_setAssociatedObject(target, selector("yonderLent"), Ptr<UInt8>.null(), 0)
+      }
+    })
+  }
+
+  fn handle_message(mut self, message: Ptr<UInt8>, under: Int, draw: view fn(Int, Int, view fn(view yolk.Surface))) {
     var kind = 0
     var flags = 0
     unsafe {
@@ -396,15 +519,21 @@ impl Window {
         if kind == 11 { self.key(message, false, flags) }
         if kind == 12 { self.modifier(message, flags) }
       }
-      // key presses are not passed on: with no view to take them AppKit would beep
-      if kind != 10 && kind != 11 {
-        let _sent = send_one(Ptr<UInt8>.from_addr(self.app), selector("sendEvent:"), message)
-      }
     }
+    // key presses are not passed on: with no view to take them AppKit would beep
+    if kind != 10 && kind != 11 { self.forward(message, under, draw) }
   }
 
   /// Wait up to `timeout_ms` for input and return everything pending, oldest first: the events of `x11.poll_devices`.
   fn poll_devices(mut self, timeout_ms: Int) -> Result<List<input.DeviceEvent>, String> {
+    // nothing draws while the window is resized: the new size is reported when the drag ends
+    return self.poll_live(timeout_ms, 0, |_width: Int, _height: Int, _show: view fn(view yolk.Surface)| {})
+  }
+
+  /// `poll_devices` for a program that draws while an edge of the window is dragged: `draw(width, height, show)`
+  /// is run for each new size and hands the whole frame to `show`, over the color `under` (0xRRGGBB).
+  fn poll_live(mut self, timeout_ms: Int, under: Int,
+      draw: view fn(Int, Int, view fn(view yolk.Surface))) -> Result<List<input.DeviceEvent>, String> {
     unsafe {
       let pool = objc_autoreleasePoolPush()
       self.look()
@@ -422,7 +551,7 @@ impl Window {
         // every bit of the mask: any event
         let message = send_next(app, next, -1, until, mode, 1)
         if message.is_null() { break }
-        self.handle_message(message)
+        self.handle_message(message, under, draw)
         until = past
         taken = taken + 1
       }

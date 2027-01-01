@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.15.0
 
 - `yonder.win32.leave_console()` rids a program of the empty console window that Windows opens for it when it is not
   started from a terminal.

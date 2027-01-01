@@ -1128,8 +1128,13 @@ pub fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, con
     if wait < 0 { wait = 0 }
     let events = window.inputs_live(wait, packed(palette.surface), |width: Int, height: Int, show: view fn(view yolk.Surface)| {
       scene.handle(state, input.resize(width, height))
-      // the timers of the scene go on while the system holds the loop
-      scene.tick(state)
+      // the timers of the scene go on while the system holds the loop, at the pace of the loop below
+      let drawn = time.monotonic_ns()
+      if drawn >= next {
+        scene.tick_after(state, (drawn - ticked) / 1000000)
+        ticked = drawn
+        next = drawn + 16000000
+      }
       match repaint(scene, shown, palette, face, glyphs) {
         Ok(_) => {
           show(shown.layers.at(0))

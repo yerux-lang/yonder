@@ -667,6 +667,10 @@ window_android: fn options(title: view String, width: Int, height: Int) -> windo
 window_android: fn run<S: ui.StatefulWidget>(state: mut S, config: view window.Options) -> Result<Int, String>
 window_macos: fn options(title: view String, width: Int, height: Int) -> window.Options
 window_macos: fn run<S: ui.StatefulWidget>(state: mut S, config: view window.Options) -> Result<Int, String>
+window_web: fn options(title: view String, width: Int, height: Int) -> window.Options
+window_web: fn run<S: ui.StatefulWidget>(state: mut S, config: view window.Options) -> Result<Int, String>
+window_web: impl window.Backend for Canvas
+window_web: struct Canvas { width: Int, height: Int, pixels: Ptr<UInt8>, text: Ptr<UInt8>, record: Ptr<Int> }
 window_win32: fn options(title: view String, width: Int, height: Int) -> window.Options
 window_win32: fn run<S: ui.StatefulWidget>(state: mut S, config: view window.Options) -> Result<Int, String>
 x11: fn auto_repeat(release: view List<UInt8>, press: view List<UInt8>) -> Bool

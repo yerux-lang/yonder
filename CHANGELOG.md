@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `yonder.window_web.run` is `window.run` in a web page, experimental: the program, built with `--target wasm32-web`, runs
+  in a worker and paints into a canvas. `tools/web_build.sh` builds the page, `web/serve.py` serves it.
+
 ## 1.19.0
 
 **Check your `match`es before you update.** Two public enums have a new variant: `input.Kind` has `Secondary` and

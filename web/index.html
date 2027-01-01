@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Yonder</title>
+<style>
+  body { margin: 0; font-family: sans-serif }
+  canvas { display: block; outline: none; touch-action: none }
+</style>
+<canvas id="window" tabindex="0"></canvas>
+<pre id="output"></pre>
+<script type="module">
+  import { open } from './window_web.mjs'
+  const output = document.getElementById('output')
+  const log = (descriptor, line) => {
+    output.textContent += line + '\n'
+    ;(descriptor === 2 ? console.error : console.log)(line)
+  }
+  // `window.yonder.close()` asks the program to end, as closing a window does
+  window.yonder = await open('program.wasm', document.getElementById('window'),
+    { log, exited: status => { console.log(`exit ${status}`) } })
+</script>

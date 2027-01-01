@@ -1,0 +1,170 @@
+// `window.run` in a web page: the same scene, options and loop, painted into a canvas. A program writes
+// `import window_web as window` where it writes `import window` on Linux, and builds with `--target wasm32-web`. The
+// page (web/window_web.mjs) runs the module in a worker, which may wait for input as the loop does, and shows what it
+// paints; the server has to send the two headers that let a page share memory with its worker (web/serve.py).
+import input
+import std.math
+import window
+import yolk
+import yonder as ui
+
+extern "C" {
+  // the canvas of the page: its size and its title
+  fn yonder_web_open(width: Int, height: Int, title: Ptr<UInt8>, title_length: Int)
+  // wait up to `timeout_ms` for an event, without limit when it is negative; how many are ready
+  fn yonder_web_wait(timeout_ms: Int) -> Int
+  // the oldest event: `record` receives kind, x, y, rows, held keys, name length and text length, and `text` the name
+  // of the key followed by what it types
+  fn yonder_web_next(record: Ptr<Int>, text: Ptr<UInt8>, room: Int)
+  // `pixels` holds the `w` by `h` opaque RGBA pixels to show at `x`, `y`
+  fn yonder_web_put(pixels: Ptr<UInt8>, x: Int, y: Int, w: Int, h: Int)
+  // what was last pasted into the page, at most `room` bytes of it; how many
+  fn yonder_web_pasted(into: Ptr<UInt8>, room: Int) -> Int
+  fn yonder_web_copy(text: Ptr<UInt8>, length: Int)
+}
+
+const ROOM: Int = 65536
+const RECORD: Int = 7
+
+/// The canvas of the page, as a `window.Backend`.
+pub struct Canvas { width: Int, height: Int, pixels: Ptr<UInt8>, text: Ptr<UInt8>, record: Ptr<Int> }
+
+// Copy the rectangle of the surface into `pixels`, opaque over the color under it, and hand it to the page.
+fn send(surface: view yolk.Surface, pixels: Ptr<UInt8>, under: Int, x: Int, y: Int, w: Int, h: Int) {
+  let left = math.max(0, x)
+  let top = math.max(0, y)
+  let width = math.min(surface.width, x + w) - left
+  let height = math.min(surface.height, y + h) - top
+  if width < 1 || height < 1 { return }
+  let under_red = under / 65536 % 256
+  let under_green = under / 256 % 256
+  let under_blue = under % 256
+  var at = 0
+  for row in top..top + height {
+    var from = (row * surface.width + left) * 4
+    for _column in 0..width {
+      var red = surface.pixels.at(from).to_int()
+      var green = surface.pixels.at(from + 1).to_int()
+      var blue = surface.pixels.at(from + 2).to_int()
+      let alpha = surface.pixels.at(from + 3).to_int()
+      if alpha != 255 {
+        let keep = 255 - alpha
+        red = math.min(255, red + under_red * keep / 255)
+        green = math.min(255, green + under_green * keep / 255)
+        blue = math.min(255, blue + under_blue * keep / 255)
+      }
+      unsafe {
+        pixels.add(at).write(red.truncate_uint8())
+        pixels.add(at + 1).write(green.truncate_uint8())
+        pixels.add(at + 2).write(blue.truncate_uint8())
+        pixels.add(at + 3).write(255u8)
+      }
+      at = at + 4
+      from = from + 4
+    }
+  }
+  unsafe { yonder_web_put(pixels, left, top, width, height) }
+}
+
+// the bytes of `text` into `into`, as many as fit
+fn store(text: view String, into: Ptr<UInt8>) -> Int {
+  let count = math.min(text.len(), ROOM)
+  unsafe {
+    for i in 0..count { into.add(i).write(text.byte(i).to_uint8()) }
+  }
+  return count
+}
+
+fn load(from: Ptr<UInt8>, at: Int, count: Int) -> String {
+  var out = String.new()
+  unsafe {
+    for i in at..at + count { out.push_byte(from.add(i).read().to_int()) }
+  }
+  return move out
+}
+
+impl window.Backend for Canvas {
+  fn inputs(mut self, timeout_ms: Int) -> Result<List<input.Input>, String> {
+    var out = List<input.Input>.new()
+    unsafe {
+      let ready = yonder_web_wait(timeout_ms)
+      for _i in 0..ready {
+        yonder_web_next(self.record, self.text, ROOM)
+        let kind = self.record.read()
+        let x = self.record.add(1).read()
+        let y = self.record.add(2).read()
+        if kind == 0 {
+          out.push(input.pointer(input.Kind.PointerDown, x, y))
+        } else if kind == 1 {
+          out.push(input.pointer(input.Kind.PointerUp, x, y))
+        } else if kind == 2 {
+          out.push(input.pointer(input.Kind.PointerMove, x, y))
+        } else if kind == 3 {
+          out.push(input.wheel(x, y, self.record.add(3).read()))
+        } else if kind == 4 {
+          let held = self.record.add(4).read()
+          let name_length = self.record.add(5).read()
+          var event = input.key(load(self.text, 0, name_length), load(self.text, name_length, self.record.add(6).read()))
+          event.ctrl = held % 2 == 1
+          event.alt = held / 2 % 2 == 1
+          event.shift = held / 4 % 2 == 1
+          out.push(move event)
+        } else if kind == 5 {
+          out.push(input.event(input.Kind.FocusLost))
+        } else if kind == 6 {
+          out.push(input.event(input.Kind.Expose))
+        } else if kind == 7 {
+          out.push(input.event(input.Kind.Close))
+        } else if kind == 8 {
+          out.push(input.pointer(input.Kind.Secondary, x, y))
+        }
+      }
+    }
+    return Ok(move out)
+  }
+
+  fn show(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String> {
+    send(surface, self.pixels, under, 0, 0, self.width, self.height)
+    return Ok(0)
+  }
+
+  fn show_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> {
+    send(surface, self.pixels, under, x, y, w, h)
+    return Ok(0)
+  }
+
+  // a page may read the clipboard only as the user pastes
+  fn read_clipboard(mut self) -> Result<String, String> {
+    var count = 0
+    unsafe { count = yonder_web_pasted(self.text, ROOM) }
+    return Ok(load(self.text, 0, count))
+  }
+
+  fn write_clipboard(mut self, text: view String) -> Result<Int, String> {
+    let count = store(text, self.text)
+    unsafe { yonder_web_copy(self.text, count) }
+    return Ok(0)
+  }
+}
+
+/// `window.options`.
+pub fn options(title: view String, width: Int, height: Int) -> window.Options {
+  return window.options(title, width, height)
+}
+
+/// Run `state` in the canvas of the page until the program goes back from its first route or the page closes it.
+pub fn run<S: ui.StatefulWidget>(state: mut S, config: view window.Options) -> Result<Int, String> {
+  let width = math.clamp(config.width, 1, 4096)
+  let height = math.clamp(config.height, 1, 4096)
+  unsafe {
+    var canvas = Canvas { width: width, height: height, pixels: Ptr<UInt8>.alloc(width * height * 4),
+      text: Ptr<UInt8>.alloc(ROOM), record: Ptr<Int>.alloc(RECORD) }
+    let title_length = store(config.title, canvas.text)
+    yonder_web_open(width, height, canvas.text, title_length)
+    let result = window.run_on(canvas, state, config)
+    canvas.pixels.free()
+    canvas.text.free()
+    canvas.record.free()
+    return result
+  }
+}

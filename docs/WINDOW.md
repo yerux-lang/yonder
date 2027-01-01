@@ -71,6 +71,27 @@ system whose only Chinese font has PostScript outlines, such as Noto Sans CJK, s
 font takes some 20 MiB of memory. A program with its own loop and font calls `window.cover(host, face, have)`, and one
 that draws text itself `typeface.cover(face, have, text)`.
 
+## In a web page (experimental)
+
+`yonder.window_web` is `window.run` in a browser: the same scene, options and loop, painted into a canvas. A program
+writes `import window_web as window`; `tools/web_build.sh` does that and builds the page with a yerux that has
+`--target wasm32-web`:
+
+```bash
+YERUX_LOADER=../yerux/tools/wasm/yerux.mjs tools/web_build.sh tools/window_demo.yx /tmp/site
+python3 web/serve.py /tmp/site
+node tools/web_check.mjs /tmp/site   # drives it in a headless Chromium
+```
+
+The module runs in a worker, which waits for input in the loop as a desktop program does, and the page paints what it
+sends. That needs memory shared between the two, so the server has to answer with `Cross-Origin-Opener-Policy:
+same-origin` and `Cross-Origin-Embedder-Policy: require-corp`; `web/serve.py` does. What the program prints goes to the
+console and under the canvas.
+
+The canvas has the size of the options. Ctrl and Command are the same modifier; Ctrl+V pastes what the browser gives,
+and copying writes to the browser's clipboard where it allows it. Not there yet: composed input and on-screen keyboards
+(a canvas is not a text field), accessibility, touch gestures, and screens denser than one pixel to a pixel.
+
 ## Own event loop
 
 `window.host(state, config)` is the same scene without a display: feed it `input.Input` values with `handle`, call

@@ -770,3 +770,44 @@ test "a finger taps although it trembles, drags a list to scroll it, and goes ba
   scene.handle(state, input.key("Back", ""))
   assert(scene.closed)
 }
+
+test "a list let go while moving coasts on, and a finger stops it" {
+  var state = Feed { offset: 0, taps: 0 }
+  var config = window.options("t", 320, 240)
+  config.touch = true
+  var scene = window.host(state, config)
+  // 16 pixels up at every tick: a row each
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 40, 72))
+  for i in 1..4 {
+    scene.handle(state, input.pointer(input.Kind.PointerMove, 40, 72 - 16 * i))
+    scene.tick(state)
+  }
+  scene.handle(state, input.pointer(input.Kind.PointerUp, 40, 24))
+  let dragged = state.offset
+  assert(dragged == 3)
+  for _ in 0..4 { scene.tick(state) }
+  assert(state.offset > dragged)
+  // six rows are as far as this list goes, and it stops there
+  for _ in 0..80 { scene.tick(state) }
+  assert(state.offset == 6 && scene.finger.coast == 0)
+  // down again, and a touch stops it without tapping
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 40, 24))
+  for i in 1..4 {
+    scene.handle(state, input.pointer(input.Kind.PointerMove, 40, 24 + 16 * i))
+    scene.tick(state)
+  }
+  scene.handle(state, input.pointer(input.Kind.PointerUp, 40, 72))
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 12, 15))
+  let stopped = state.offset
+  scene.handle(state, input.pointer(input.Kind.PointerUp, 12, 15))
+  for _ in 0..40 { scene.tick(state) }
+  assert(state.offset == stopped && state.taps == 0)
+  // a finger that rests before it is lifted leaves the list still
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 40, 40))
+  scene.handle(state, input.pointer(input.Kind.PointerMove, 40, 72))
+  for _ in 0..12 { scene.tick(state) }
+  scene.handle(state, input.pointer(input.Kind.PointerUp, 40, 72))
+  let rested = state.offset
+  for _ in 0..40 { scene.tick(state) }
+  assert(state.offset == rested)
+}

@@ -17,7 +17,8 @@ import yonder as ui
 
 /// Window settings. `width` and `height` are pixels; a widget cell is `unit` by twice `unit` pixels, 8 by 16 unless a
 /// dense screen asks for more. With `touch` the pointer is a finger: it has to travel a cell's width before it drags,
-/// so that a tap that trembles is still a tap, and a drag up or down that starts on a text field scrolls what holds it.
+/// so that a tap that trembles is still a tap, a drag up or down that starts on a text field scrolls what holds it, and
+/// a list that is let go while moving coasts on, slower at every `tick`.
 pub struct Options { title: String, width: Int, height: Int, dark: Bool, chords: shortcuts.Shortcuts, unit: Int, touch: Bool }
 
 pub fn options(title: view String, width: Int, height: Int) -> Options {
@@ -27,8 +28,10 @@ pub fn options(title: view String, width: Int, height: Int) -> Options {
 /// The scene of a running window and its input routing. It needs no display, so tests can drive it directly.
 pub struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool, text: Editing, unit: Int, finger: Finger }
 
-// where a finger went down, and whether it has moved since
-struct Finger { touch: Bool, x: Int, y: Int, moved: Bool }
+// Where a finger went down and whether it has moved since; `at` is where it is. `speed` is how far it goes in a tick,
+// in 16ths of a pixel, and `coast` what of that is left after it was lifted from a list, whose `rest` pixels do not yet
+// make a row.
+struct Finger { touch: Bool, x: Int, y: Int, moved: Bool, at: Int, last: Int, speed: Int, coast: Int, rest: Int }
 
 /// The caret and selection of the focused text field, and the clipboard of the host. `editor` holds byte offsets
 /// into the field's text, `left` the number of characters scrolled out of the field on the left.
@@ -180,7 +183,7 @@ pub fn host<S: ui.StatefulWidget>(state: view S, config: view Options) -> Host {
   let nav = ui.navigator("home")
   let unit = math.clamp(config.unit, 1, 64)
   let screen = ui.tree(state.build(nav), columns(config.width, unit), rows(config.height, unit))
-  return Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false, text: editing(), unit: unit, finger: Finger { touch: config.touch, x: 0, y: 0, moved: false } }
+  return Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false, text: editing(), unit: unit, finger: Finger { touch: config.touch, x: 0, y: 0, moved: false, at: 0, last: 0, speed: 0, coast: 0, rest: 0 } }
 }
 
 fn chord_of(event: view input.Input) -> String {
@@ -482,7 +485,15 @@ impl Host {
         self.finger.x = event.x
         self.finger.y = event.y
         self.finger.moved = false
+        self.finger.at = event.y
+        self.finger.last = event.y
+        self.finger.speed = 0
+        // a finger on a coasting list stops it, and presses nothing
+        let stopped = self.finger.coast != 0
+        self.finger.coast = 0
+        if stopped { self.finger.moved = true }
         self.screen.pointer_down(cell(event.x, self.unit), cell(event.y, 2 * self.unit))
+        if stopped { self.screen.pressed = 0 }
         self.dirty = true
         // a press on a text field focuses it at once, so that dragging from there selects
         if find_field(self.screen.render, self.screen.pressed, 0, 0, self.screen.render.bounds).is_some() {
@@ -493,6 +504,7 @@ impl Host {
         }
       }
       input.Kind.PointerMove => {
+        self.finger.at = event.y
         let across = math.abs(event.x - self.finger.x)
         let down = math.abs(event.y - self.finger.y)
         if self.held && self.finger.touch && !self.finger.moved {
@@ -520,6 +532,12 @@ impl Host {
           self.screen.pointer_cancel()
         } else if self.held {
           self.held = false
+          // a list that was being dragged goes on by itself
+          if self.finger.touch && self.finger.moved && self.screen.scroll_target != 0 && self.screen.range_target == 0
+            && math.abs(self.finger.speed) >= 8 * self.unit {
+            self.finger.coast = self.finger.speed
+            self.finger.rest = 0
+          }
           let outcome = self.screen.pointer_up(cell(x, self.unit), cell(y, 2 * self.unit))
           self.apply(state, move outcome)
           self.dirty = true
@@ -616,8 +634,32 @@ impl Host {
     }
   }
 
-  /// Advance route and model animation by one tick.
+  // The speed of a held finger, and the rows that a lifted one still scrolls.
+  fn coast<S: ui.StatefulWidget>(mut self, state: mut S) {
+    if !self.finger.touch { return }
+    if self.held {
+      // half of it is the past, so that one late event does not decide
+      self.finger.speed = (self.finger.speed + (self.finger.at - self.finger.last) * 16) / 2
+      self.finger.last = self.finger.at
+      return
+    }
+    if self.finger.coast == 0 { return }
+    self.finger.rest = self.finger.rest + self.finger.coast / 16
+    let rows = self.finger.rest / (2 * self.unit)
+    self.finger.coast = self.finger.coast * 15 / 16
+    if math.abs(self.finger.coast) < 16 { self.finger.coast = 0 }
+    if rows == 0 { return }
+    self.finger.rest = self.finger.rest - rows * 2 * self.unit
+    match self.screen.wheel(cell(self.finger.x, self.unit), cell(self.finger.y, 2 * self.unit), 0 - rows) {
+      Some(event) => { self.apply(state, Some(move event)) }
+      // the end of the list
+      None => { self.finger.coast = 0 }
+    }
+  }
+
+  /// Advance route and model animation by one tick, and a list that coasts.
   fn tick<S: ui.StatefulWidget>(mut self, state: mut S) {
+    self.coast(state)
     let sliding = self.nav.step_route()
     let changed = state.tick()
     if sliding || changed { self.rebuild(state) }

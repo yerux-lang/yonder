@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Drives tools/window_demo.yx, built for Android, on a running emulator with touches and keys, and reads the screen and
-# the log. Build the package with a yerux that has `--target android-arm64` and the scripts of its repository:
+# the log. The keys of the on screen keyboard are tapped where the one of a Google APIs image puts them. Build the package with a yerux that has `--target android-arm64` and the scripts of its repository:
 #   sed 's/^import window$/import window_android as window/' tools/window_demo.yx > tools/demo_android.yx
 #   yerux build tools/demo_android.yx --target android-arm64 -o libyerux.so && rm tools/demo_android.yx
 #   YERUX/tools/android_apk.sh libyerux.so demo.apk
@@ -36,9 +36,10 @@ d=open(sys.argv[1],"rb").read(); w=struct.unpack_from("<I",d)[0]; at=16+4*(int(s
 print("%d,%d,%d" % tuple(d[at:at+3]))' "$raw" "$@"
 }
 start() { adb shell am start -W -n "$id/android.app.NativeActivity" | grep -E '^Status:' | tr -d '\r'; sleep 6; }
+keyboard() { sleep 2; adb shell dumpsys input_method | grep -o 'mInputShown=[a-z]*' | head -1 | cut -d= -f2; }
 resumed() { adb shell dumpsys activity activities | grep -cE "ResumedActivity.*$id/" | sed 's/^[1-9].*/yes/; s/^0$/no/'; }
 
-adb shell 'wm size 720x1600; wm density 320; settings put system accelerometer_rotation 0; settings put system user_rotation 0' >/dev/null
+adb shell 'wm size 720x1600; wm density 320; settings put secure show_ime_with_hard_keyboard 1; settings put system accelerometer_rotation 0; settings put system user_rotation 0' >/dev/null
 for attempt in 1 2 3; do
   adb install -r "$apk" >/dev/null && break
   [[ $attempt == 3 ]] && exit 1
@@ -57,9 +58,30 @@ tap 100 $((top + 80))
 sleep 1
 adb shell input text Ab
 expect typing "$(said)" 'name=A name=Ab'
+expect 'a tap on a field brings the keyboard' "$(keyboard)" true
+tap 400 1207 # h
+sleep 1
+tap 682 1078 # backspace
+expect 'the keys of the on screen keyboard' "$(said)" 'name=Abh name=Ab'
+capture 2-keyboard
+# an accent of a plugged keyboard: Alt+E and then E
+adb shell input keycombination 57 33
+adb shell input keyevent 33
+sleep 1
+adb shell input keyevent 67
+expect 'an accent and its letter' "$(said)" 'name=Abé name=Ab'
+# select all and copy
+adb shell input keycombination 113 29
+adb shell input keycombination 113 31
+adb shell input keyevent KEYCODE_BACK
+expect 'back puts the keyboard away' "$(keyboard) $(resumed)" 'false yes'
+said 0 >/dev/null
 adb shell input swipe 100 $((top + 298)) 100 $((top + 198)) 600
 expect 'a finger drags the list' "$(said)" 'list=1 list=2 list=3'
 capture 2-used
+adb shell input swipe 100 $((top + 298)) 100 $((top + 198)) 120
+rows=$(said 5 | tr ' ' '\n' | tail -1)
+expect 'a list let go while moving coasts on' "$(( ${rows#list=} >= 8 ))" 1
 adb shell input keyevent KEYCODE_HOME
 sleep 3
 expect 'back from the home screen' "$(start)" 'Status: ok'
@@ -73,6 +95,15 @@ pid=$(adb shell pidof "$id" | tr -d '\r')
 expect 'started again' "$(start)" 'Status: ok'
 capture 4-again
 expect 'main runs again in the same process' "$(button) $(adb shell pidof "$id" | tr -d '\r')" "$top $pid"
+# what the run before copied is on the clipboard of the system
+said 0 >/dev/null
+tap 100 $((top + 80))
+sleep 1
+adb shell input keycombination 113 50
+expect 'paste from the clipboard of the system' "$(said)" 'name=Ab'
+expect 'the keyboard again' "$(keyboard)" true
+adb shell input keyevent KEYCODE_BACK
+sleep 2
 adb shell settings put system user_rotation 1
 sleep 6
 capture 5-landscape

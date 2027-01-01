@@ -798,7 +798,7 @@ impl Host {
       self.dirty = true
       return
     }
-    // Escape and Back close an open menu, popover or alert dialog before they leave the route
+    // Escape and Back close an open menu, popover or dialog before they leave the route
     if event.key.eq("Escape") {
       let dismissed = self.screen.dismiss()
       if dismissed.is_some() { self.apply(state, move dismissed) } else if self.nav.pop() { self.rebuild(state) }

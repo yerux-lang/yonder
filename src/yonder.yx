@@ -579,7 +579,12 @@ pub fn table(headers: view List<String>, rows: view List<List<String>>) -> Widge
 pub fn dialog(theme: Theme, background: Widget, title: view String, body: Widget, dismiss: view String, opened: Bool) -> Widget {
   var layers = List<Widget>.new()
   layers.push(move background)
-  if !opened { return widget(Kind.Modal, move layers) }
+  // the action is there closed too, so that the screen behind is the same element either way
+  if !opened {
+    var closed = widget(Kind.Modal, move layers)
+    closed.action = dismiss.clone()
+    return move closed
+  }
   var content = List<Widget>.new()
   content.push(colored_text(title, theme.primary))
   content.push(move body)
@@ -589,6 +594,7 @@ pub fn dialog(theme: Theme, background: Widget, title: view String, body: Widget
   var result = widget(Kind.Modal, move layers)
   result.role = Role.Dialog
   result.label = title.clone()
+  result.action = dismiss.clone()
   return move result
 }
 
@@ -1374,7 +1380,8 @@ fn layout_popover(w: view Widget, e: view Element, c: BoxConstraints) -> RenderO
   return render_box(w, e.id, size, move children)
 }
 
-// The action that closes the topmost open popover or dismissable dialog that takes input.
+// The action that closes the topmost open popover or dialog that takes input: the barrier of a popover, or the action
+// a modal panel keeps for it.
 fn popover_dismiss(node: view RenderObject) -> Option<String> {
   var i = node.children.len()
   while i > first_active_child(node) {
@@ -1385,8 +1392,9 @@ fn popover_dismiss(node: view RenderObject) -> Option<String> {
   if node.kind == Kind.Popover && node.children.len() > 1 && !node.children.at(1).action.is_empty() {
     return Some(node.children.at(1).action.clone())
   }
-  // a dialog says what its own dismissal is, such as the answer that cancels
-  if node.kind == Kind.Modal && node.children.len() > 1 { return node.value.clone() }
+  if node.kind == Kind.Modal && node.children.len() > 1 && !node.action.is_empty() {
+    return Some(node.action.clone())
+  }
   return None
 }
 
@@ -1836,9 +1844,9 @@ impl Tree {
     return self.target(id)
   }
 
-  /// The tap that closes what floats on top: the dismiss action of the open popover, as a press outside its panel
-  /// gives, or the cancel action of an alert dialog. None when nothing that can be dismissed is open. A host calls it
-  /// for the Escape key.
+  /// The tap of the action that closes what is open over the screen: the dismiss action of a popover, as a press
+  /// outside its panel gives, or the close or cancel action of a dialog. None when nothing that can be dismissed is
+  /// open. A host calls it for the Escape key.
   fn dismiss(view self) -> Option<Event> {
     return popover_dismiss(self.render).map(|action| Event { kind: EventKind.Tap, action: move action, value: String.new() })
   }

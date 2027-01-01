@@ -947,18 +947,36 @@ test "Escape and Back close an open popover before they leave" {
   }
 }
 
-struct Asking { open: Bool, cancelled: Int }
+struct Asking { open: Bool, said: String }
 
 impl ui.StatefulWidget for Asking {
   fn build(view self, nav: view ui.Navigator) -> ui.Widget {
-    return components.alert_dialog(ui.material(), ui.text("behind"), "Delete?", "Sure?", "No", "no", "Yes", "yes", true, self.open)
+    let theme = ui.material()
+    var behind = ui.elevated_button(theme, "Delete", "ask")
+    return components.alert_dialog(theme, move behind, "Delete", "Sure?", "No", "no", "Yes", "yes", true, self.open)
   }
 
   fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
-    if event.action.eq("no") {
-      self.open = false
-      self.cancelled = self.cancelled + 1
-    }
+    self.said.push_str(event.action)
+    self.open = false
+  }
+
+  fn tick(mut self) -> Bool { return false }
+}
+
+struct Panels { dialog: Bool, sheet: Bool, said: String }
+
+impl ui.StatefulWidget for Panels {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let theme = ui.material()
+    let shown = ui.dialog(theme, ui.text("behind"), "Paused", ui.text("body"), "close", self.dialog)
+    return components.bottom_panel(theme, move shown, "Sheet", ui.text("more"), "shut", self.sheet)
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    self.said.push_str(event.action)
+    if event.action.eq("close") { self.dialog = false }
+    if event.action.eq("shut") { self.sheet = false }
   }
 
   fn tick(mut self) -> Bool { return false }
@@ -966,11 +984,22 @@ impl ui.StatefulWidget for Asking {
 
 test "Escape and Back cancel an alert dialog before they leave" {
   for name in ["Escape", "Back"] {
-    var state = Asking { open: true, cancelled: 0 }
-    var scene = window.host(state, window.options("t", 640, 320))
+    var state = Asking { open: true, said: String.new() }
+    var scene = window.host(state, window.options("t", 320, 240))
     scene.handle(state, input.key(name, ""))
-    assert(!state.open && state.cancelled == 1 && !scene.closed)
+    assert(!state.open && state.said.eq("no") && !scene.closed)
     scene.handle(state, input.key(name, ""))
-    assert(state.cancelled == 1 && scene.closed == (name == "Back"))
+    assert(state.said.eq("no") && scene.closed == (name == "Back"))
   }
+}
+
+test "Escape closes the dialog on top first" {
+  var state = Panels { dialog: true, sheet: true, said: String.new() }
+  var scene = window.host(state, window.options("t", 320, 240))
+  scene.handle(state, input.key("Escape", ""))
+  assert(state.said.eq("shut") && state.dialog && !state.sheet)
+  scene.handle(state, input.key("Escape", ""))
+  assert(state.said.eq("shutclose") && !state.dialog)
+  scene.handle(state, input.key("Escape", ""))
+  assert(state.said.eq("shutclose"))
 }

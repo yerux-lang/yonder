@@ -34,8 +34,8 @@ Linux and the headless parts build as before.
 - `components.data_table`: rows chosen by a press, sortable headers that stay while the rows scroll, and a menu
   button for each row.
 - `components.expansion_tile`: a section that opens and closes under its header.
-- In `yonder.window`, Escape and `Back` close an open menu or popover, and cancel an alert dialog, before they leave
-  the route.
+- In `yonder.window`, Escape and `Back` close an open menu, popover or dialog before they leave the route. In
+  `alert_dialog` they answer as the button that cancels.
 - The menus, the dropdown, the menu bar, the alert dialog, the data table, the navigation rail and the expansion tile
   are drawn after Material 3: rounded cards with a thin border and a shadow, separators and dividers as lines, arrows
   and dots as shapes, rows two cells high. `ui.Decor` says how a fill is drawn, `ui.decorated` puts one behind a

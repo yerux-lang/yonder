@@ -236,7 +236,9 @@ pub fn bottom_panel(theme: ui.Theme, background: ui.Widget, heading: view String
   children.push(ui.elevated_button(theme, "Close", close))
   let panel = ui.container(theme.surface, ui.padding(1, ui.column(move children, 1)))
   let accessible = ui.semantic(ui.Role.Dialog, heading, move panel)
-  return ui.modal_panel(move background, ui.align(ui.Alignment.Center, ui.Alignment.End, move accessible), open)
+  var result = ui.modal_panel(move background, ui.align(ui.Alignment.Center, ui.Alignment.End, move accessible), open)
+  result.action = close.clone()
+  return move result
 }
 
 /// Show a noninteractive inline tooltip below its content when the host requests it.
@@ -259,7 +261,9 @@ pub fn context_panel(theme: ui.Theme, background: ui.Widget, options: view List<
   let dialog = ui.semantic(ui.Role.Dialog, "Context menu", ui.container(theme.surface, ui.column(move items, 0)))
   var layers = List<ui.Widget>.new()
   layers.push(ui.anchored(ui.Edges { left: x, top: y, right: -1, bottom: -1 }, move dialog))
-  return ui.modal_panel(move background, ui.stack(move layers), open)
+  var result = ui.modal_panel(move background, ui.stack(move layers), open)
+  result.action = close.clone()
+  return move result
 }
 
 /// Current and completed steps can be revisited. Applications own the validation gate.
@@ -318,8 +322,8 @@ pub fn alert_dialog(theme: ui.Theme, background: ui.Widget, title: view String, 
   shade.scrim = true
   let centred = ui.align(ui.Alignment.Center, ui.Alignment.Center, move panel)
   var result = ui.modal_panel(move background, ui.decorated(ui.Ink.Clear, shade, move centred), open)
-  // Escape and Back answer as the button that cancels
-  result.value = Some(cancel.clone())
+  // Escape answers as the button that cancels
+  result.action = cancel.clone()
   return move result
 }
 

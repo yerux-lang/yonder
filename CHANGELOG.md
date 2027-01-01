@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `yonder.win32` draws while a border or the title bar is dragged (`poll_live`, `window.Backend.inputs_live`). It now
+  needs a Yerux newer than 3.16.0.
 - X11: `set_clipboard` returns once the server has the window as the owner. Another program that asked right after could
   find no owner.
 

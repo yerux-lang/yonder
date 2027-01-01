@@ -16,7 +16,7 @@ match window.run(state, config) {
 }
 ```
 
-On Windows the program is the same but for the import, which needs Yerux 3.14.0 or newer:
+On Windows the program is the same but for the import, which needs a Yerux newer than 3.16.0:
 
 ```yerux
 import yonder.window_win32 as window
@@ -203,8 +203,13 @@ not report drops.
 `present_crop`, `poll_devices`, `resize`, `move_to`, `set_decorated`, `wait` and `set_title`, with the same `input.DeviceEvent` values, so a program picks the module for its system and the rest of
 its code is shared. `code` is the X key code of the physical key on both, and `key` the same names (the X module calls
 the right Alt key of some layouts `AltGr`; here it is `AltRight`, and AltGr also reports Control, as Windows sends it).
-A program that imports it builds for Windows only, with a compiler that imports system DLLs (Yerux
-3.14.0 or newer).
+A program that imports it builds for Windows only, with a compiler that has callbacks on Windows and `std.callback`
+(newer than Yerux 3.16.0).
+
+While a border or the title bar is dragged, Windows runs a loop of its own. The window's procedure, a Yerux function,
+draws from inside it: `window.run` shows the scene at each new size and keeps its timers going, and a program with its
+own loop uses `poll_live` instead of `poll_devices`. Where Windows drags only an outline (the setting "show window
+contents while dragging" off, as Windows Server has it), the new size is drawn when the button is released.
 
 A program built for Windows is a console program: started from a shortcut, Win+R or Explorer it gets an empty console
 window beside its own. `leave_console`, called before a window is opened, starts the program again without one and

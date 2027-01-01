@@ -2,10 +2,11 @@
 // `poll_devices`, `resize`), over user32 and gdi32. Nothing imports this module unless a program asks for it, and a
 // program that does builds for Windows only.
 //
-// There are no callbacks: the window's procedure is DefWindowProcW, and input is read from the message queue before it
-// is dispatched. While the user drags a border or the title bar Windows runs a loop of its own inside the dispatch, so
-// `poll_devices` returns when the button is released. A window belongs to the thread that opened it.
+// Input is read from the message queue before it is dispatched; the window's procedure, a Yerux function, only draws.
+// While the user drags a border or the title bar Windows runs a loop of its own inside the dispatch, so `poll_devices`
+// returns when the button is released: `poll_live` draws meanwhile. A window belongs to the thread that opened it.
 import input
+import std.callback as callback
 import std.env
 import std.process
 import std.time
@@ -20,7 +21,10 @@ link "shell32.dll"
 extern "C" {
   fn GetModuleHandleW(name: Ptr<UInt8>) -> Ptr<UInt8>
   fn GetModuleHandleA(name: Text) -> Ptr<UInt8>
-  fn GetProcAddress(module: Ptr<UInt8>, name: Text) -> Ptr<UInt8>
+  fn DefWindowProcW(window: Ptr<UInt8>, message: UInt32, first: Int, second: Int) -> Int
+  fn GetWindowLongPtrW(window: Ptr<UInt8>, index: Int32) -> Int
+  fn SetTimer(window: Ptr<UInt8>, id: Int, milliseconds: UInt32, procedure: Ptr<UInt8>) -> Int
+  fn KillTimer(window: Ptr<UInt8>, id: Int) -> Int32
   fn SetProcessDPIAware() -> Int32
   fn GetConsoleProcessList(processes: Ptr<UInt8>, count: UInt32) -> UInt32
   fn LoadCursorW(instance: Ptr<UInt8>, name: Ptr<UInt8>) -> Ptr<UInt8>
@@ -68,6 +72,12 @@ extern "C" {
   fn DragFinish(drop: Ptr<UInt8>)
 }
 
+const WM_SIZE: Int = 5
+const WM_TIMER: Int = 275
+const WM_ENTERSIZEMOVE: Int = 561
+const WM_EXITSIZEMOVE: Int = 562
+// the timer that draws while Windows holds the loop
+const LIVE_TIMER: Int = 1
 const WM_CLOSE: Int = 16
 const WM_PAINT: Int = 15
 const WM_NCLBUTTONDOWN: Int = 161
@@ -343,6 +353,29 @@ pub fn leave_console() -> Result<Bool, String> {
   }
 }
 
+// The procedure of every window of this module. `poll_live` leaves the closure that draws a frame in the window's user
+// data (GWLP_USERDATA, -21) while it dispatches a message: Windows calls here from the loop it runs while a border or
+// the title bar is dragged. The closure is taken out while it runs, so a message that drawing causes does not run it.
+extern "C" fn window_procedure(window: Ptr<UInt8>, message: UInt32, first: Int, second: Int) -> Int {
+  let kind = message.to_int()
+  unsafe {
+    if kind == WM_ENTERSIZEMOVE { let _started = SetTimer(window, LIVE_TIMER, 16u32, Ptr<UInt8>.null()) }
+    if kind == WM_EXITSIZEMOVE { let _stopped = KillTimer(window, LIVE_TIMER) }
+    let ours = kind == WM_TIMER && first == LIVE_TIMER
+    if kind == WM_SIZE || ours {
+      let index = (0 - 21).to_int32()
+      let lent = GetWindowLongPtrW(window, index)
+      if lent != 0 {
+        let _taken = SetWindowLongPtrW(window, index, 0)
+        callback.call(Ptr<UInt8>.from_addr(lent), 0)
+        let _back = SetWindowLongPtrW(window, index, lent)
+      }
+    }
+    if ours { return 0 }
+    return DefWindowProcW(window, message, first, second)
+  }
+}
+
 /// Open a window whose inside is `width` by `height` pixels.
 pub fn open(title: view String, width: Int, height: Int) -> Result<Window, String> {
   return open_styled(title, width, height, STYLE)
@@ -418,10 +451,10 @@ fn open_styled(title: view String, width: Int, height: Int, style: Int) -> Resul
     let _aware = SetProcessDPIAware()
     let none = Ptr<UInt8>.null()
     let instance = GetModuleHandleW(none)
-    let procedure = GetProcAddress(GetModuleHandleA("user32.dll"), "DefWindowProcW")
     let class_name = wide("YonderWindow")
     let definition = zeroed(80)
     put(definition, 0, 4, 80)
+    let procedure: Ptr<UInt8> = window_procedure
     put(definition, 8, 8, procedure.addr())
     put(definition, 24, 8, instance.addr())
     // IDC_ARROW
@@ -717,7 +750,53 @@ impl Window {
   }
 
   // One message of the queue: the events it means, then Windows' own handling of it.
-  fn handle_message(mut self, message: Ptr<UInt8>) {
+  // A frame while Windows holds the loop: at the new size while a border is dragged, and for the timers of the
+  // program while the window is moved.
+  fn live_frame(mut self, under: Int, draw: view fn(Int, Int, view fn(view yolk.Surface))) {
+    if self.gone { return }
+    var width = 0
+    var height = 0
+    unsafe {
+      let rect = zeroed(16)
+      if GetClientRect(Ptr<UInt8>.from_addr(self.handle), rect) != 0 {
+        width = signed32(get(rect, 8, 4))
+        height = signed32(get(rect, 12, 4))
+      }
+      rect.free()
+    }
+    // minimised
+    if width < 1 || height < 1 { return }
+    let old_width = self.width
+    let old_height = self.height
+    self.width = width
+    self.height = height
+    var shown = false
+    draw(width, height, |surface: view yolk.Surface| {
+      let _presented = self.present(surface, under)
+      shown = true
+    })
+    // nothing drew it: `look` reports the new size when Windows returns
+    if !shown {
+      self.width = old_width
+      self.height = old_height
+    }
+  }
+
+  // `DispatchMessageW`, which does not return while a border or the title bar is dragged
+  fn dispatch(mut self, message: Ptr<UInt8>, under: Int, draw: view fn(Int, Int, view fn(view yolk.Surface))) {
+    let handle = self.handle
+    callback.lend(|_value: Int| { self.live_frame(under, draw) }, |lent: Ptr<UInt8>| {
+      unsafe {
+        let window = Ptr<UInt8>.from_addr(handle)
+        let index = (0 - 21).to_int32()
+        let _set = SetWindowLongPtrW(window, index, lent.addr())
+        let _result = DispatchMessageW(message)
+        let _cleared = SetWindowLongPtrW(window, index, 0)
+      }
+    })
+  }
+
+  fn handle_message(mut self, message: Ptr<UInt8>, under: Int, draw: view fn(Int, Int, view fn(view yolk.Surface))) {
     let kind = get(message, 8, 4)
     let first = get(message, 16, 8)
     let second = get(message, 24, 8)
@@ -775,7 +854,7 @@ impl Window {
       } else if kind == WM_PAINT {
         self.devices.push(input.device(input.Action.Expose))
       }
-      let _result = DispatchMessageW(copy)
+      self.dispatch(copy, under, draw)
       copy.free()
     }
   }
@@ -877,6 +956,15 @@ impl Window {
 
   /// Wait up to `timeout_ms` for input and return everything pending, oldest first: the events of `x11.poll_devices`.
   fn poll_devices(mut self, timeout_ms: Int) -> Result<List<input.DeviceEvent>, String> {
+    // nothing draws while Windows holds the loop: the new size is reported when the button is released
+    return self.poll_live(timeout_ms, 0, |_width: Int, _height: Int, _show: view fn(view yolk.Surface)| {})
+  }
+
+  /// `poll_devices` for a program that draws while a border or the title bar is dragged: `draw(width, height, show)`
+  /// is run for each new size, and about 60 times a second while the button is held, and hands the whole frame to
+  /// `show`, over the color `under` (0xRRGGBB).
+  fn poll_live(mut self, timeout_ms: Int, under: Int,
+      draw: view fn(Int, Int, view fn(view yolk.Surface))) -> Result<List<input.DeviceEvent>, String> {
     let message = zeroed(48)
     unsafe {
       let window = Ptr<UInt8>.from_addr(self.handle)
@@ -886,7 +974,7 @@ impl Window {
       if wait > 0 { let _woke = MsgWaitForMultipleObjectsEx(0u32, Ptr<UInt8>.null(), wait.to_uint32(), 1279u32, 4u32) }
       var taken = 0
       while taken < 512 && !self.gone && PeekMessageW(message, window, 0u32, 0u32, 1u32) != 0 {
-        self.handle_message(message)
+        self.handle_message(message, under, draw)
         taken = taken + 1
       }
       if !self.gone { self.look() }

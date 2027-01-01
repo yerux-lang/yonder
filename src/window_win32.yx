@@ -9,7 +9,12 @@ import yonder as ui
 
 impl window.Backend for win32.Window {
   fn inputs(mut self, timeout_ms: Int) -> Result<List<input.Input>, String> {
-    let events = self.poll_devices(timeout_ms)?
+    return self.inputs_live(timeout_ms, 0, |_width: Int, _height: Int, _show: view fn(view yolk.Surface)| {})
+  }
+
+  fn inputs_live(mut self, timeout_ms: Int, under: Int,
+      draw: view fn(Int, Int, view fn(view yolk.Surface))) -> Result<List<input.Input>, String> {
+    let events = self.poll_live(timeout_ms, under, draw)?
     var out = List<input.Input>.new()
     for i in 0..events.len() {
       match window.from_device(events.at(i)) {

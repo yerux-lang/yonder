@@ -798,13 +798,17 @@ impl Host {
       self.dirty = true
       return
     }
+    // Escape and Back close an open menu or popover before they leave the route
     if event.key.eq("Escape") {
-      if self.nav.pop() { self.rebuild(state) }
+      let dismissed = self.screen.dismiss()
+      if dismissed.is_some() { self.apply(state, move dismissed) } else if self.nav.pop() { self.rebuild(state) }
       return
     }
     // the back button or gesture of a phone: the route before, and with none the program ends
     if event.key.eq("Back") {
-      if self.nav.pop() { self.rebuild(state) } else { self.closed = true }
+      let dismissed = self.screen.dismiss()
+      if dismissed.is_some() { self.apply(state, move dismissed) }
+      else if self.nav.pop() { self.rebuild(state) } else { self.closed = true }
       return
     }
     if focused_field(self).is_some() {

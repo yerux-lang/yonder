@@ -34,6 +34,7 @@ Linux and the headless parts build as before.
 - `components.data_table`: rows chosen by a press, sortable headers that stay while the rows scroll, and a menu
   button for each row.
 - `components.expansion_tile`: a section that opens and closes under its header.
+- In `yonder.window`, Escape and `Back` close an open menu or popover before they leave the route.
 
 ## 1.16.0
 

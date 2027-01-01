@@ -20,8 +20,10 @@ yerux build --native tools/window_demo.yx -o "$temp/window-demo"
 yerux build --native tools/device_demo.yx -o "$temp/device-demo"
 yerux build --native tools/clipboard_demo.yx -o "$temp/clipboard-demo"
 yerux build --native tools/windows_demo.yx -o "$temp/windows-demo"
+yerux build --native tools/menus_demo.yx -o "$temp/menus-demo"
 if command -v "${XVFB:-Xvfb}" > /dev/null; then
   timeout --kill-after=2s 90s python3 tools/window_x11_check.py "$temp/window-demo" "$temp/device-demo" "$temp/clipboard-demo" "$temp/windows-demo"
+  timeout --kill-after=2s 90s python3 tools/window_menus_check.py "$temp/menus-demo"
 else
   printf 'Xvfb not found: live window check skipped\n'
 fi
@@ -29,6 +31,7 @@ fi
 if [[ "$(printf '3.17.0\n%s\n' "$want" | sort -V | head -n 1)" == 3.17.0 ]] &&
   command -v wine > /dev/null && command -v "${XVFB:-Xvfb}" > /dev/null; then
   timeout --kill-after=5s 600s python3 tools/window_win32_check.py
+  timeout --kill-after=5s 600s python3 tools/window_menus_check.py --wine
 else
   printf 'Windows window check skipped: it needs Yerux 3.17.0, wine and Xvfb\n'
 fi

@@ -917,3 +917,31 @@ test "events that arrive together do not turn a slow drag into a fling" {
   scene.handle(state, at(input.Kind.PointerUp, 22, 3100))
   assert(scene.finger.coast != 0)
 }
+
+struct Floating { open: Bool, closed: Int }
+
+impl ui.StatefulWidget for Floating {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    return ui.popover(ui.text("behind"), "", ui.text("panel"), "close", self.open)
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    if event.action.eq("close") {
+      self.open = false
+      self.closed = self.closed + 1
+    }
+  }
+
+  fn tick(mut self) -> Bool { return false }
+}
+
+test "Escape and Back close an open popover before they leave" {
+  for name in ["Escape", "Back"] {
+    var state = Floating { open: true, closed: 0 }
+    var scene = window.host(state, window.options("t", 320, 240))
+    scene.handle(state, input.key(name, ""))
+    assert(!state.open && state.closed == 1 && !scene.closed)
+    scene.handle(state, input.key(name, ""))
+    assert(state.closed == 1 && scene.closed == (name == "Back"))
+  }
+}

@@ -1,0 +1,73 @@
+// A window with every floating menu and dialog, for tools/window_menus_check.py: each event the state receives is
+// printed.
+import components
+import controls
+import menus
+import std.env
+import std.io
+import std.text
+import window
+import yonder as ui
+
+struct Demo { bar: String, listing: Bool, mode: String, row: String, asking: Bool, done: Int }
+
+impl ui.StatefulWidget for Demo {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let theme = ui.material()
+    var modes = List<controls.Item>.new()
+    modes.push(controls.item("Fast", "fast"))
+    modes.push(controls.item("Slow", "slow"))
+    var columns = List<components.Column>.new()
+    columns.push(components.column("Name", 1))
+    var records = List<components.Record>.new()
+    for name in ["alpha", "beta"] {
+      var cells = List<String>.new()
+      cells.push(String.from(name))
+      records.push(components.record(name, move cells))
+    }
+    var rows = List<ui.Widget>.new()
+    rows.push(menus.dropdown_button(theme, "Mode", "mode", modes, self.mode))
+    rows.push(ui.elevated_button(theme, "Delete", "ask"))
+    rows.push(ui.expanded(1, components.data_table(theme, columns, records, "", -1, false, 0, "table", true)))
+    let body = ui.container(theme.surface, ui.column(move rows, 1))
+    var entries = List<menus.Entry>.new()
+    entries.push(menus.hinted(menus.entry("New", "new"), "Ctrl+N"))
+    entries.push(menus.disabled("Save"))
+    entries.push(menus.entry("Quit", "quit"))
+    var bar = List<menus.Menu>.new()
+    bar.push(menus.menu("File", move entries))
+    var screen = menus.menu_bar(theme, move body, bar, "bar", self.bar)
+    screen = menus.dropdown_menu(theme, move screen, "mode", modes, self.mode, self.listing)
+    var actions = List<menus.Entry>.new()
+    actions.push(menus.value_entry("Open", "open", self.row))
+    screen = menus.popup_menu(theme, move screen, "table:menu:{self.row}", actions, "row:close", !self.row.is_empty())
+    return components.alert_dialog(theme, move screen, "Delete", "Sure?", "No", "no", "Yes", "yes", true, self.asking)
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    let _ = io.write_stdout("{event.action}={event.value}\n")
+    let action = event.action.clone()
+    if action.eq("bar:open:File") { self.bar = String.from("File") }
+    if action.eq("bar:close") || action.eq("new") || action.eq("quit") { self.bar = String.new() }
+    if action.eq("mode:open") { self.listing = true }
+    if action.eq("mode") { self.mode = event.value.clone() }
+    if action.eq("mode") || action.eq("mode:close") { self.listing = false }
+    if action.starts_with("table:menu:") { self.row = event.value.clone() }
+    if action.eq("row:close") || action.eq("open") { self.row = String.new() }
+    if action.eq("ask") { self.asking = true }
+    if action.eq("no") || action.eq("yes") { self.asking = false }
+    if action.eq("new") { self.done = self.done + 1 }
+  }
+}
+
+fn main() {
+  var state = Demo { bar: String.new(), listing: false, mode: String.from("fast"), row: String.new(), asking: false, done: 0 }
+  let config = window.options("Yonder menus demo", 320, 240)
+  match window.run(state, config) {
+    Ok(frames) => { let _ = io.write_stdout("closed done={state.done} mode={state.mode}\n") }
+    Err(reason) => {
+      let _ = io.write_stderr("{reason}\n")
+      env.exit(1)
+    }
+  }
+}

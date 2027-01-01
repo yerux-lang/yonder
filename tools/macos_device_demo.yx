@@ -1,0 +1,75 @@
+// `tools/device_demo.yx` on macOS: a window that prints what `macos.Window.poll_devices` reports. The picture is red
+// on the left, blue on the right and green where it ends before the window does.
+import input
+import macos
+import std.env
+import std.io
+import yolk
+
+fn say(line: view String) { let _ = io.write_stdout("{line}\n") }
+
+fn held(event: view input.DeviceEvent) -> String {
+  var out = String.new()
+  if event.shift { out.push_str("S") }
+  if event.ctrl { out.push_str("C") }
+  if event.alt { out.push_str("A") }
+  if event.super_key { out.push_str("W") }
+  return move out
+}
+
+fn halves() -> Result<yolk.Surface, String> {
+  var picture = yolk.new_surface(200, 100)?
+  for at in 0..200 * 100 {
+    let left = at % 200 < 100
+    picture.pixels.set(at * 4, (if left { 255 } else { 0 }).to_uint8())
+    picture.pixels.set(at * 4 + 2, (if left { 0 } else { 255 }).to_uint8())
+    picture.pixels.set(at * 4 + 3, 255.to_uint8())
+  }
+  return Ok(move picture)
+}
+
+fn run() -> Result<Int, String> {
+  var window = macos.open("Yonder device demo", 320, 240)?
+  let picture = halves()?
+  while true {
+    let events = window.poll_devices(100)?
+    for i in 0..events.len() {
+      let event = events.at(i)
+      match event.action {
+        input.Action.PointerDown => { say("down {event.button} {event.x},{event.y} {held(event)}") }
+        input.Action.PointerUp => { say("up {event.button} {event.x},{event.y} {held(event)}") }
+        input.Action.PointerMove => {}
+        input.Action.Wheel => { say("wheel {event.rows} {event.columns} at {event.x},{event.y}") }
+        input.Action.KeyDown => {
+          say("press {event.code} {event.key} [{event.text}] repeat={event.repeat} {held(event)}")
+          if event.key.eq("c") && event.super_key { window.set_clipboard("copied by yonder ñ")? }
+          if event.key.eq("v") && event.super_key { say("clipboard {window.clipboard()?}") }
+        }
+        input.Action.KeyUp => { say("release {event.code} {event.key} {held(event)}") }
+        input.Action.Resize => { say("resize {event.width} {event.height}") }
+        input.Action.Expose => { window.present(picture, 0x00ff00)? }
+        input.Action.FocusGained => {
+          say("focus")
+          window.present(picture, 0x00ff00)?
+        }
+        input.Action.FocusLost => { say("blur") }
+        input.Action.Close => {
+          say("close")
+          return Ok(0)
+        }
+        _ => {}
+      }
+    }
+  }
+  return Ok(0)
+}
+
+fn main() {
+  match run() {
+    Ok(_) => { say("end") }
+    Err(reason) => {
+      let _ = io.write_stderr("{reason}\n")
+      env.exit(1)
+    }
+  }
+}

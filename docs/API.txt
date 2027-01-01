@@ -226,6 +226,25 @@ locale: impl Catalog.fn render(view self, build: view fn(view Catalog) -> ui.Wid
 locale: impl Catalog.fn rtl(view self) -> Bool
 locale: struct Bundle { catalogs: List<Catalog> }
 locale: struct Catalog { language: Language, phrases: Map<String, String> }
+macos: fn key_name(code: Int) -> String
+macos: fn open(title: view String, width: Int, height: Int) -> Result<Window, String>
+macos: impl Drop for Window
+macos: impl Window.fn clipboard(mut self) -> Result<String, String>
+macos: impl Window.fn handle_message(mut self, message: Ptr<UInt8>)
+macos: impl Window.fn key(mut self, message: Ptr<UInt8>, pressed: Bool, flags: Int)
+macos: impl Window.fn look(mut self)
+macos: impl Window.fn modifier(mut self, message: Ptr<UInt8>, flags: Int)
+macos: impl Window.fn native_handle(view self) -> Int
+macos: impl Window.fn picture(mut self) -> Result<Bool, String>
+macos: impl Window.fn pointer(mut self, message: Ptr<UInt8>, action: input.Action, button: Int, flags: Int)
+macos: impl Window.fn poll_devices(mut self, timeout_ms: Int) -> Result<List<input.DeviceEvent>, String>
+macos: impl Window.fn present(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String>
+macos: impl Window.fn present_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String>
+macos: impl Window.fn release_picture(mut self)
+macos: impl Window.fn set_clipboard(mut self, text: view String) -> Result<Int, String>
+macos: impl Window.fn set_title(mut self, title: view String) -> Result<Int, String>
+macos: impl Window.fn wheel(mut self, message: Ptr<UInt8>, flags: Int)
+macos: struct Window { app: Int, window: Int, content: Int, layer: Int, width: Int, height: Int, pixels: Int, context: Int, shown_width: Int, shown_height: Int, held: Int, focused: Bool, gone: Bool, turned_x: Float, turned_y: Float, devices: List<input.DeviceEvent>, }
 metrics: const SPILL: Int = 3
 metrics: fn advance(code: Int) -> Int
 metrics: fn cells(line: view String, pixels: Int, bold: Bool) -> Int
@@ -544,6 +563,8 @@ window: struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shor
 window: struct Options { title: String, width: Int, height: Int, dark: Bool, chords: shortcuts.Shortcuts }
 window: struct Retained { frame: painting.DisplayList, layers: List<yolk.Surface>, focus: Option<ui.Rect>, damage: List<ui.Rect> }
 window: trait Backend { fn inputs(mut self, timeout_ms: Int) -> Result<List<input.Input>, String> fn show(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String> fn show_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> fn read_clipboard(mut self) -> Result<String, String> fn write_clipboard(mut self, text: view String) -> Result<Int, String> }
+window_macos: fn options(title: view String, width: Int, height: Int) -> window.Options
+window_macos: fn run<S: ui.StatefulWidget>(state: mut S, config: view window.Options) -> Result<Int, String>
 window_win32: fn options(title: view String, width: Int, height: Int) -> window.Options
 window_win32: fn run<S: ui.StatefulWidget>(state: mut S, config: view window.Options) -> Result<Int, String>
 x11: fn auto_repeat(release: view List<UInt8>, press: view List<UInt8>) -> Bool

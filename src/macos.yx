@@ -1,0 +1,536 @@
+// A window of macOS for software pixels: what `yonder.win32` is on Windows. Experimental, x86-64 only, and it needs a
+// Yerux that can name the symbol of an `extern` function. docs/MACOS.md says how it reaches the system: messages of
+// the object runtime, no callbacks, and no structs passed or returned by value.
+import input
+import std.math
+import yolk
+
+link "/usr/lib/libobjc.A.dylib"
+link "/System/Library/Frameworks/AppKit.framework/AppKit"
+link "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+link "/System/Library/Frameworks/QuartzCore.framework/QuartzCore"
+
+extern "C" {
+  fn objc_getClass(name: Text) -> Ptr<UInt8>
+  fn sel_registerName(name: Text) -> Ptr<UInt8>
+  fn objc_autoreleasePoolPush() -> Ptr<UInt8>
+  fn objc_autoreleasePoolPop(pool: Ptr<UInt8>)
+
+  // one declaration for each shape of message
+  fn send(to: Ptr<UInt8>, what: Ptr<UInt8>) -> Ptr<UInt8> = "objc_msgSend"
+  fn send_int(to: Ptr<UInt8>, what: Ptr<UInt8>) -> Int = "objc_msgSend"
+  fn send_flag(to: Ptr<UInt8>, what: Ptr<UInt8>) -> UInt8 = "objc_msgSend"
+  fn send_one(to: Ptr<UInt8>, what: Ptr<UInt8>, object: Ptr<UInt8>) -> Ptr<UInt8> = "objc_msgSend"
+  fn send_two(to: Ptr<UInt8>, what: Ptr<UInt8>, first: Ptr<UInt8>, second: Ptr<UInt8>) -> Ptr<UInt8> = "objc_msgSend"
+  fn send_number(to: Ptr<UInt8>, what: Ptr<UInt8>, value: Int) -> Ptr<UInt8> = "objc_msgSend"
+  fn send_float(to: Ptr<UInt8>, what: Ptr<UInt8>, value: Float) -> Ptr<UInt8> = "objc_msgSend"
+  fn send_size(to: Ptr<UInt8>, what: Ptr<UInt8>, width: Float, height: Float) -> Ptr<UInt8> = "objc_msgSend"
+  fn send_buffer(to: Ptr<UInt8>, what: Ptr<UInt8>, buffer: Ptr<UInt8>, size: Int) -> Ptr<UInt8> = "objc_msgSend"
+  fn send_bytes(to: Ptr<UInt8>, what: Ptr<UInt8>, bytes: Ptr<UInt8>, count: Int, encoding: Int) -> Ptr<UInt8> = "objc_msgSend"
+  fn send_text(to: Ptr<UInt8>, what: Ptr<UInt8>, text: Text) -> Ptr<UInt8> = "objc_msgSend"
+  fn send_next(to: Ptr<UInt8>, what: Ptr<UInt8>, mask: Int, until: Ptr<UInt8>, mode: Ptr<UInt8>, dequeue: Int) -> Ptr<UInt8> = "objc_msgSend"
+
+  fn CGColorSpaceCreateDeviceRGB() -> Ptr<UInt8>
+  fn CGColorSpaceRelease(space: Ptr<UInt8>)
+  fn CGBitmapContextCreate(data: Ptr<UInt8>, width: Int, height: Int, bits: Int, stride: Int, space: Ptr<UInt8>, info: UInt32) -> Ptr<UInt8>
+  fn CGBitmapContextCreateImage(context: Ptr<UInt8>) -> Ptr<UInt8>
+  fn CGContextRelease(context: Ptr<UInt8>)
+  fn CGImageRelease(image: Ptr<UInt8>)
+}
+
+// titled, closable, miniaturizable and resizable
+const STYLE: Int = 15
+// no alpha in the first byte, 32-bit little endian: blue, green, red, unused in memory
+const BITMAP: Int = 8198
+const MAX_EVENTS: Int = 512
+
+pub struct Window {
+  app: Int,
+  window: Int,
+  content: Int,
+  layer: Int,
+  width: Int,
+  height: Int,
+  // the picture of the window, and the bitmap context over it; 0 until the first `present`
+  pixels: Int,
+  context: Int,
+  shown_width: Int,
+  shown_height: Int,
+  held: Int,
+  focused: Bool,
+  gone: Bool,
+  // the turn of a trackpad not yet worth a row, in points
+  turned_x: Float,
+  turned_y: Float,
+  devices: List<input.DeviceEvent>,
+}
+
+impl Drop for Window {
+  fn drop(mut self) {
+    unsafe {
+      self.release_picture()
+      let window = Ptr<UInt8>.from_addr(self.window)
+      let _closed = send(window, selector("close"))
+      let _released = send(window, selector("release"))
+    }
+  }
+}
+
+fn class(name: Text) -> Ptr<UInt8> {
+  unsafe { return objc_getClass(name) }
+}
+
+fn selector(name: Text) -> Ptr<UInt8> {
+  unsafe { return sel_registerName(name) }
+}
+
+// An NSString with the bytes of `text`, released by the autorelease pool.
+fn string(text: view String) -> Ptr<UInt8> {
+  unsafe {
+    let bytes = Ptr<UInt8>.alloc(text.len() + 1)
+    for i in 0..text.len() { bytes.add(i).write(text.byte(i).to_uint8()) }
+    let made = send(class("NSString"), selector("alloc"))
+    // 4 is UTF-8
+    let filled = send_bytes(made, selector("initWithBytes:length:encoding:"), bytes, text.len(), 4)
+    bytes.free()
+    return send(filled, selector("autorelease"))
+  }
+}
+
+fn constant(text: Text) -> Ptr<UInt8> {
+  unsafe { return send_text(class("NSString"), selector("stringWithUTF8String:"), text) }
+}
+
+// The characters of an NSString, "" for none.
+fn read_string(object: Ptr<UInt8>) -> String {
+  var out = String.new()
+  if object.is_null() { return move out }
+  unsafe {
+    let bytes = send(object, selector("UTF8String"))
+    if bytes.is_null() { return move out }
+    var at = 0
+    while bytes.add(at).read() != 0u8 {
+      out.push_byte(bytes.add(at).read().to_int())
+      at = at + 1
+    }
+  }
+  return move out
+}
+
+// The number `index` of 8 bytes that the value under `key` of `object` holds, as the bits of a Float. The value is a
+// boxed number, point or rectangle: this is how a struct is read without returning one.
+fn boxed(object: Ptr<UInt8>, key: Text, size: Int, index: Int) -> Float {
+  unsafe {
+    let value = send_one(object, selector("valueForKey:"), constant(key))
+    if value.is_null() { return 0.0 }
+    let buffer = Ptr<UInt8>.alloc(size)
+    let _copied = send_buffer(value, selector("getValue:size:"), buffer, size)
+    let number = float_from_bits(Ptr<UInt64>.from_addr(buffer.addr()).add(index).read())
+    buffer.free()
+    return number
+  }
+}
+
+/// Open a window whose inside is `width` by `height` points, and take the keyboard.
+pub fn open(title: view String, width: Int, height: Int) -> Result<Window, String> {
+  if width < 1 || height < 1 || width > 8192 || height > 8192 { return Err("Window sides must be 1 to 8192 pixels") }
+  unsafe {
+    let pool = objc_autoreleasePoolPush()
+    let app = send(class("NSApplication"), selector("sharedApplication"))
+    if app.is_null() {
+      objc_autoreleasePoolPop(pool)
+      return Err("Cannot reach the window server")
+    }
+    // NSApplicationActivationPolicyRegular: a program with no bundle gets a place in the Dock and may take the keyboard
+    let _policy = send_number(app, selector("setActivationPolicy:"), 0)
+    let _launched = send(app, selector("finishLaunching"))
+    let window = send(send(class("NSWindow"), selector("alloc")), selector("init"))
+    if window.is_null() {
+      objc_autoreleasePoolPop(pool)
+      return Err("Cannot create a window")
+    }
+    let _styled = send_number(window, selector("setStyleMask:"), STYLE)
+    let _kept = send_number(window, selector("setReleasedWhenClosed:"), 0)
+    let _sized = send_size(window, selector("setContentSize:"), width.to_float(), height.to_float())
+    let _titled = send_one(window, selector("setTitle:"), string(title))
+    let _moves = send_number(window, selector("setAcceptsMouseMovedEvents:"), 1)
+    let content = send(window, selector("contentView"))
+    // a layer of our own: AppKit draws nothing over it
+    let layer = send(class("CALayer"), selector("layer"))
+    let _hosted = send_one(content, selector("setLayer:"), layer)
+    let _wanted = send_number(content, selector("setWantsLayer:"), 1)
+    let _centred = send(window, selector("center"))
+    let _front = send_one(window, selector("makeKeyAndOrderFront:"), Ptr<UInt8>.null())
+    let _active = send_number(app, selector("activateIgnoringOtherApps:"), 1)
+    objc_autoreleasePoolPop(pool)
+    return Ok(Window { app: app.addr(), window: window.addr(), content: content.addr(), layer: layer.addr(), width: width, height: height, pixels: 0, context: 0, shown_width: 0, shown_height: 0, held: 0, focused: false, gone: false, turned_x: 0.0, turned_y: 0.0, devices: List<input.DeviceEvent>.new() })
+  }
+}
+
+/// The name `DeviceEvent.key` gives the key with the virtual key code `code`, "" when the name is the character it
+/// types with no modifiers.
+pub fn key_name(code: Int) -> String {
+  let names = [(36, "Enter"), (48, "Tab"), (49, "Space"), (51, "Backspace"), (53, "Escape"), (54, "SuperRight"), (55, "SuperLeft"), (56, "ShiftLeft"), (57, "CapsLock"), (58, "AltLeft"), (59, "ControlLeft"), (60, "ShiftRight"), (61, "AltRight"), (62, "ControlRight"), (76, "Enter"), (96, "F5"), (97, "F6"), (98, "F7"), (99, "F3"), (100, "F8"), (101, "F9"), (103, "F11"), (109, "F10"), (111, "F12"), (115, "Home"), (116, "PageUp"), (117, "Delete"), (118, "F4"), (119, "End"), (120, "F2"), (121, "PageDown"), (122, "F1"), (123, "Left"), (124, "Right"), (125, "Down"), (126, "Up")]
+  for entry in names {
+    if entry.0 == code { return String.from(entry.1) }
+  }
+  return String.new()
+}
+
+// `text` without the control characters and the private code points that macOS gives the function keys.
+fn printable(text: view String) -> String {
+  var out = String.new()
+  var at = 0
+  while at < text.len() {
+    let first = text.byte(at)
+    let size = if first < 128 { 1 } else if first < 224 { 2 } else if first < 240 { 3 } else { 4 }
+    // U+F700 to U+F8FF is EF 9C 80 to EF A3 BF
+    let private = first == 239 && at + 2 < text.len() && text.byte(at + 1) >= 156 && text.byte(at + 1) <= 163
+    if first >= 32 && first != 127 && !private {
+      for i in at..(at + size).min(text.len()) { out.push_byte(text.byte(i)) }
+    }
+    at = at + size
+  }
+  return move out
+}
+
+fn bit(flags: Int, place: Int) -> Bool { return flags / place % 2 == 1 }
+
+fn with_modifiers(event: mut input.DeviceEvent, flags: Int) {
+  event.shift = bit(flags, 131072)
+  event.ctrl = bit(flags, 262144)
+  event.alt = bit(flags, 524288)
+  event.super_key = bit(flags, 1048576)
+}
+
+impl Window {
+  /// The NSWindow, for messages this module does not send.
+  fn native_handle(view self) -> Int { return self.window }
+
+  /// Change the window title.
+  fn set_title(mut self, title: view String) -> Result<Int, String> {
+    unsafe {
+      let pool = objc_autoreleasePoolPush()
+      let _titled = send_one(Ptr<UInt8>.from_addr(self.window), selector("setTitle:"), string(title))
+      objc_autoreleasePoolPop(pool)
+    }
+    return Ok(0)
+  }
+
+  /// The text of the general pasteboard, "" when it holds none.
+  fn clipboard(mut self) -> Result<String, String> {
+    unsafe {
+      let pool = objc_autoreleasePoolPush()
+      let board = send(class("NSPasteboard"), selector("generalPasteboard"))
+      let text = read_string(send_one(board, selector("stringForType:"), constant("public.utf8-plain-text")))
+      objc_autoreleasePoolPop(pool)
+      return Ok(move text)
+    }
+  }
+
+  /// Put `text` on the general pasteboard.
+  fn set_clipboard(mut self, text: view String) -> Result<Int, String> {
+    var done = 0
+    unsafe {
+      let pool = objc_autoreleasePoolPush()
+      let board = send(class("NSPasteboard"), selector("generalPasteboard"))
+      let _cleared = send(board, selector("clearContents"))
+      done = send_two(board, selector("setString:forType:"), string(text), constant("public.utf8-plain-text")).addr() % 256
+      objc_autoreleasePoolPop(pool)
+    }
+    if done == 0 { return Err("Cannot write the clipboard") }
+    return Ok(0)
+  }
+
+  // A change of focus, of size or of being there at all is read from the window: nothing reports it to us.
+  fn look(mut self) {
+    if self.gone { return }
+    unsafe {
+      let window = Ptr<UInt8>.from_addr(self.window)
+      let app = Ptr<UInt8>.from_addr(self.app)
+      if send_flag(window, selector("isVisible")) == 0u8 {
+        // a minimised window and the windows of a hidden program are not visible either
+        if send_flag(window, selector("isMiniaturized")) == 0u8 && send_flag(app, selector("isHidden")) == 0u8 {
+          self.gone = true
+          self.devices.push(input.device(input.Action.Close))
+        } else if self.focused {
+          self.focused = false
+          self.devices.push(input.device(input.Action.FocusLost))
+        }
+        return
+      }
+      let inside = Ptr<UInt8>.from_addr(self.content)
+      let width = boxed(inside, "frame", 32, 2).to_int()
+      let height = boxed(inside, "frame", 32, 3).to_int()
+      if width > 0 && height > 0 && (width != self.width || height != self.height) {
+        self.width = width
+        self.height = height
+        var event = input.device(input.Action.Resize)
+        event.width = width
+        event.height = height
+        self.devices.push(move event)
+        self.devices.push(input.device(input.Action.Expose))
+      }
+      let focused = send_flag(window, selector("isKeyWindow")) != 0u8
+      if focused != self.focused {
+        self.focused = focused
+        self.devices.push(input.device(if focused { input.Action.FocusGained } else { input.Action.FocusLost }))
+      }
+    }
+  }
+
+  fn pointer(mut self, message: Ptr<UInt8>, action: input.Action, button: Int, flags: Int) {
+    let x = boxed(message, "locationInWindow", 16, 0).to_int()
+    // AppKit counts up from the bottom of the inside of the window
+    let y = self.height - 1 - boxed(message, "locationInWindow", 16, 1).to_int()
+    var place = 1
+    for _ in 0..button { place = place * 2 }
+    match action {
+      input.Action.PointerDown => {
+        // a press on the title bar or the border belongs to the system
+        if x < 0 || y < 0 || x >= self.width || y >= self.height { return }
+        if !bit(self.held, place) { self.held = self.held + place }
+      }
+      input.Action.PointerUp => {
+        if !bit(self.held, place) { return }
+        self.held = self.held - place
+      }
+      _ => {}
+    }
+    var event = input.device(action)
+    with_modifiers(event, flags)
+    event.button = button
+    event.x = x
+    event.y = y
+    self.devices.push(move event)
+  }
+
+  // `rows` and `columns` of one scroll event: a notch of a wheel is a line, a trackpad counts points
+  fn wheel(mut self, message: Ptr<UInt8>, flags: Int) {
+    let down = boxed(message, "scrollingDeltaY", 8, 0)
+    let right = boxed(message, "scrollingDeltaX", 8, 0)
+    var rows = 0
+    var columns = 0
+    unsafe {
+      if send_flag(message, selector("hasPreciseScrollingDeltas")) != 0u8 {
+        self.turned_y = self.turned_y - down
+        self.turned_x = self.turned_x - right
+        rows = (self.turned_y / 16.0).to_int()
+        columns = (self.turned_x / 16.0).to_int()
+        self.turned_y = self.turned_y - (rows * 16).to_float()
+        self.turned_x = self.turned_x - (columns * 16).to_float()
+      } else {
+        rows = if down > 0.0 { -1 } else if down < 0.0 { 1 } else { 0 }
+        columns = if right > 0.0 { -1 } else if right < 0.0 { 1 } else { 0 }
+      }
+    }
+    if rows == 0 && columns == 0 { return }
+    var event = input.device(input.Action.Wheel)
+    with_modifiers(event, flags)
+    event.x = boxed(message, "locationInWindow", 16, 0).to_int()
+    event.y = self.height - 1 - boxed(message, "locationInWindow", 16, 1).to_int()
+    event.rows = rows
+    event.columns = columns
+    self.devices.push(move event)
+  }
+
+  fn key(mut self, message: Ptr<UInt8>, pressed: Bool, flags: Int) {
+    var event = input.device(if pressed { input.Action.KeyDown } else { input.Action.KeyUp })
+    with_modifiers(event, flags)
+    unsafe {
+      event.code = send_int(message, selector("keyCode")) % 65536
+      var name = key_name(event.code)
+      if name.is_empty() {
+        let plain = printable(read_string(send_number(message, selector("charactersByApplyingModifiers:"), 0)))
+        name = if plain == "+" { String.from("Plus") } else { plain.to_lower() }
+      }
+      if pressed {
+        event.repeat = send_flag(message, selector("isARepeat")) != 0u8
+        var text = printable(read_string(send(message, selector("characters"))))
+        // with Control or Command the text is a control character or nothing: name the letter, as on X
+        if (event.ctrl || event.super_key) && !event.alt && name.len() == 1 { text = name.clone() }
+        event.text = move text
+      }
+      event.key = move name
+    }
+    self.devices.push(move event)
+  }
+
+  // Shift, Control, Option, Command and Caps Lock come as a change of the flags, not as a key press.
+  fn modifier(mut self, message: Ptr<UInt8>, flags: Int) {
+    var code = 0
+    unsafe { code = send_int(message, selector("keyCode")) % 65536 }
+    let places = [(54, 1048576), (55, 1048576), (56, 131072), (57, 65536), (58, 524288), (59, 262144), (60, 131072), (61, 524288), (62, 262144)]
+    for entry in places {
+      if entry.0 == code {
+        var event = input.device(if bit(flags, entry.1) { input.Action.KeyDown } else { input.Action.KeyUp })
+        with_modifiers(event, flags)
+        event.code = code
+        event.key = key_name(code)
+        self.devices.push(move event)
+      }
+    }
+  }
+
+  fn handle_message(mut self, message: Ptr<UInt8>) {
+    var kind = 0
+    var flags = 0
+    unsafe {
+      kind = send_int(message, selector("type"))
+      flags = send_int(message, selector("modifierFlags"))
+      let ours = send(message, selector("window")).addr() == self.window
+      if ours {
+        if kind == 1 { self.pointer(message, input.Action.PointerDown, 1, flags) }
+        if kind == 2 { self.pointer(message, input.Action.PointerUp, 1, flags) }
+        if kind == 3 { self.pointer(message, input.Action.PointerDown, 3, flags) }
+        if kind == 4 { self.pointer(message, input.Action.PointerUp, 3, flags) }
+        if kind == 5 || kind == 6 || kind == 7 || kind == 27 { self.pointer(message, input.Action.PointerMove, 0, flags) }
+        if kind == 22 { self.wheel(message, flags) }
+        if kind == 25 || kind == 26 {
+          let number = send_int(message, selector("buttonNumber"))
+          let button = if number == 2 { 2 } else if number == 3 { 8 } else if number == 4 { 9 } else { 0 }
+          let action = if kind == 25 { input.Action.PointerDown } else { input.Action.PointerUp }
+          if button != 0 { self.pointer(message, action, button, flags) }
+        }
+        if kind == 10 { self.key(message, true, flags) }
+        if kind == 11 { self.key(message, false, flags) }
+        if kind == 12 { self.modifier(message, flags) }
+      }
+      // key presses are not passed on: with no view to take them AppKit would beep
+      if kind != 10 && kind != 11 {
+        let _sent = send_one(Ptr<UInt8>.from_addr(self.app), selector("sendEvent:"), message)
+      }
+    }
+  }
+
+  /// Wait up to `timeout_ms` for input and return everything pending, oldest first: the events of `x11.poll_devices`.
+  fn poll_devices(mut self, timeout_ms: Int) -> Result<List<input.DeviceEvent>, String> {
+    unsafe {
+      let pool = objc_autoreleasePoolPush()
+      self.look()
+      let app = Ptr<UInt8>.from_addr(self.app)
+      let next = selector("nextEventMatchingMask:untilDate:inMode:dequeue:")
+      let past = send(class("NSDate"), selector("distantPast"))
+      // the value of NSDefaultRunLoopMode
+      let mode = constant("kCFRunLoopDefaultMode")
+      var until = past
+      if self.devices.is_empty() && timeout_ms > 0 {
+        until = send_float(class("NSDate"), selector("dateWithTimeIntervalSinceNow:"), timeout_ms.to_float() / 1000.0)
+      }
+      var taken = 0
+      while taken < MAX_EVENTS && !self.gone {
+        // every bit of the mask: any event
+        let message = send_next(app, next, -1, until, mode, 1)
+        if message.is_null() { break }
+        self.handle_message(message)
+        until = past
+        taken = taken + 1
+      }
+      self.look()
+      objc_autoreleasePoolPop(pool)
+    }
+    var out = List<input.DeviceEvent>.new()
+    while !self.devices.is_empty() { out.push(self.devices.remove(0)) }
+    return Ok(move out)
+  }
+
+  fn release_picture(mut self) {
+    if self.context == 0 { return }
+    unsafe {
+      CGContextRelease(Ptr<UInt8>.from_addr(self.context))
+      Ptr<UInt8>.from_addr(self.pixels).free()
+    }
+    self.context = 0
+    self.pixels = 0
+  }
+
+  // A picture of the size of the window; true when it is a new one, with nothing in it.
+  fn picture(mut self) -> Result<Bool, String> {
+    if self.context != 0 && self.shown_width == self.width && self.shown_height == self.height { return Ok(false) }
+    self.release_picture()
+    unsafe {
+      let pixels = Ptr<UInt8>.alloc(self.width * self.height * 4)
+      let space = CGColorSpaceCreateDeviceRGB()
+      let context = CGBitmapContextCreate(pixels, self.width, self.height, 8, self.width * 4, space, BITMAP.to_uint32())
+      CGColorSpaceRelease(space)
+      if context.is_null() {
+        pixels.free()
+        return Err("Cannot draw on the window")
+      }
+      self.pixels = pixels.addr()
+      self.context = context.addr()
+    }
+    self.shown_width = self.width
+    self.shown_height = self.height
+    return Ok(true)
+  }
+
+  /// Show `surface` at the top left corner. Pixels of the window that the surface does not cover, and the
+  /// transparent parts of the surface, take the color `under` (0xRRGGBB).
+  fn present(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String> {
+    return self.present_area(surface, under, 0, 0, self.width, self.height)
+  }
+
+  /// `present` for one rectangle of the window, in pixels: the part of it inside the window is drawn.
+  fn present_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> {
+    if self.gone { return Ok(0) }
+    let fresh = self.picture()?
+    // a new picture is drawn whole
+    let from_x = if fresh || x < 0 { 0 } else { x }
+    let from_y = if fresh || y < 0 { 0 } else { y }
+    let to_x = if fresh { self.width } else { (x + w).min(self.width) }
+    let to_y = if fresh { self.height } else { (y + h).min(self.height) }
+    if to_x <= from_x || to_y <= from_y { return Ok(0) }
+    let under_red = under / 65536 % 256
+    let under_green = under / 256 % 256
+    let under_blue = under % 256
+    unsafe {
+      let pixels = Ptr<UInt8>.from_addr(self.pixels)
+      for row in from_y..to_y {
+        let inside = if row < surface.height { surface.width } else { 0 }
+        var offset = (row * surface.width + from_x) * 4
+        var at = (row * self.width + from_x) * 4
+        for column in from_x..to_x {
+          var red = under_red
+          var green = under_green
+          var blue = under_blue
+          if column < inside {
+            let alpha = surface.pixels.at(offset + 3).to_int()
+            if alpha == 255 {
+              red = surface.pixels.at(offset).to_int()
+              green = surface.pixels.at(offset + 1).to_int()
+              blue = surface.pixels.at(offset + 2).to_int()
+            } else if alpha != 0 {
+              let keep = 255 - alpha
+              red = surface.pixels.at(offset).to_int() + under_red * keep / 255
+              green = surface.pixels.at(offset + 1).to_int() + under_green * keep / 255
+              blue = surface.pixels.at(offset + 2).to_int() + under_blue * keep / 255
+            }
+            offset = offset + 4
+          }
+          pixels.add(at).write(blue.to_uint8())
+          pixels.add(at + 1).write(green.to_uint8())
+          pixels.add(at + 2).write(red.to_uint8())
+          pixels.add(at + 3).write(255u8)
+          at = at + 4
+        }
+      }
+      let pool = objc_autoreleasePoolPush()
+      let image = CGBitmapContextCreateImage(Ptr<UInt8>.from_addr(self.context))
+      if image.is_null() {
+        objc_autoreleasePoolPop(pool)
+        return Err("Cannot draw on the window")
+      }
+      let transaction = class("CATransaction")
+      let _begun = send(transaction, selector("begin"))
+      // without this a new picture fades in over the old one
+      let _still = send_number(transaction, selector("setDisableActions:"), 1)
+      let _set = send_one(Ptr<UInt8>.from_addr(self.layer), selector("setContents:"), image)
+      let _committed = send(transaction, selector("commit"))
+      let _flushed = send(transaction, selector("flush"))
+      CGImageRelease(image)
+      objc_autoreleasePoolPop(pool)
+    }
+    return Ok(to_y - from_y)
+  }
+}

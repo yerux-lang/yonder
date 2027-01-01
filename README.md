@@ -40,6 +40,7 @@ import it are unchanged. See [the window guide](docs/WINDOW.md).
 ## Guides
 
 - [Windows on the desktop](docs/WINDOW.md)
+- [A window on macOS (experimental)](docs/MACOS.md)
 
 - [Getting started](docs/GETTING_STARTED.md)
 - [Build a notes app](docs/NOTES_TUTORIAL.md)

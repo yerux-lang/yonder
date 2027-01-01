@@ -1,0 +1,47 @@
+// `tools/window_demo.yx` on macOS: a counter, a text field, a range, a list and a second
+// route. Every event the state receives is printed, so a test can follow what reached it.
+import painting
+import std.env
+import std.io
+import std.text
+import window_macos as window
+import yonder as ui
+
+struct Demo { count: Int, name: String, level: Int, offset: Int }
+
+impl ui.StatefulWidget for Demo {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let theme = ui.material()
+    var rows = List<ui.Widget>.new()
+    rows.push(ui.text("Count: {self.count}"))
+    rows.push(ui.elevated_button(theme, "Add one", "add"))
+    rows.push(ui.sized_box(24, 1, ui.labeled("Name", ui.text_field(theme, "name", self.name, "name"))))
+    rows.push(ui.range_track(theme, "Level", "level", 21, 10, self.level))
+    var items = List<ui.Widget>.new()
+    for i in 0..20 { items.push(ui.text("Item {i}")) }
+    rows.push(ui.sized_box(24, 4, ui.scrolling_list(move items, self.offset, "list")))
+    return ui.container(theme.surface, ui.column(move rows, 1))
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    let _ = io.write_stdout("{event.action}={event.value}\n")
+    if event.action.eq("add") { self.count = self.count + 1 }
+    if event.action.eq("name") { self.name = event.value.clone() }
+    if event.action.eq("level") { self.level = text.parse_int(event.value).unwrap_or(self.level) }
+    if event.action.eq("list") { self.offset = text.parse_int(event.value).unwrap_or(self.offset) }
+  }
+}
+
+fn main() {
+  var state = Demo { count: 0, name: String.new(), level: 0, offset: 0 }
+  var config = window.options("Yonder window demo", 320, 240)
+  let _ = config.chords.bind("Ctrl+N", "add")
+  config.dark = env.has("YONDER_DARK")
+  match window.run(state, config) {
+    Ok(frames) => { let _ = io.write_stdout("closed count={state.count} name={state.name} level={state.level}\n") }
+    Err(reason) => {
+      let _ = io.write_stderr("{reason}\n")
+      env.exit(1)
+    }
+  }
+}

@@ -1,0 +1,51 @@
+// `window.run` on macOS: the same scene, options and behavior, on a `yonder.macos` window. A program writes
+// `import window_macos as window` where it writes `import window` on Linux, and builds for macOS only.
+import input
+import macos
+import window
+import yolk
+import yonder as ui
+
+impl window.Backend for macos.Window {
+  fn inputs(mut self, timeout_ms: Int) -> Result<List<input.Input>, String> {
+    let events = self.poll_devices(timeout_ms)?
+    var out = List<input.Input>.new()
+    for i in 0..events.len() {
+      match window.from_device(events.at(i)) {
+        Some(event) => {
+          var given = move event
+          if events.at(i).action == input.Action.KeyDown {
+            // Option composes characters, as AltGr does: what it types is text, not a chord
+            if events.at(i).alt && !events.at(i).ctrl && !events.at(i).super_key && !events.at(i).text.is_empty() { given.alt = false }
+            // Command is the key of the shortcuts here: Command+C copies
+            if events.at(i).super_key { given.ctrl = true }
+          }
+          out.push(move given)
+        }
+        None => {}
+      }
+    }
+    return Ok(move out)
+  }
+
+  fn show(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String> { return self.present(surface, under) }
+
+  fn show_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> {
+    return self.present_area(surface, under, x, y, w, h)
+  }
+
+  fn read_clipboard(mut self) -> Result<String, String> { return self.clipboard() }
+
+  fn write_clipboard(mut self, text: view String) -> Result<Int, String> { return self.set_clipboard(text) }
+}
+
+/// `window.options`.
+pub fn options(title: view String, width: Int, height: Int) -> window.Options {
+  return window.options(title, width, height)
+}
+
+/// Open a window and run `state` in it until the window is closed, as `window.run` does.
+pub fn run<S: ui.StatefulWidget>(state: mut S, config: view window.Options) -> Result<Int, String> {
+  var screen = macos.open(config.title, config.width, config.height)?
+  return window.run_on(screen, state, config)
+}

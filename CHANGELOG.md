@@ -6,6 +6,8 @@
   font of Yonder (`yonder.metrics`), so it wraps where there is height, widens its button or column where there is
   room, and is cut where there is none. A text field scrolls by that width, so the caret stays in view. With another
   font, what passes the cells is cut.
+- `yonder.win32.leave_console()` also starts the program again when it has no console at all, for one built with
+  `yerux build --detached-console`.
 
 ## 1.15.0
 

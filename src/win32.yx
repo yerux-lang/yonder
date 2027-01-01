@@ -308,7 +308,9 @@ const LEFT_CONSOLE: Text = "YONDER_LEFT_CONSOLE"
 /// A console program started from the desktop, a shortcut or Win+R gets a console window of its own, which stays
 /// empty beside its window. Call this before opening one: when the console was made for this program alone, the
 /// program is started again with the same arguments and no console window, and `true` is returned, for the caller to
-/// end. With the console of a terminal, or in the program so started, nothing is done and `false` is returned.
+/// end. It does so too with no console at all, as a program built with `yerux build --detached-console` has when it is
+/// started from the desktop, so that the programs it runs share a hidden one. With the console of a terminal, or in the
+/// program so started, nothing is done and `false` is returned.
 pub fn leave_console() -> Result<Bool, String> {
   if env.has(String.from(LEFT_CONSOLE)) { return Ok(false) }
   let processes = zeroed(16)
@@ -317,8 +319,10 @@ pub fn leave_console() -> Result<Bool, String> {
     attached = GetConsoleProcessList(processes, 4u32).to_int()
     processes.free()
   }
-  // a terminal's shell is on the list too; 0 is no console at all
-  if attached != 1 { return Ok(false) }
+  // a terminal's shell is on the list too. With none at all, as `yerux build --detached-console` has it from the
+  // desktop, the program starts itself again as well: the programs it runs then share a hidden console instead of
+  // each getting a window of its own
+  if attached > 1 { return Ok(false) }
   var program = String.new()
   match env.current_exe() {
     Err(e) => { return Err("Cannot find this program: {e}") },

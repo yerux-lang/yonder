@@ -208,7 +208,9 @@ A program that imports it builds for Windows only, with a compiler that imports 
 
 A program built for Windows is a console program: started from a shortcut, Win+R or Explorer it gets an empty console
 window beside its own. `leave_console`, called before a window is opened, starts the program again without one and
-returns `true`, for the caller to end. The console of a terminal is left alone.
+returns `true`, for the caller to end. The console of a terminal is left alone. The first console still shows for a
+moment; build with `yerux build --target windows --detached-console` and Windows 11 24H2 and Server 2025 make none, in
+which case `leave_console` starts the program again too, so that what it runs does not open consoles of its own.
 
 `clipboard`, `set_clipboard` and `accept_files` are there too, with the same limit of 1 MiB. Lines of clipboard text end
 in "\n" for the program and go to Windows as "\r\n". `Drop` text holds paths as Windows writes them (`C:\...`). A

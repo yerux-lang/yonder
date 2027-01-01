@@ -343,6 +343,16 @@ fn field_key<S: ui.StatefulWidget>(host: mut Host, state: mut S, event: view inp
   sync_field(host)
 }
 
+// the pixels of the text field that has the keyboard
+fn field_pixels(host: view Host) -> Option<ui.Rect> {
+  match focused_field(host) {
+    Some(field) => {
+      return Some(ui.Rect { x: field.area.x * host.unit, y: field.area.y * 2 * host.unit, width: field.area.width * host.unit, height: field.area.height * 2 * host.unit })
+    }
+    None => { return None }
+  }
+}
+
 // The display list of the scene, the focused field showing its text from where it is scrolled to.
 fn scene_frame(host: view Host) -> painting.DisplayList {
   var frame = painting.display(host.screen.render)
@@ -791,6 +801,9 @@ pub trait Backend {
       draw: view fn(Int, Int, view fn(view yolk.Surface))) -> Result<List<input.Input>, String> {
     return self.inputs(timeout_ms)
   }
+  /// Told after input and ticks: the pixels of the text field that has the keyboard, None without one, and whether the
+  /// pointer was just tapped. A window with an on screen keyboard shows and hides it by this.
+  fn text_field(mut self, field: Option<ui.Rect>, tapped: Bool) -> Result<Int, String> { return Ok(0) }
 }
 
 impl Backend for x11.Window {
@@ -840,8 +853,10 @@ pub fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, con
         Err(_) => {}
       }
     })?
+    var tapped = false
     for i in 0..events.len() {
       let event = events.at(i)
+      if event.kind == input.Kind.PointerUp && !scene.finger.moved { tapped = true }
       // a clipboard that can not be read or written is not a reason to end the program: nothing is pasted
       if scene.wants_clipboard(event) { scene.set_clipboard(window.read_clipboard().unwrap_or("")) }
       scene.handle(state, event)
@@ -855,6 +870,7 @@ pub fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, con
       scene.tick(state)
       next = time.monotonic_ns() + 16000000
     }
+    let _told = window.text_field(field_pixels(scene), tapped)?
     if scene.dirty {
       let _ = repaint(scene, shown, palette, face, glyphs)?
       let under = packed(palette.surface)

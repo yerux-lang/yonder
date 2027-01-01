@@ -16,6 +16,7 @@ extern "C" {
   fn member_id(to: Ptr<UInt8>, env: Int, class_: Int, name: Text, signature: Text) -> Int = *
   fn call_object(to: Ptr<UInt8>, env: Int, object: Int, method: Int, args: Ptr<Int>) -> Int = *
   fn call_int(to: Ptr<UInt8>, env: Int, object: Int, method: Int, args: Ptr<Int>) -> Int32 = *
+  fn call_boolean(to: Ptr<UInt8>, env: Int, object: Int, method: Int, args: Ptr<Int>) -> UInt8 = *
   fn call_void(to: Ptr<UInt8>, env: Int, object: Int, method: Int, args: Ptr<Int>) = *
   fn field_int(to: Ptr<UInt8>, env: Int, object: Int, field: Int) -> Int32 = *
   fn new_string(to: Ptr<UInt8>, env: Int, units: Ptr<UInt8>, count: Int32) -> Int = *
@@ -32,6 +33,7 @@ const POP_FRAME: Int = 20
 const OBJECT_CLASS: Int = 31
 const METHOD_ID: Int = 33
 const CALL_OBJECT: Int = 36
+const CALL_BOOLEAN: Int = 39
 const CALL_INT: Int = 51
 const CALL_VOID: Int = 63
 const FIELD_ID: Int = 94
@@ -161,6 +163,20 @@ impl Java {
       values.free()
     }
     self.check()
+  }
+
+  fn boolean(mut self, object: Int, name: Text, signature: Text, args: view List<Int>) -> Bool {
+    let class_ = self.class_of(object)
+    let method = self.member(METHOD_ID, class_, name, signature)
+    if self.failed || object == 0 || method == 0 { return false }
+    var result = false
+    unsafe {
+      let values = packed(args)
+      result = call_boolean(entry(self.env, CALL_BOOLEAN), self.env, object, method, values) != 0.to_uint8()
+      values.free()
+    }
+    self.check()
+    return result && !self.failed
   }
 
   fn number(mut self, object: Int, name: Text, signature: Text, args: view List<Int>) -> Int {
@@ -316,6 +332,56 @@ impl Java {
     let found = self.text(string, most)
     if !self.finish() { return None }
     return move found
+  }
+
+  /// Show or hide the on screen keyboard for the view of the activity that has the focus. False when the system
+  /// did not take the request.
+  fn keyboard(mut self, show: Bool) -> Bool {
+    self.begin()
+    let none = List<Int>.new()
+    let manager = self.service("input_method")
+    let window = self.object(self.activity, "getWindow", "()Landroid/view/Window;", none)
+    var view_ = self.object(window, "getCurrentFocus", "()Landroid/view/View;", none)
+    if view_ == 0 { view_ = self.object(window, "getDecorView", "()Landroid/view/View;", none) }
+    var args = List<Int>.new()
+    var done = false
+    if show {
+      args.push(view_)
+      args.push(0)
+      done = self.boolean(manager, "showSoftInput", "(Landroid/view/View;I)Z", args)
+    } else {
+      args.push(self.object(view_, "getWindowToken", "()Landroid/os/IBinder;", none))
+      args.push(0)
+      done = self.boolean(manager, "hideSoftInputFromWindow", "(Landroid/os/IBinder;I)Z", args)
+    }
+    return self.finish() && done
+  }
+
+  /// What the key `code` of the input device `device` types with the modifiers `meta`, by its character map: a code
+  /// point, 0 for nothing, and negative for an accent that waits for its letter (see `accented`).
+  fn character(mut self, device: Int, code: Int, meta: Int) -> Int {
+    self.begin()
+    var which = List<Int>.new()
+    which.push(device)
+    let map = self.static_object("android/view/KeyCharacterMap", "load", "(I)Landroid/view/KeyCharacterMap;", which)
+    var args = List<Int>.new()
+    args.push(code)
+    args.push(meta)
+    let typed = self.number(map, "get", "(II)I", args)
+    if !self.finish() { return 0 }
+    return typed
+  }
+
+  /// The letter that the accent `accent`, a negative result of `character`, and the character `next` make together;
+  /// 0 when there is none.
+  fn accented(mut self, accent: Int, next: Int) -> Int {
+    self.begin()
+    var args = List<Int>.new()
+    args.push(accent + 2147483648)
+    args.push(next)
+    let made = self.static_number("android/view/KeyCharacterMap", "getDeadChar", "(II)I", args)
+    if !self.finish() { return 0 }
+    return made
   }
 
   /// The parts of the window that the status bar, the navigation bar and cut-outs cover, as left, top, right and

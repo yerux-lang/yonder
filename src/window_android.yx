@@ -20,6 +20,21 @@ impl window.Backend for android.Window {
   fn read_clipboard(mut self) -> Result<String, String> { return Ok(self.clipboard()) }
 
   fn write_clipboard(mut self, text: view String) -> Result<Int, String> { return self.set_clipboard(text) }
+
+  fn text_field(mut self, field: Option<ui.Rect>, tapped: Bool) -> Result<Int, String> {
+    match field {
+      Some(area) => {
+        // also a tap on the field that has the focus: the keyboard may have been put away
+        if tapped { self.show_keyboard() }
+        self.keep_visible(area.y + area.height + self.cell_width())
+      }
+      None => {
+        self.hide_keyboard()
+        self.keep_visible(0)
+      }
+    }
+    return Ok(0)
+  }
 }
 
 /// `window.options`.

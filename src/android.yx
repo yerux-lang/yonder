@@ -36,6 +36,7 @@ extern "C" {
   fn AKeyEvent_getAction(event: Ptr<UInt8>) -> Int32
   fn AKeyEvent_getKeyCode(event: Ptr<UInt8>) -> Int32
   fn AKeyEvent_getMetaState(event: Ptr<UInt8>) -> Int32
+  fn AInputEvent_getDeviceId(event: Ptr<UInt8>) -> Int32
   fn ANativeWindow_getWidth(window: Ptr<UInt8>) -> Int32
   fn ANativeWindow_getHeight(window: Ptr<UInt8>) -> Int32
   fn ANativeWindow_setBuffersGeometry(window: Ptr<UInt8>, width: Int32, height: Int32, format: Int32) -> Int32
@@ -198,6 +199,14 @@ pub struct Window {
   looked: Int,
   // how high the on screen keyboard stands from the bottom of the window
   keys: Int,
+  // the keyboard was asked for and not put away since
+  asked: Bool,
+  // the bottom of what must stay above the keyboard, in pixels of the content, and how far the picture is moved up
+  // for that
+  reveal: Int,
+  pan: Int,
+  // an accent waiting for its letter
+  accent: Int,
   // the content rectangle: from the insets of the window, or as the activity gave it before Android 11. All zero
   // until one of them is known
   left: Int,
@@ -239,7 +248,7 @@ pub fn open() -> Result<Window, String> {
   }
   if block == 0 { return Err("Not running inside an Android activity") }
   var screen = Window {
-    block: block, looper: 0, window: 0, queue: 0, java: List<android_jni.Java>.new(), sdk: 0, looked: 0, keys: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, unit: 8,
+    block: block, looper: 0, window: 0, queue: 0, java: List<android_jni.Java>.new(), sdk: 0, looked: 0, keys: 0, asked: false, reveal: 0, pan: 0, accent: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, unit: 8,
     picture: List<yolk.Surface>.new(), under: 0, stale: false, gone: false, pending: List<input.Input>.new(),
   }
   unsafe {
@@ -346,6 +355,68 @@ impl Window {
     }
   }
 
+  // Move the picture up when the keyboard would cover what must be seen.
+  fn arrange(mut self) {
+    var wanted = 0
+    if self.keys > 0 && self.reveal > 0 && self.window != 0 {
+      var height = 0
+      unsafe { height = ANativeWindow_getHeight(Ptr<UInt8>.from_addr(self.window)).to_int() }
+      // the keyboard stands on the edge of the window, over the navigation bar
+      let bottom = if self.bottom > self.top { self.bottom } else { height }
+      let covered = math.max(0, self.keys - (height - bottom))
+      wanted = math.clamp(self.reveal - (self.height - covered), 0, covered)
+    }
+    if wanted != self.pan {
+      self.pan = wanted
+      self.stale = true
+    }
+  }
+
+  /// Ask for the on screen keyboard. The system sends what is typed on it as keys.
+  fn show_keyboard(mut self) {
+    if self.java.is_empty() { return }
+    var java = self.java.pop()
+    let _shown = java.keyboard(true)
+    self.java.push(move java)
+    self.asked = true
+  }
+
+  /// Put the keyboard away, if `show_keyboard` brought it.
+  fn hide_keyboard(mut self) {
+    if !self.asked || self.java.is_empty() { return }
+    var java = self.java.pop()
+    let _hidden = java.keyboard(false)
+    self.java.push(move java)
+    self.asked = false
+  }
+
+  /// Keep the content down to the pixel row `bottom` above the keyboard, moving the whole picture up as far as it
+  /// takes; 0 lets it rest.
+  fn keep_visible(mut self, bottom: Int) {
+    self.reveal = bottom
+    self.arrange()
+  }
+
+  // What a key types: the character map of its device, with the accents that wait for their letter. Empty for a key
+  // that types nothing.
+  fn typed(mut self, device: Int, code: Int, meta: Int) -> String {
+    var out = String.new()
+    if self.java.is_empty() { return move out }
+    var java = self.java.pop()
+    var character = java.character(device, code, meta)
+    if character < 0 {
+      self.accent = character
+      character = 0
+    } else if character >= 32 && self.accent != 0 {
+      let made = java.accented(self.accent, character)
+      if made != 0 { character = made }
+      self.accent = 0
+    }
+    self.java.push(move java)
+    if character >= 32 && character != 127 && character < 1114112 { out.push_char(Char.from_int(character)) }
+    return move out
+  }
+
   /// The pixels of the window, from its bottom edge, that the on screen keyboard covers; 0 while it is hidden.
   fn keyboard_height(view self) -> Int { return self.keys }
 
@@ -441,7 +512,7 @@ impl Window {
       if kind == 2 {
         let action = AMotionEvent_getAction(event).to_int() % 256
         let x = AMotionEvent_getX(event, 0).to_float().to_int() - self.left
-        let y = AMotionEvent_getY(event, 0).to_float().to_int() - self.top
+        let y = AMotionEvent_getY(event, 0).to_float().to_int() - self.top + self.pan
         if action == 0 {
           self.pending.push(input.pointer(input.Kind.PointerDown, x, y))
         } else if action == 1 {
@@ -474,12 +545,25 @@ impl Window {
         return 1i32
       }
       let meta = AKeyEvent_getMetaState(event).to_int()
-      let (name, typed) = key_of(code, meta % 2 == 1)
+      var (name, typed) = key_of(code, meta % 2 == 1)
+      var mapped = String.new()
+      // Enter, Tab and the like stay what their names say, and a chord with Control types nothing
+      if !up && meta / 4096 % 2 == 0 && (name.is_empty() || !typed.is_empty()) {
+        mapped = self.typed(AInputEvent_getDeviceId(event).to_int(), code, meta)
+        // an accent waits for its letter: nothing is typed yet
+        if mapped.is_empty() && self.accent != 0 { return 1i32 }
+      }
+      // what Alt helped to type is text, not a chord
+      let written = !mapped.is_empty()
+      if written {
+        if name.is_empty() { name = mapped.clone() }
+        typed = move mapped
+      }
       if name.is_empty() { return 0i32 }
       if !up {
         var key = input.key(name, typed)
         key.shift = meta % 2 == 1
-        key.alt = meta / 2 % 2 == 1
+        key.alt = meta / 2 % 2 == 1 && !written
         key.ctrl = meta / 4096 % 2 == 1
         self.pending.push(move key)
       }
@@ -519,7 +603,10 @@ impl Window {
       wait = 0
     }
     // nothing tells of a change of the insets without a Java class of our own, so they are read ten times a second
-    if self.window != 0 && !self.gone && time.monotonic_ns() - self.looked >= 100000000 { self.look() }
+    if self.window != 0 && !self.gone && time.monotonic_ns() - self.looked >= 100000000 {
+      self.look()
+      self.arrange()
+    }
     return Ok(0)
   }
 
@@ -575,7 +662,7 @@ impl Window {
       let height = buffer.read() / 4294967296
       let stride = buffer.add(1).read() % 4294967296
       let bits = Ptr<UInt8>.from_addr(buffer.add(2).read())
-      copy(self.picture.at(0), self.under, bits, width, height, stride, self.left, self.top)
+      copy(self.picture.at(0), self.under, bits, width, height, stride, self.left, self.top - self.pan, self.top)
       let _posted = ANativeWindow_unlockAndPost(window)
       buffer.free()
     }
@@ -631,8 +718,8 @@ impl Window {
 }
 
 // The pixels of a window of RGBA bytes, `stride` pixels to a row: `surface` with its corner at `left`, `top`, and the
-// color `under` around it and behind its transparent parts.
-fn copy(surface: view yolk.Surface, under: Int, bits: Ptr<UInt8>, width: Int, height: Int, stride: Int, left: Int, top: Int) {
+// color `under` around it and behind its transparent parts. Nothing of the surface is drawn above the row `first`.
+fn copy(surface: view yolk.Surface, under: Int, bits: Ptr<UInt8>, width: Int, height: Int, stride: Int, left: Int, top: Int, first: Int) {
   let red = under / 65536 % 256
   let green = under / 256 % 256
   let blue = under % 256
@@ -642,14 +729,14 @@ fn copy(surface: view yolk.Surface, under: Int, bits: Ptr<UInt8>, width: Int, he
     let pair = bare + bare * 4294967296u64
     for y in 0..height {
       let row = y * stride
-      let inside = y >= top && y < top + surface.height
+      let inside = y >= first && y >= top && y < top + surface.height
       let from = if inside { math.min(width, left) } else { width }
       let to = if inside { math.min(width, left + surface.width) } else { width }
       // around the surface, two pixels at a time where there are two
       for x in 0..from / 2 { words.add(row / 2 + x).write(pair) }
       for x in from / 2 * 2..from { put(bits, (row + x) * 4, red, green, blue) }
       for x in to..width { put(bits, (row + x) * 4, red, green, blue) }
-      var at = ((y - top) * surface.width + from - left) * 4
+      var at = if inside { ((y - top) * surface.width + from - left) * 4 } else { 0 }
       for x in from..to {
         let alpha = surface.pixels.at(at + 3).to_int()
         var r = surface.pixels.at(at).to_int()

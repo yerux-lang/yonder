@@ -17,7 +17,7 @@ match window.run(state, config) {
 }
 ```
 
-On Windows the program is the same but for the import, which needs a Yerux newer than 3.16.0:
+On Windows the program is the same but for the import, which needs Yerux 3.17.0 or newer:
 
 ```yerux
 import yonder.window_win32 as window
@@ -209,8 +209,8 @@ not report drops.
 `present_crop`, `poll_devices`, `resize`, `move_to`, `set_decorated`, `wait` and `set_title`, with the same `input.DeviceEvent` values, so a program picks the module for its system and the rest of
 its code is shared. `code` is the X key code of the physical key on both, and `key` the same names (the X module calls
 the right Alt key of some layouts `AltGr`; here it is `AltRight`, and AltGr also reports Control, as Windows sends it).
-A program that imports it builds for Windows only, with a compiler that has callbacks on Windows and `std.callback`
-(newer than Yerux 3.16.0).
+A program that imports it builds for Windows only, with Yerux 3.17.0 or newer, which has callbacks on Windows and
+`std.callback`.
 
 While a border or the title bar is dragged, Windows runs a loop of its own. The window's procedure, a Yerux function,
 draws from inside it: `window.run` shows the scene at each new size and keeps its timers going, and a program with its

@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.17.0
 
-Windows on macOS, Windows and Android. The windows of macOS, Windows and Android need the Yerux after 3.16.0.
+Windows on macOS, Windows and Android. The windows of macOS, Windows and Android need Yerux 3.17.0; `yonder.window` on
+Linux and the headless parts build as before.
 
 - `yonder.window_macos` and `yonder.macos`, experimental: a window on macOS (x86-64) with the scene's pixels, keyboard,
   pointer, clipboard and close. The scene is redrawn while an edge is dragged, and dead keys compose accents

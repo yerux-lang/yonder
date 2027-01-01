@@ -5,7 +5,7 @@
 Widgets and layout in [Yerux](https://github.com/yerux-lang/yerux), with or without a window:
 you build a tree of widgets from your state, feed it taps and text, and get a frame as text or SVG.
 
-Current package version is **1.16.0**. See the [API stability policy](docs/STABILITY.md) and the
+Current package version is **1.17.0**. See the [API stability policy](docs/STABILITY.md) and the
 [upgrade guide from 0.8](docs/MIGRATION.md).
 
 ## Install
@@ -18,7 +18,7 @@ Then depend on this repository from your `yerux.toml`:
 
 ```toml
 [dependencies]
-yonder = { git = "https://github.com/yerux-lang/yonder.git", tag = "v1.16.0" }
+yonder = { git = "https://github.com/yerux-lang/yonder.git", tag = "v1.17.0" }
 ```
 
 ## A window
@@ -35,7 +35,8 @@ match window.run(state, window.options("Counter", 320, 240)) {
 ```
 
 It talks to the X server (or XWayland) over its local socket, with no system library. Programs that do not
-import it are unchanged. See [the window guide](docs/WINDOW.md).
+import it are unchanged. The windows of Windows, Android and macOS need Yerux 3.17.0. See
+[the window guide](docs/WINDOW.md).
 
 ## Guides
 

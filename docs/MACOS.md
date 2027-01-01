@@ -3,8 +3,8 @@
 Goal: the frame of a `StatefulWidget` in a native window of macOS, with keyboard, pointer and close. Status:
 experimental, x86-64 (Intel) only; Apple silicon is not tried.
 
-It needs a Yerux with symbol names for `extern` functions, callbacks (`extern "C" fn`) and `std.callback`, which no
-release up to 3.16.0 has.
+It needs Yerux 3.17.0 or newer, for symbol names of `extern` functions, callbacks (`extern "C" fn`) and
+`std.callback`.
 
 ```
 yerux build tools/macos_demo.yx --target macos-x86_64 -o demo

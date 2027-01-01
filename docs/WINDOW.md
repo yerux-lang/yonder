@@ -1,6 +1,7 @@
 # Windows on the desktop
 
-`yonder.window` runs a `StatefulWidget` in a window on Linux, and `yonder.window_win32` on Windows. The frame is the
+`yonder.window` runs a `StatefulWidget` in a window on Linux, `yonder.window_win32` on Windows,
+`yonder.window_android` on Android and, experimental, `yonder.window_macos` on macOS ([MACOS](MACOS.md)). The frame is the
 same scene the text and SVG outputs show, drawn into pixels by Yolk and sent to the X server or to Windows. Wayland
 sessions work through XWayland.
 

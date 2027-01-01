@@ -15,6 +15,64 @@ adaptive: fn tooltip_state(delay: Int) -> Tooltip
 adaptive: impl Tooltip.fn hover(mut self, inside: Bool, now: Int)
 adaptive: impl Tooltip.fn show(view self, now: Int) -> Bool
 adaptive: struct Tooltip { since: Int, hovering: Bool, focused: Bool, delay: Int }
+android: fn open() -> Result<Window, String>
+android: impl Window.fn arrange(mut self)
+android: impl Window.fn cell_width(view self) -> Int
+android: impl Window.fn changed(mut self)
+android: impl Window.fn clipboard(mut self) -> String
+android: impl Window.fn close(mut self)
+android: impl Window.fn command(mut self) -> Result<Int, String>
+android: impl Window.fn content_height(view self) -> Int
+android: impl Window.fn content_width(view self) -> Int
+android: impl Window.fn done(view self)
+android: impl Window.fn events(mut self)
+android: impl Window.fn flush(mut self)
+android: impl Window.fn hide_keyboard(mut self)
+android: impl Window.fn inset(view self) -> (Int, Int)
+android: impl Window.fn keep_visible(mut self, bottom: Int)
+android: impl Window.fn keyboard_height(view self) -> Int
+android: impl Window.fn look(mut self)
+android: impl Window.fn measure(mut self) -> Bool
+android: impl Window.fn poll(mut self, timeout_ms: Int) -> Result<List<input.Input>, String>
+android: impl Window.fn present(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String>
+android: impl Window.fn present_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String>
+android: impl Window.fn pump(mut self, timeout_ms: Int) -> Result<Int, String>
+android: impl Window.fn release_java(mut self)
+android: impl Window.fn set_clipboard(mut self, text: view String) -> Result<Int, String>
+android: impl Window.fn show_keyboard(mut self)
+android: impl Window.fn take(mut self, event: Ptr<UInt8>) -> Int32
+android: impl Window.fn typed(mut self, device: Int, code: Int, meta: Int) -> String
+android: struct Window { block: Int, looper: Int, window: Int, queue: Int, java: List<android_jni.Java>, sdk: Int, looked: Int, keys: Int, asked: Bool, reveal: Int, pan: Int, accent: Int, left: Int, top: Int, right: Int, bottom: Int, width: Int, height: Int, unit: Int, picture: List<yolk.Surface>, under: Int, stale: Bool, gone: Bool, pending: List<input.Input>, }
+android_jni: fn attach(vm: Int, activity: Int) -> Option<Java>
+android_jni: impl Java.fn accented(mut self, accent: Int, next: Int) -> Int
+android_jni: impl Java.fn begin(mut self)
+android_jni: impl Java.fn boolean(mut self, object: Int, name: Text, signature: Text, args: view List<Int>) -> Bool
+android_jni: impl Java.fn character(mut self, device: Int, code: Int, meta: Int) -> Int
+android_jni: impl Java.fn check(mut self)
+android_jni: impl Java.fn class_named(mut self, name: Text) -> Int
+android_jni: impl Java.fn class_of(mut self, object: Int) -> Int
+android_jni: impl Java.fn clipboard(mut self, most: Int) -> Option<String>
+android_jni: impl Java.fn detach(mut self)
+android_jni: impl Java.fn field(mut self, object: Int, name: Text) -> Int
+android_jni: impl Java.fn finish(mut self) -> Bool
+android_jni: impl Java.fn insets(mut self) -> Option<(Int, Int, Int, Int, Int)>
+android_jni: impl Java.fn invoke(mut self, kind: Int, object: Int, method: Int, args: view List<Int>) -> Int
+android_jni: impl Java.fn invoke_int(mut self, kind: Int, object: Int, method: Int, args: view List<Int>) -> Int
+android_jni: impl Java.fn invoke_void(mut self, kind: Int, object: Int, method: Int, args: view List<Int>)
+android_jni: impl Java.fn keyboard(mut self, show: Bool) -> Bool
+android_jni: impl Java.fn member(mut self, kind: Int, class_: Int, name: Text, signature: Text) -> Int
+android_jni: impl Java.fn number(mut self, object: Int, name: Text, signature: Text, args: view List<Int>) -> Int
+android_jni: impl Java.fn object(mut self, object: Int, name: Text, signature: Text, args: view List<Int>) -> Int
+android_jni: impl Java.fn prepare(mut self)
+android_jni: impl Java.fn run(mut self, object: Int, name: Text, signature: Text, args: view List<Int>)
+android_jni: impl Java.fn service(mut self, name: view String) -> Int
+android_jni: impl Java.fn set_clipboard(mut self, text: view String) -> Bool
+android_jni: impl Java.fn static_number(mut self, class_name: Text, name: Text, signature: Text, args: view List<Int>) -> Int
+android_jni: impl Java.fn static_object(mut self, class_name: Text, name: Text, signature: Text, args: view List<Int>) -> Int
+android_jni: impl Java.fn static_run(mut self, class_name: Text, name: Text, signature: Text, args: view List<Int>)
+android_jni: impl Java.fn string(mut self, text: view String) -> Int
+android_jni: impl Java.fn text(mut self, string: Int, most: Int) -> Option<String>
+android_jni: struct Java { vm: Int, env: Int, activity: Int, failed: Bool }
 bindings: fn environment<T>() -> Scope<T>
 bindings: fn signal() -> Signal
 bindings: fn value<T>(initial: T) -> Value<T>
@@ -321,7 +379,7 @@ painting: fn svg_region(patch: view Patch, palette: view Palette) -> String
 painting: fn svg_scheme(frame: view DisplayList, scheme: ColorScheme) -> String
 painting: fn svg_with(frame: view DisplayList, palette: view Palette) -> String
 painting: struct Command { drawing: Drawing, bounds: ui.Rect, ink: ui.Ink, caption: String, face: ui.Face, family: ui.FontFamily, image: Option<raster.Placement>, picture: Option<vector.Picture>, local_x: Int, local_y: Int, scale_x: Int, scale_y: Int, opacity: Int, rtl: Bool, }
-painting: struct DisplayList { width: Int, height: Int, commands: List<Command> }
+painting: struct DisplayList { width: Int, height: Int, commands: List<Command>, unit: Int }
 painting: struct Palette { surface: String, primary: String, on_primary: String, on_surface: String, outline: String, error: String }
 painting: struct Patch { bounds: ui.Rect, frame: DisplayList }
 painting: struct Pixels { surface: yolk.Surface, skipped: Int }
@@ -519,16 +577,19 @@ win32: impl Window.fn button(mut self, button: Int, pressed: Bool, at: Int)
 win32: impl Window.fn clipboard(mut self) -> Result<String, String>
 win32: impl Window.fn close(mut self)
 win32: impl Window.fn crop_point(view self, part: (Int, Int, Int, Int), x: Int, y: Int) -> (Int, Int)
+win32: impl Window.fn dispatch(mut self, message: Ptr<UInt8>, under: Int, draw: view fn(Int, Int, view fn(view yolk.Surface)))
 win32: impl Window.fn dropped(mut self, handle: Int)
 win32: impl Window.fn fill(view self, color: Int, x: Int, y: Int, width: Int, height: Int) -> Result<Int, String>
-win32: impl Window.fn handle_message(mut self, message: Ptr<UInt8>)
+win32: impl Window.fn handle_message(mut self, message: Ptr<UInt8>, under: Int, draw: view fn(Int, Int, view fn(view yolk.Surface)))
 win32: impl Window.fn key(mut self, message: Ptr<UInt8>, kind: Int, virtual: Int, detail: Int)
+win32: impl Window.fn live_frame(mut self, under: Int, draw: view fn(Int, Int, view fn(view yolk.Surface)))
 win32: impl Window.fn look(mut self)
 win32: impl Window.fn move_to(mut self, x: Int, y: Int) -> Result<Int, String>
 win32: impl Window.fn native_handle(view self) -> Int
 win32: impl Window.fn on_screen(view self, event: mut input.DeviceEvent)
 win32: impl Window.fn pixel(view self, x: Int, y: Int) -> Int
 win32: impl Window.fn poll_devices(mut self, timeout_ms: Int) -> Result<List<input.DeviceEvent>, String>
+win32: impl Window.fn poll_live(mut self, timeout_ms: Int, under: Int,
 win32: impl Window.fn position(view self) -> (Int, Int)
 win32: impl Window.fn present(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String>
 win32: impl Window.fn present_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String>
@@ -553,6 +614,7 @@ window: fn retain(host: view Host, palette: view painting.Palette, face: view yo
 window: fn run<S: ui.StatefulWidget>(state: mut S, config: view Options) -> Result<Int, String>
 window: fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, config: view Options) -> Result<Int, String>
 window: impl Host.fn apply<S: ui.StatefulWidget>(mut self, state: mut S, outcome: Option<ui.Event>)
+window: impl Host.fn coast<S: ui.StatefulWidget>(mut self, state: mut S)
 window: impl Host.fn handle<S: ui.StatefulWidget>(mut self, state: mut S, event: view input.Input)
 window: impl Host.fn key<S: ui.StatefulWidget>(mut self, state: mut S, event: view input.Input)
 window: impl Host.fn press<S: ui.StatefulWidget>(mut self, state: mut S, action: view String)
@@ -563,10 +625,12 @@ window: impl Host.fn take_copied(mut self) -> Option<String>
 window: impl Host.fn tick<S: ui.StatefulWidget>(mut self, state: mut S)
 window: impl Host.fn wants_clipboard(view self, event: view input.Input) -> Bool
 window: impl Retained.fn picture(view self) -> yolk.Surface
-window: struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool, text: Editing }
-window: struct Options { title: String, width: Int, height: Int, dark: Bool, chords: shortcuts.Shortcuts }
-window: struct Retained { frame: painting.DisplayList, layers: List<yolk.Surface>, focus: Option<ui.Rect>, damage: List<ui.Rect> }
-window: trait Backend { fn inputs(mut self, timeout_ms: Int) -> Result<List<input.Input>, String> fn show(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String> fn show_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> fn read_clipboard(mut self) -> Result<String, String> fn write_clipboard(mut self, text: view String) -> Result<Int, String> fn inputs_live(mut self, timeout_ms: Int, under: Int, draw: view fn(Int, Int, view fn(view yolk.Surface))) -> Result<List<input.Input>, String> { return self.inputs(timeout_ms) } }
+window: struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool, text: Editing, unit: Int, finger: Finger }
+window: struct Options { title: String, width: Int, height: Int, dark: Bool, chords: shortcuts.Shortcuts, unit: Int, touch: Bool }
+window: struct Retained { frame: painting.DisplayList, layers: List<yolk.Surface>, focus: Option<ui.Rect>, menu: Option<ui.Rect>, damage: List<ui.Rect> }
+window: trait Backend { fn inputs(mut self, timeout_ms: Int) -> Result<List<input.Input>, String> fn show(mut self, surface: view yolk.Surface, under: Int) -> Result<Int, String> fn show_area(mut self, surface: view yolk.Surface, under: Int, x: Int, y: Int, w: Int, h: Int) -> Result<Int, String> fn read_clipboard(mut self) -> Result<String, String> fn write_clipboard(mut self, text: view String) -> Result<Int, String> fn inputs_live(mut self, timeout_ms: Int, under: Int, draw: view fn(Int, Int, view fn(view yolk.Surface))) -> Result<List<input.Input>, String> { return self.inputs(timeout_ms) } fn text_field(mut self, field: Option<ui.Rect>, tapped: Bool) -> Result<Int, String> [default] }
+window_android: fn options(title: view String, width: Int, height: Int) -> window.Options
+window_android: fn run<S: ui.StatefulWidget>(state: mut S, config: view window.Options) -> Result<Int, String>
 window_macos: fn options(title: view String, width: Int, height: Int) -> window.Options
 window_macos: fn run<S: ui.StatefulWidget>(state: mut S, config: view window.Options) -> Result<Int, String>
 window_win32: fn options(title: view String, width: Int, height: Int) -> window.Options

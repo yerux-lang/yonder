@@ -23,7 +23,7 @@ yonder = { git = "https://github.com/yerux-lang/yonder.git", tag = "v1.16.0" }
 
 ## A window
 
-On Linux, `yonder.window` shows a `StatefulWidget` in a real window, drawn by Yolk (on Windows, `yonder.window_win32`; on Android, `yonder.window_android`):
+On Linux, `yonder.window` shows a `StatefulWidget` in a real window, drawn by Yolk (on Windows, `yonder.window_win32`; on Android, `yonder.window_android`; on macOS, [experimental](docs/MACOS.md), `yonder.window_macos`):
 
 ```yerux
 import yonder.window

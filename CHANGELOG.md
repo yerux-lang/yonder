@@ -2,8 +2,23 @@
 
 ## Unreleased
 
-- `yonder.win32` draws while a border or the title bar is dragged (`poll_live`, `window.Backend.inputs_live`). It now
-  needs a Yerux newer than 3.16.0.
+Windows on macOS, Windows and Android. The windows of macOS, Windows and Android need the Yerux after 3.16.0.
+
+- `yonder.window_macos` and `yonder.macos`, experimental: a window on macOS (x86-64) with the scene's pixels, keyboard,
+  pointer, clipboard and close. The scene is redrawn while an edge is dragged, and dead keys compose accents
+  ([design](docs/MACOS.md)).
+- `yonder.window_android.run` is `window.run` on Android, over the new `yonder.android` window: cells sized by the
+  density of the screen, the content inside the system bars, a finger that taps, scrolls and flings, the back button,
+  the on screen keyboard and the clipboard of the system, without Java. It builds with `--target android-arm64`.
+- `yonder.win32` draws while a border or the title bar is dragged (`poll_live`).
+- With `Options.touch` a scrolling list let go while moving coasts on, and a finger held on a text field opens a menu
+  to cut, copy, paste and select all.
+- `window.Backend` has `inputs_live`, for a window that is resized in a loop of the system, and `text_field`, told
+  which text field has the keyboard; by default the first is `inputs` and the second does nothing.
+- `window.Options` has `unit`, the pixels a cell is wide, and `touch`. `painting.DisplayList` has `unit` too: a program
+  that builds one by hand adds `unit: 8`.
+- `window.Host` takes the key `Back`: the route before, or with none the end of the program.
+- `input.compose` gives the letter a dead accent makes.
 - X11: `set_clipboard` returns once the server has the window as the owner. Another program that asked right after could
   find no owner.
 

@@ -92,6 +92,7 @@ bindings: impl Signal.fn revision(view self) -> Int
 bindings: struct Scope<T> { entries: List<Entry<T>> }
 bindings: struct Signal { revision: Int, last_key: Int, listeners: List<Listener> }
 bindings: struct Value<T> { data: T, changed: Signal }
+components: fn alert_dialog(theme: ui.Theme, background: ui.Widget, title: view String, message: view String, cancel_label: view String, cancel: view String, confirm_label: view String, confirm: view String, destructive: Bool, open: Bool) -> ui.Widget
 components: fn bottom_panel(theme: ui.Theme, background: ui.Widget, heading: view String, content: ui.Widget, close: view String, open: Bool) -> ui.Widget
 components: fn branch(key: view String, label: view String, depth: Int, expandable: Bool) -> Branch
 components: fn context_panel(theme: ui.Theme, background: ui.Widget, options: view List<MenuItem>, x: Int, y: Int, close: view String, open: Bool) -> ui.Widget

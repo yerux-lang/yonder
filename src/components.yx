@@ -22,8 +22,13 @@ pub fn ledger(rows: List<Record>, per_page: Int) -> Ledger {
   var order = List<Int>.new()
   for i in 0..rows.len() { order.push(i) }
   return Ledger {
-    rows: move rows, order: move order, selected: Map<String, Bool>.new(), column: -1,
-    descending: false, page: 0, page_size: math.clamp(per_page, 1, 100),
+    rows: move rows,
+    order: move order,
+    selected: Map<String, Bool>.new(),
+    column: -1,
+    descending: false,
+    page: 0,
+    page_size: math.clamp(per_page, 1, 100),
   }
 }
 
@@ -36,12 +41,12 @@ fn prefix(name: view String, suffix: view String) -> String { return "{name}:{su
 
 fn sort_indices(rows: view List<Record>, order: mut List<Int>, column: Int, descending: Bool) {
   sort.unstable_by(order, |a, b| {
-      let first = cell(rows.at(a), column)
-      let second = cell(rows.at(b), column)
-      if first.eq(second) { return a - b }
-      let forward = first < second
-      return if forward != descending { -1 } else { 1 }
-    })
+    let first = cell(rows.at(a), column)
+    let second = cell(rows.at(b), column)
+    if first.eq(second) { return a - b }
+    let forward = first < second
+    return if forward != descending { -1 } else { 1 }
+  })
 }
 
 impl Ledger {
@@ -68,8 +73,7 @@ impl Ledger {
     if event.action.eq(prefix(action, "select")) {
       for i in 0..self.rows.len() {
         if !self.rows.at(i).key.eq(event.value) { continue }
-        if self.selected.contains(event.value) { let _ = self.selected.remove(event.value) }
-        else { self.selected.insert(event.value.clone(), true) }
+        if self.selected.contains(event.value) { let _ = self.selected.remove(event.value) } else { self.selected.insert(event.value.clone(), true) }
         return true
       }
       return false
@@ -89,7 +93,7 @@ impl Ledger {
     var row = -1
     var column = -1
     if !parts.at(0).parse_int(row) || !parts.at(1).parse_int(column) ||
-       row < 0 || row >= self.rows.len() || column < 0 || column >= self.rows.at(row).cells.len() { return false }
+      row < 0 || row >= self.rows.len() || column < 0 || column >= self.rows.at(row).cells.len() { return false }
     self.rows[row].cells.set(column, event.value.clone())
     if self.column >= 0 {
       let page = self.page
@@ -161,8 +165,7 @@ pub fn outline() -> Outline { return Outline { expanded: Map<String, Bool>.new()
 impl Outline {
   fn handle(mut self, event: view ui.Event, action: view String) -> Bool {
     if event.action.eq(prefix(action, "open")) {
-      if self.expanded.contains(event.value) { let _ = self.expanded.remove(event.value) }
-      else { self.expanded.insert(event.value.clone(), true) }
+      if self.expanded.contains(event.value) { let _ = self.expanded.remove(event.value) } else { self.expanded.insert(event.value.clone(), true) }
       return true
     }
     if event.action.eq(prefix(action, "pick")) { self.selected = event.value.clone(); return true }
@@ -207,8 +210,7 @@ pub fn steps(theme: ui.Theme, labels: view List<String>, current: Int, body: ui.
   var summary = List<ui.Widget>.new()
   for i in 0..labels.len() {
     let caption = "{i + 1}. {labels.at(i)}"
-    if i == active { summary.push(ui.colored_text(caption, theme.primary)) }
-    else { summary.push(ui.text(caption)) }
+    if i == active { summary.push(ui.colored_text(caption, theme.primary)) } else { summary.push(ui.text(caption)) }
   }
   var controls = List<ui.Widget>.new()
   if active > 0 { controls.push(ui.elevated_button(theme, "Back", prefix(action, "back"))) }
@@ -280,4 +282,25 @@ pub fn horizontal_stepper(theme: ui.Theme, labels: view List<String>, current: I
   content.push(move body)
   content.push(ui.row(move controls, 1))
   return ui.semantic(ui.Role.Steps, "Steps", ui.column(move content, 1))
+}
+
+/// A question over the screen, with the button that cancels and the one that goes ahead. A `destructive` one, such as
+/// deleting, is drawn in the error color. The background takes no input while it is open.
+pub fn alert_dialog(theme: ui.Theme, background: ui.Widget, title: view String, message: view String, cancel_label: view String, cancel: view String, confirm_label: view String, confirm: view String, destructive: Bool, open: Bool) -> ui.Widget {
+  var answers = List<ui.Widget>.new()
+  var no = ui.elevated_button(theme, cancel_label, cancel)
+  no.fill = theme.outline
+  answers.push(move no)
+  var yes = ui.elevated_button(theme, confirm_label, confirm)
+  if destructive { yes.fill = ui.Ink.Error }
+  answers.push(move yes)
+  var parts = List<ui.Widget>.new()
+  parts.push(ui.colored_text(title, theme.primary))
+  parts.push(ui.text(message))
+  parts.push(ui.row(move answers, 2))
+  let body = ui.container(theme.surface, ui.padding(1, ui.column(move parts, 1)))
+  let framed = ui.container(theme.outline, ui.padding(1, move body))
+  let narrow = ui.bounded(ui.constraints(0, 52, 0, 4096), move framed)
+  let panel = ui.semantic(ui.Role.Dialog, title, move narrow)
+  return ui.modal_panel(move background, ui.align(ui.Alignment.Center, ui.Alignment.Center, move panel), open)
 }

@@ -1,0 +1,23 @@
+import yonder as ui
+import test as harness
+import components as widgets
+
+fn question(open: Bool) -> ui.Widget {
+  let theme = ui.material()
+  let behind = ui.elevated_button(theme, "Behind", "behind")
+  return widgets.alert_dialog(theme, move behind, "Delete web-01?", "The disk and every snapshot of the machine will be removed. This can not be undone.", "Cancel", "no", "Delete", "yes", true, open)
+}
+
+test "an alert dialog asks with two answers and blocks the screen behind" {
+  var scene = harness.tester(70, 16)
+  scene.pump_widget(question(false))
+  scene.expect(harness.label("Delete"), 0)
+  scene.pump_widget(question(true))
+  scene.expect(harness.label("Behind"), 0)
+  assert(scene.tap(harness.label("Cancel")).unwrap().action.eq("no"))
+  assert(scene.tap(harness.label("Delete")).unwrap().action.eq("yes"))
+  // the message wraps inside a narrow panel
+  scene.expect_shows("can not be undone.")
+  let panel = scene.find(harness.label("Delete web-01?"))
+  assert(panel.at(0).bounds.width <= 52 && panel.at(0).bounds.x > 0)
+}

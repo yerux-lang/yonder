@@ -154,6 +154,8 @@ for the tree, input, form, renderer and state APIs.
   Show an optional noninteractive inline tooltip below its content.
 - `context_panel(theme: ui.Theme, background: ui.Widget, options: view List<MenuItem>, x: Int, y: Int, close: view String, open: Bool) -> ui.Widget`
   Position a modal menu at the supplied cell coordinates.
+- `alert_dialog(theme: ui.Theme, background: ui.Widget, title: view String, message: view String, cancel_label: view String, cancel: view String, confirm_label: view String, confirm: view String, destructive: Bool, open: Bool) -> ui.Widget`
+  A centred question with two answers; the background takes no input. A destructive confirm uses the error color.
 
 ## `menus`
 

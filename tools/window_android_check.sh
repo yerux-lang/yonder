@@ -80,9 +80,22 @@ adb shell input swipe 100 $((top + 298)) 100 $((top + 198)) 600
 # the row it ends at: a busy machine reads several moves at once, and the rows between are never reported
 expect 'a finger drags the list' "$(said | tr ' ' '\n' | tail -1)" 'list=3'
 capture 2-used
-adb shell input swipe 100 $((top + 298)) 100 $((top + 198)) 120
-rows=$(said 5 | tr ' ' '\n' | tail -1)
-expect 'a list let go while moving coasts on' "$(( ${rows#list=} >= 8 ))" 1
+# `input swipe` spreads its moves over real time and waits for the program to take each one, so on a busy machine a
+# quick swipe comes out slow, or as a press and a release with no move at all, and neither may fling. The drag alone
+# moves three or four rows from the top: only a list that coasts reaches five, so trying again cannot hide a fault.
+at=3
+see() { local heard; heard=$(said "$1" | tr ' ' '\n' | grep '^list=' | tail -1 || true); [[ -z $heard ]] || at=${heard#list=}; }
+coasted=no
+for attempt in 1 2 3 4 5 6 7 8; do
+  # back to the top: a long drag down
+  adb shell input swipe 100 $((top + 250)) 100 $((top + 900)) 900
+  see 5
+  [[ $at == 0 ]] || continue
+  adb shell input swipe 100 $((top + 298)) 100 $((top + 198)) 120
+  see 5
+  if ((at >= 5)); then coasted=yes; break; fi
+done
+expect 'a list let go while moving coasts on' "$coasted" yes
 adb shell input keyevent KEYCODE_HOME
 sleep 3
 expect 'back from the home screen' "$(start)" 'Status: ok'

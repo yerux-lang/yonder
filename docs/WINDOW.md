@@ -232,7 +232,7 @@ program run as administrator gets no drops from programs that are not.
 ## On Android
 
 A program that uses `window.run` imports `window_android` instead, and builds for `android-arm64` with a yerux that has
-that target:
+that target, and `extern` functions declared `= *`:
 
 ```yerux
 import window_android as window
@@ -248,19 +248,25 @@ There is no Java: the program runs in the system's `NativeActivity`, and `main` 
 
 * **Size.** A cell is 8 points wide, by the density of the screen (`Options.unit`, 16 pixels at 320 dots per inch), and
   text is drawn at the screen's pixels. `width` and `height` of the options are ignored.
-* **System bars.** The program draws in the content rectangle the activity reports. The package made by
-  `android_apk.sh` opts out of drawing edge to edge, which is the only way to have that rectangle without Java; Android
-  ignores the opt out for an application with a target of 36.
+* **System bars.** The application is drawn edge to edge, and the program in what the status bar, the navigation bar
+  and the cut-outs leave, by the insets of the window. Before Android 11 the content rectangle of the activity is used.
 * **Touch.** A tap presses. A finger that travels a cell's width drags: up or down it scrolls a `scrolling_list`, and on a
-  range it moves it. There is no inertia and only the first finger counts.
+  range it moves it. A list let go while moving coasts on, until it stops, ends or is touched. Only the first finger
+  counts.
 * **Back.** The back button is the key `Back`: a chord of the program bound to it wins, else the navigator goes to the
   route before, and with none `run` returns and the activity ends. Starting the application again runs `main` again.
 * **Lifecycle.** While the program is not on the screen it waits and `tick` is not called. Turning the screen only
   changes the size. Nothing is saved: the system may end a program in the background without telling it.
-* **Keyboard.** The on screen keyboard is not shown. Keys of a plugged in keyboard type as on a US layout.
-* **Clipboard.** Copy and paste stay inside the program.
+* **Keyboard.** A tap on a text field brings the on screen keyboard of the system, and leaving the field or the back
+  button puts it away. A field it would cover is moved above it, with the rest of the picture. What is typed comes as
+  keys, read by the character map of the system: Latin letters, digits, symbols and the accents of a plugged in keyboard.
+  There is no composed text, so no suggestions, swipe typing, emoji or most non Latin input: that takes a view of our own
+  written in Java.
+* **Clipboard.** Copy and paste in a text field use the clipboard of the system, up to 1 MiB. They are the chords
+  Control with A, C, X and V of a keyboard: a finger has no menu for them yet.
 * **Colors.** The icons of the system bars are dark, so a dark program leaves them hard to see.
 
+The Java side of Android is reached through JNI by address, in `yonder.android_jni`, with no Java class of ours.
 `yonder.android` is the window underneath, for a program with its own loop, and `window.Options.unit` works on any
 window. `tools/window_android_check.sh` drives the window demo on an emulator.
 

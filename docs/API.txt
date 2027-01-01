@@ -480,6 +480,7 @@ vector: struct Shape { trace: Trace, fill: Pigment, stroke: Pigment, weight: Int
 vector: struct Stop { percent: Int, rgb: Int }
 vector: struct Trace { segments: List<Segment> }
 win32: fn key_name(key: Int, scan: Int, extended: Bool, plain: Int) -> String
+win32: fn leave_console() -> Result<Bool, String>
 win32: fn open(title: view String, width: Int, height: Int) -> Result<Window, String>
 win32: fn open_bare(title: view String, width: Int, height: Int) -> Result<Window, String>
 win32: fn wait(watches: view List<input.Watch>, timeout_ms: Int) -> Result<List<Int>, String>

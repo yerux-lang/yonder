@@ -16,7 +16,7 @@ match window.run(state, config) {
 }
 ```
 
-On Windows the program is the same but for the import, which needs Yerux 3.13.0 or newer:
+On Windows the program is the same but for the import, which needs Yerux 3.14.0 or newer:
 
 ```yerux
 import yonder.window_win32 as window
@@ -204,7 +204,7 @@ not report drops.
 its code is shared. `code` is the X key code of the physical key on both, and `key` the same names (the X module calls
 the right Alt key of some layouts `AltGr`; here it is `AltRight`, and AltGr also reports Control, as Windows sends it).
 A program that imports it builds for Windows only, with a compiler that imports system DLLs (Yerux
-3.13.0 or newer).
+3.14.0 or newer).
 
 A program built for Windows is a console program: started from a shortcut, Win+R or Explorer it gets an empty console
 window beside its own. `leave_console`, called before a window is opened, starts the program again without one and

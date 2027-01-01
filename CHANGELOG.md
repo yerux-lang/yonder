@@ -4,6 +4,7 @@
 
 - `yonder.win32.leave_console()` rids a program of the empty console window that Windows opens for it when it is not
   started from a terminal.
+- `yonder.win32` now needs Yerux 3.14.0 or newer.
 
 ## 1.14.0
 

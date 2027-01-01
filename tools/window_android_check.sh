@@ -101,6 +101,16 @@ tap 100 $((top + 80))
 sleep 1
 adb shell input keycombination 113 50
 expect 'paste from the clipboard of the system' "$(said)" 'name=Ab'
+# a finger held on the word opens the menu of the field, a row above it: `Cut` is its first entry
+hold() { adb shell input swipe "$1" "$2" "$1" "$2" 900; sleep 2; }
+hold 20 $((top + 80))
+capture 4-menu
+tap 40 $((top + 16))
+expect 'cut from the menu' "$(said)" 'name='
+# with the field empty the menu begins with `Paste`
+hold 20 $((top + 80))
+tap 56 $((top + 16))
+expect 'paste from the menu' "$(said)" 'name=Ab'
 expect 'the keyboard again' "$(keyboard)" true
 adb shell input keyevent KEYCODE_BACK
 sleep 2

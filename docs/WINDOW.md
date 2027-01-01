@@ -48,6 +48,11 @@ the caret and the selection stay if the length in bytes is the same, else the ca
 than its field scrolls to keep the caret in sight. Pasted line breaks and tabs become spaces and other control
 characters are left out. An `entry_pane` has no caret from `window`: it gets the text typed, as before.
 
+With a finger (`Options.touch`) there are no chords: held still on a field for half a second, it selects the word under
+it and opens a menu above the field (below it when there is no room) with Cut, Copy, Paste and Select all. Cut and Copy
+show when something is selected; past the end of the text only the caret is placed, to paste there. A press anywhere
+else, a key or a scroll closes the menu.
+
 On X11 copied text is offered to other programs while the window lives.
 
 `yonder.window` needs a local display: `DISPLAY` of the form `:0` or `unix:0`, with the `MIT-MAGIC-COOKIE-1`

@@ -17,8 +17,9 @@ import yonder as ui
 
 /// Window settings. `width` and `height` are pixels; a widget cell is `unit` by twice `unit` pixels, 8 by 16 unless a
 /// dense screen asks for more. With `touch` the pointer is a finger: it has to travel a cell's width before it drags,
-/// so that a tap that trembles is still a tap, a drag up or down that starts on a text field scrolls what holds it, and
-/// a list that is let go while moving coasts on, slower at every `tick`.
+/// so that a tap that trembles is still a tap, a drag up or down that starts on a text field scrolls what holds it,
+/// a list that is let go while moving coasts on, slower at every `tick`, and a finger held still on a text field for
+/// half a second selects the word under it and opens a menu to cut, copy, paste or select all.
 pub struct Options { title: String, width: Int, height: Int, dark: Bool, chords: shortcuts.Shortcuts, unit: Int, touch: Bool }
 
 pub fn options(title: view String, width: Int, height: Int) -> Options {
@@ -31,7 +32,11 @@ pub struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcut
 // Where a finger went down and whether it has moved since; `at` is where it is. `speed` is how far it goes in a tick,
 // in 16ths of a pixel, and `coast` what of that is left after it was lifted from a list, whose `rest` pixels do not yet
 // make a row.
-struct Finger { touch: Bool, x: Int, y: Int, moved: Bool, at: Int, last: Int, speed: Int, coast: Int, rest: Int }
+// `still` counts the ticks a finger has stayed where it went down on a text field.
+struct Finger { touch: Bool, x: Int, y: Int, moved: Bool, at: Int, last: Int, speed: Int, coast: Int, rest: Int, still: Int }
+
+// ticks of a finger held still before the menu of a text field opens: about half a second
+const LONG_PRESS: Int = 30
 
 /// The caret and selection of the focused text field, and the clipboard of the host. `editor` holds byte offsets
 /// into the field's text, `left` the number of characters scrolled out of the field on the left.
@@ -43,6 +48,10 @@ struct Editing {
   clipboard: String,
   copied: Bool,
   face: Option<yolk.Font>,
+  // the menu a long press opened, the pixel it was pressed at, and the entry a finger is on, -1 for none
+  menu: Bool,
+  menu_x: Int,
+  pressed: Int,
 }
 
 fn editing() -> Editing {
@@ -51,7 +60,7 @@ fn editing() -> Editing {
     Ok(found) => { face = Some(move found) }
     Err(_) => {}
   }
-  return Editing { id: 0, editor: textwork.editor(""), left: 0, selecting: false, clipboard: String.new(), copied: false, face: move face }
+  return Editing { id: 0, editor: textwork.editor(""), left: 0, selecting: false, clipboard: String.new(), copied: false, face: move face, menu: false, menu_x: 0, pressed: -1 }
 }
 
 // a text field of the laid out scene, in cells: `x`, `y` its own corner and `area` what can be seen of it
@@ -183,7 +192,7 @@ pub fn host<S: ui.StatefulWidget>(state: view S, config: view Options) -> Host {
   let nav = ui.navigator("home")
   let unit = math.clamp(config.unit, 1, 64)
   let screen = ui.tree(state.build(nav), columns(config.width, unit), rows(config.height, unit))
-  return Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false, text: editing(), unit: unit, finger: Finger { touch: config.touch, x: 0, y: 0, moved: false, at: 0, last: 0, speed: 0, coast: 0, rest: 0 } }
+  return Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false, text: editing(), unit: unit, finger: Finger { touch: config.touch, x: 0, y: 0, moved: false, at: 0, last: 0, speed: 0, coast: 0, rest: 0, still: 0 } }
 }
 
 fn chord_of(event: view input.Input) -> String {
@@ -212,6 +221,7 @@ fn sync_field(host: mut Host) {
         host.text.editor.select(field.caption.len(), field.caption.len())
         host.text.left = 0
         host.text.selecting = false
+        host.text.menu = false
         host.dirty = true
       } else if !host.text.editor.content.eq(field.caption) {
         let same = host.text.editor.content.len() == field.caption.len()
@@ -237,6 +247,7 @@ fn sync_field(host: mut Host) {
     None => {
       host.text.id = 0
       host.text.selecting = false
+      host.text.menu = false
     }
   }
 }
@@ -356,6 +367,157 @@ fn field_pixels(host: view Host) -> Option<ui.Rect> {
   }
 }
 
+// ---- the menu of a text field, for a finger: there is no keyboard shortcut to copy or paste with
+
+struct Entry { label: String, key: String, box: ui.Rect }
+
+fn entry(label: view String, key: view String, x: Int, y: Int, unit: Int) -> Entry {
+  return Entry { label: label.clone(), key: key.clone(), box: ui.Rect { x: x, y: y, width: (label.len() + 2) * unit, height: 4 * unit } }
+}
+
+// The entries of the open menu, in pixels: above the field, or below it when there is no room, around where the finger
+// was. None when no menu is open. `key` is the letter of the Control chord that does what the entry says.
+fn menu_entries(host: view Host) -> List<Entry> {
+  var out = List<Entry>.new()
+  if !host.text.menu { return move out }
+  match focused_field(host) {
+    Some(field) => {
+      var names = List<(String, String)>.new()
+      if !host.text.editor.selected().is_empty() {
+        names.push((String.from("Cut"), String.from("x")))
+        names.push((String.from("Copy"), String.from("c")))
+      }
+      names.push((String.from("Paste"), String.from("v")))
+      if !field.caption.is_empty() { names.push((String.from("Select all"), String.from("a"))) }
+      let unit = host.unit
+      var width = 0
+      for i in 0..names.len() { width = width + (names.at(i).0.len() + 2) * unit }
+      let screen = host.screen.render.bounds.width * unit
+      var x = math.clamp(host.text.menu_x - width / 2, 0, math.max(0, screen - width))
+      var y = field.area.y * 2 * unit - 5 * unit
+      if y < 0 { y = (field.area.y + field.area.height) * 2 * unit + unit }
+      for i in 0..names.len() {
+        out.push(entry(names.at(i).0, names.at(i).1, x, y, unit))
+        x = x + (names.at(i).0.len() + 2) * unit
+      }
+    }
+    None => {}
+  }
+  return move out
+}
+
+// the entry at a pixel, -1 for none
+fn menu_at(entries: view List<Entry>, x: Int, y: Int) -> Int {
+  for i in 0..entries.len() {
+    let box = entries.at(i).box
+    if x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height { return i }
+  }
+  return -1
+}
+
+// the cells the open menu covers
+fn menu_area(host: view Host) -> Option<ui.Rect> {
+  let entries = menu_entries(host)
+  if entries.is_empty() { return None }
+  let first = entries.at(0).box
+  let last = entries.at(entries.len() - 1).box
+  let unit = host.unit
+  let left = first.x / unit
+  let top = first.y / (2 * unit)
+  let right = (last.x + last.width + unit - 1) / unit
+  let bottom = (first.y + first.height + 2 * unit - 1) / (2 * unit)
+  let scene = host.screen.render.bounds
+  return Some(ui.intersect(ui.Rect { x: left, y: top, width: right - left, height: bottom - top }, ui.Rect { x: 0, y: 0, width: scene.width, height: scene.height }))
+}
+
+// a space, or nothing: where a word ends
+fn gap(content: view String, at: Int) -> Bool {
+  let ch = content.char_at(at)
+  return ch == ' ' || ch == '\t' || ch == '\n'
+}
+
+// whether a pixel of the focused field is past the end of its text
+fn past_text(host: view Host, x: Int) -> Bool {
+  match focused_field(host) {
+    Some(field) => {
+      match host.text.face {
+        Some(face) => {
+          let shown = visible_text(field, host.text.left)
+          let size = text_size(field, host.unit)
+          let start = text_left(field, shown, size, face, host.unit)
+          return !field.rtl && x > start + advance_to(shown, count_chars(shown, shown.len()), size, face) + host.unit
+        }
+        None => {}
+      }
+    }
+    None => {}
+  }
+  return false
+}
+
+// A finger held still: the word under it is selected and the menu opens. What the finger does until it is lifted no
+// longer reaches the field.
+fn open_menu(host: mut Host) {
+  let content = host.text.editor.content.clone()
+  let caret = host.text.editor.caret
+  var from = 0
+  var at = 0
+  while at < caret {
+    let next = at + content.char_size(at)
+    if gap(content, at) { from = next }
+    at = next
+  }
+  var to = caret
+  while to < content.len() && !gap(content, to) { to = to + content.char_size(to) }
+  // past the end there is no word under the finger: only the caret, to paste at
+  if past_text(host, host.finger.x) { host.text.editor.select(content.len(), content.len()) } else { host.text.editor.select(from, to) }
+  host.text.menu = true
+  host.text.menu_x = host.finger.x
+  host.text.selecting = false
+  host.held = false
+  host.screen.pointer_cancel()
+  host.dirty = true
+}
+
+// The finger on the open menu. True when the event was the menu's; a press anywhere else closes it and goes on.
+fn menu_input<S: ui.StatefulWidget>(host: mut Host, state: mut S, event: view input.Input) -> Bool {
+  if !host.text.menu { return false }
+  let entries = menu_entries(host)
+  match event.kind {
+    input.Kind.PointerDown => {
+      let at = menu_at(entries, event.x, event.y)
+      if at >= 0 {
+        host.text.pressed = at
+        host.finger.moved = false
+        host.finger.coast = 0
+        return true
+      }
+    }
+    input.Kind.PointerMove => { return host.text.pressed >= 0 }
+    input.Kind.PointerUp => {
+      // the finger that opened the menu is lifted: nothing happens
+      if host.text.pressed < 0 { return true }
+      let at = host.text.pressed
+      host.text.pressed = -1
+      if menu_at(entries, event.x, event.y) != at { return true }
+      let key = entries.at(at).key.clone()
+      // after `Select all` the menu stays, to copy what is now selected
+      if !key.eq("a") { host.text.menu = false }
+      var chord = input.key(key, "")
+      chord.ctrl = true
+      field_key(host, state, chord)
+      host.dirty = true
+      return true
+    }
+    input.Kind.Expose => { return false }
+    _ => {}
+  }
+  host.text.menu = false
+  host.text.pressed = -1
+  host.dirty = true
+  return false
+}
+
 // The display list of the scene, the focused field showing its text from where it is scrolled to.
 fn scene_frame(host: view Host) -> painting.DisplayList {
   var frame = painting.display(host.screen.render)
@@ -424,6 +586,14 @@ fn decorate(host: view Host, surface: yolk.Surface, palette: view painting.Palet
       let thick = 2 * host.unit / 8
       let at = math.clamp(start + advance_to(shown, caret, size, face), left, right - thick)
       canvas.draw_rect(yolk.rect(at, top + 1, at + thick, bottom - 1), ink)
+      let entries = menu_entries(host)
+      let back = yolk.paint(painting.parse_color(palette.on_surface))
+      let front = yolk.paint(painting.parse_color(palette.surface))
+      for i in 0..entries.len() {
+        let box = entries.at(i).box
+        canvas.draw_rect(yolk.rect(box.x, box.y, box.x + box.width, box.y + box.height), back)
+        let _label = canvas.draw_text(face, glyphs, entries.at(i).label, box.x + host.unit, box.y + box.height / 2 + host.unit / 2, yolk.text_style(size), front)
+      }
     }
     None => {}
   }
@@ -449,6 +619,11 @@ impl Host {
 
   /// True when `event` pastes into a text field, so that `set_clipboard` must come before `handle`.
   fn wants_clipboard(view self, event: view input.Input) -> Bool {
+    // the menu's `Paste`, as the finger is lifted from it
+    if event.kind == input.Kind.PointerUp && self.text.menu && self.text.pressed >= 0 {
+      let entries = menu_entries(self)
+      return menu_at(entries, event.x, event.y) == self.text.pressed && entries.at(self.text.pressed).key.eq("v")
+    }
     return event.kind == input.Kind.Key && clipboard_key(event, "v") && focused_field(self).is_some()
     && self.chords.resolve(chord_of(event)).is_none()
   }
@@ -479,6 +654,10 @@ impl Host {
 
   /// Route one input event to the scene and, through `set_state`, to the state.
   fn handle<S: ui.StatefulWidget>(mut self, state: mut S, event: view input.Input) {
+    if menu_input(self, state, event) {
+      sync_field(self)
+      return
+    }
     match event.kind {
       input.Kind.PointerDown => {
         self.held = true
@@ -488,6 +667,7 @@ impl Host {
         self.finger.at = event.y
         self.finger.last = event.y
         self.finger.speed = 0
+        self.finger.still = 0
         // a finger on a coasting list stops it, and presses nothing
         let stopped = self.finger.coast != 0
         self.finger.coast = 0
@@ -638,6 +818,10 @@ impl Host {
   fn coast<S: ui.StatefulWidget>(mut self, state: mut S) {
     if !self.finger.touch { return }
     if self.held {
+      if self.text.selecting && !self.finger.moved {
+        self.finger.still = self.finger.still + 1
+        if self.finger.still == LONG_PRESS { open_menu(self) }
+      }
       // half of it is the past, so that one late event does not decide
       self.finger.speed = (self.finger.speed + (self.finger.at - self.finger.last) * 16) / 2
       self.finger.last = self.finger.at
@@ -712,7 +896,7 @@ fn focus_bars(area: ui.Rect, unit: Int) -> List<yolk.Rect> {
 /// `repaint`, `picture()` holds the pixels that `Host.render` would give and `damage` the rectangles, in cells,
 /// where they may differ from the previous ones.
 // `layers` holds the one surface: a list lets `repaint` take it, draw on it and put it back without a copy
-pub struct Retained { frame: painting.DisplayList, layers: List<yolk.Surface>, focus: Option<ui.Rect>, damage: List<ui.Rect> }
+pub struct Retained { frame: painting.DisplayList, layers: List<yolk.Surface>, focus: Option<ui.Rect>, menu: Option<ui.Rect>, damage: List<ui.Rect> }
 
 // the cells that the outline of a focused widget reaches: its own and one around
 fn around(area: ui.Rect, width: Int, height: Int) -> ui.Rect {
@@ -757,7 +941,7 @@ pub fn retain(host: view Host, palette: view painting.Palette, face: view yolk.F
   damage.push(ui.Rect { x: 0, y: 0, width: frame.width, height: frame.height })
   var layers = List<yolk.Surface>.new()
   layers.push(host.render(palette, face, glyphs)?)
-  return Ok(Retained { frame: move frame, layers: move layers, focus: host.screen.focus_rect(), damage: move damage })
+  return Ok(Retained { frame: move frame, layers: move layers, focus: host.screen.focus_rect(), menu: menu_area(host), damage: move damage })
 }
 
 /// Bring `shown` up to the scene of `host`, drawing only the parts that changed. When most of the frame changed it
@@ -779,6 +963,16 @@ pub fn repaint(host: view Host, shown: mut Retained, palette: view painting.Pale
   // the caret and the selection are drawn over the field, so it is drawn again from the scene first
   match focused_field(host) {
     Some(field) => { damage.push(field.area) }
+    None => {}
+  }
+  // so is its menu, and what a menu that closed or moved leaves behind
+  let menu = menu_area(host)
+  match menu {
+    Some(area) => { damage.push(area) }
+    None => {}
+  }
+  match shown.menu {
+    Some(area) => { damage.push(area) }
     None => {}
   }
   var cells = 0
@@ -816,6 +1010,7 @@ pub fn repaint(host: view Host, shown: mut Retained, palette: view painting.Pale
   }
   shown.frame = move frame
   shown.focus = focus
+  shown.menu = menu
   let count = damage.len()
   shown.damage = move damage
   return Ok(count)

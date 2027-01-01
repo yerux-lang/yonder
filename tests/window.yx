@@ -811,3 +811,47 @@ test "a list let go while moving coasts on, and a finger stops it" {
   for _ in 0..40 { scene.tick(state) }
   assert(state.offset == rested)
 }
+
+// a finger held still on the field for `ticks`, then lifted
+fn hold(scene: mut window.Host, state: mut Form, x: Int, y: Int, ticks: Int) {
+  scene.handle(state, input.pointer(input.Kind.PointerDown, x, y))
+  for _ in 0..ticks { scene.tick(state) }
+  scene.handle(state, input.pointer(input.Kind.PointerUp, x, y))
+}
+
+test "a finger held on a field selects the word and opens a menu that copies and pastes" {
+  var state = form()
+  state.name = String.from("one two")
+  var config = window.options("t", 320, 240)
+  config.touch = true
+  var scene = window.host(state, config)
+  // the field's row: `Count`, the button and the label are above it
+  let y = 72
+  hold(scene, state, 30, y, 10)
+  assert(!scene.text.menu)
+  hold(scene, state, 12, y, 40)
+  assert(scene.text.menu)
+  assert(scene.text.editor.selected().eq("one"))
+  // Cut, Copy, Paste, Select all: 40, 48, 56 and 96 pixels wide, 32 tall, above the field
+  assert(scene.text.editor.caret == 3)
+  // Copy
+  click(scene, state, 64, y - 30)
+  assert(!scene.text.menu)
+  assert(scene.take_copied().unwrap().eq("one"))
+  // held again past the end of the text: nothing is selected, so the menu only pastes or selects all
+  hold(scene, state, 150, y, 40)
+  assert(scene.text.menu)
+  scene.set_clipboard("!")
+  let paste = input.pointer(input.Kind.PointerUp, 100, y - 30)
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 100, y - 30))
+  assert(scene.wants_clipboard(paste))
+  scene.handle(state, paste)
+  assert(!scene.text.menu)
+  assert(state.name.eq("one two!"))
+  // a tap elsewhere closes it and does what a tap does
+  hold(scene, state, 12, y, 40)
+  // the range track, below the field
+  click(scene, state, 84, 104)
+  assert(!scene.text.menu)
+  assert(state.level == 1)
+}

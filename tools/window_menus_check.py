@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Drive tools/menus_demo.yx on a private Xvfb server: a menu bar, a dropdown, the menu of a table row and an alert
-dialog, by pointer and with Escape. With `--wine` the demo is built for Windows and run under wine.
+"""Drive tools/menus_demo.yx on a private Xvfb server: a menu bar with a submenu, a dropdown, the menu of a table row, the
+menu of a right click and an alert dialog, by pointer, arrows and Escape. With `--wine` the demo is built for Windows and run under wine.
 
 Usage: window_menus_check.py DEMO          the demo built for Linux
        window_menus_check.py --wine        (needs yerux and wine)
@@ -19,6 +19,7 @@ import window_x11_check as x11
 
 TITLE = b"Yonder menus demo"
 ESCAPE = 0xFF1B
+LEFT, RIGHT, DOWN = 0xFF51, 0xFF53, 0xFF54
 
 
 def run(demo, screen, env, command):
@@ -62,6 +63,33 @@ def run(demo, screen, env, command):
         click(14, 16, "bar:open:File=")
         click(28, 63, "new=")
         closed("the File menu")
+
+        # the submenu is beside its entry: its first entry is at the same height
+        click(14, 16, "bar:open:File=")
+        click(28, 159, "more:open=")
+        click(170, 159, "about=")
+        closed("the File menu")
+        click(14, 16, "bar:open:File=")
+        for _ in range(3):
+            screen.key(DOWN)
+        screen.key(RIGHT)
+        out.expect("more:open=")
+        time.sleep(0.4)
+        screen.key(LEFT)
+        out.expect("more:close=")
+        time.sleep(0.4)
+        escape("bar:close=")
+        closed("the File menu")
+
+        # a right click opens a menu there
+        screen.click(200, 80, 3)
+        out.expect("body:context=25,5")
+        time.sleep(0.4)
+        escape("place:close=")
+        screen.click(200, 80, 3)
+        out.expect("body:context=25,5")
+        time.sleep(0.4)
+        click(240, 112, "refresh=")
 
         click(40, 48, "mode:open=")
         escape("mode:close=")

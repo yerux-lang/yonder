@@ -1417,6 +1417,55 @@ fn find_anchor(node: view RenderObject, action: view String, ox: Int, oy: Int) -
   return None
 }
 
+// How far below the top of `node` its open submenu entry or, with `list`, its column of entries starts.
+fn depth(node: view RenderObject, list: Bool) -> Option<Int> {
+  let found = if list { node.mark == SCROLLS } else { node.selected && node.decor.icon == Icon.ArrowRight }
+  if found { return Some(0) }
+  for i in 0..node.children.len() {
+    match depth(node.children.at(i), list) {
+      Some(below) => { return Some(below + node.children.at(i).bounds.y) }
+      None => {}
+    }
+  }
+  return None
+}
+
+// Put each submenu of a cascade beside the entry that opens it, as far as the window, `height` rows tall, allows.
+// The panel grows to hold the cards and moves up only when one of them would not fit below its top.
+fn align_cascade(panel: mut RenderObject, height: Int) {
+  if panel.mark != CASCADE {
+    if panel.kind == Kind.Container && panel.children.len() == 1 && panel.children.at(0).mark == CASCADE {
+      let top = panel.bounds.y
+      let inner = panel.children.at(0).bounds.y
+      panel.children[0].bounds.y = top + inner
+      align_cascade(panel.children[0], height)
+      panel.bounds.y = panel.children.at(0).bounds.y - inner
+      panel.children[0].bounds.y = inner
+      panel.bounds.height = inner + panel.children.at(0).bounds.height
+    }
+    return
+  }
+  var tops = List<Int>.new()
+  var top = panel.bounds.y
+  var above = panel.bounds.y
+  for i in 0..panel.children.len() {
+    if i > 0 {
+      let entry = match depth(panel.children.at(i - 1), false) { Some(rows) => rows, None => 0 }
+      let first = match depth(panel.children.at(i), true) { Some(rows) => rows, None => 0 }
+      above = math.clamp(above + entry - first, 0, math.max(0, height - panel.children.at(i).bounds.height))
+    }
+    tops.push(above)
+    top = math.min(top, above)
+  }
+  var tall = 0
+  for i in 0..panel.children.len() {
+    panel.children[i].bounds.y = tops.at(i) - top
+    tall = math.max(tall, tops.at(i) - top + panel.children.at(i).bounds.height)
+  }
+  panel.bounds.y = top
+  panel.bounds.height = tall
+}
+
 fn layout_popover(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
   let size = fit(c, c.max_width, c.max_height)
   let tight = constraints(size.width, size.width, size.height, size.height)
@@ -1443,6 +1492,7 @@ fn layout_popover(w: view Widget, e: view Element, c: BoxConstraints) -> RenderO
     y = if anchor.y >= panel.bounds.height { anchor.y - panel.bounds.height } else { size.height - panel.bounds.height }
   }
   panel.bounds.y = math.clamp(y, 0, math.max(0, size.height - panel.bounds.height))
+  align_cascade(panel, size.height)
   children.push(move panel)
   return render_box(w, e.id, size, move children)
 }

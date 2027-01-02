@@ -1,16 +1,21 @@
 # Changelog
 
-## Unreleased
+## 1.19.0
+
+**Check your `match`es before you update.** Two public enums have a new variant: `input.Kind` has `Secondary` and
+`yonder.Kind` has `Split`. An exhaustive `match` on either stops compiling until it has an arm for it, or `_`.
+[STABILITY.md](docs/STABILITY.md) keeps that for a major release; this minor one departs from it, as 1.17.0 did with
+`yonder.Kind.Popover` and `painting.Drawing.Symbol`. `menus.Entry` also has new fields: build entries with the
+functions of `menus`.
 
 - `yonder.split_pane`: two panes with a divider that is dragged, or moved with the arrows once it has the focus.
-- `menus.submenu`: an entry that opens its entries beside the menu.
+- `menus.submenu`: an entry that opens its entries beside the menu, level with it where the window has room.
 - In an open menu or popover, Up, Down, Home and End walk the entries, Right and Left open and close a submenu, Escape
   closes one level, and in a menu bar Left and Right go to the next menu.
 - A menu taller than the window scrolls, by wheel, finger and arrows (`yonder.scroll_column`).
 - Right click: `yonder.on_context` and `menus.context_area` give a widget a context action, which a finger held on it
   also emits, and `menus.context_menu_at` opens the menu there. On a text field it opens the menu to cut, copy and
-  paste. `input.Kind` has the new variant `Secondary`: an exhaustive `match` on it needs an arm for it,
-  and so does one on `yonder.Kind`, which has `Split`.
+  paste.
 - `window.from_device` gives the right button, which it used to drop.
 
 ## 1.18.0

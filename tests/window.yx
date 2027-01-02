@@ -1157,6 +1157,14 @@ test "the arrows walk a menu and open and close its submenu" {
   assert(!state.viewing)
 }
 
+test "a submenu is beside the entry that opens it" {
+  var state = panes()
+  var scene = window.host(state, window.options("t", 480, 320))
+  push_on(scene, state, "view")
+  push_on(scene, state, "zoom:open")
+  assert_eq(scene.screen.locate("in").unwrap().1, scene.screen.locate("zoom:close").unwrap().1)
+}
+
 test "a submenu takes the pointer, and a press under the shorter card closes the menu" {
   var state = panes()
   var scene = window.host(state, window.options("t", 480, 320))

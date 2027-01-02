@@ -9,7 +9,7 @@ import std.text
 import window
 import yonder as ui
 
-struct Demo { bar: String, listing: Bool, mode: String, row: String, asking: Bool, done: Int }
+struct Demo { bar: String, listing: Bool, mode: String, row: String, asking: Bool, more: Bool, place: String, done: Int }
 
 impl ui.StatefulWidget for Demo {
   fn build(view self, nav: view ui.Navigator) -> ui.Widget {
@@ -29,11 +29,14 @@ impl ui.StatefulWidget for Demo {
     rows.push(menus.dropdown_button(theme, "Mode", "mode", modes, self.mode))
     rows.push(ui.elevated_button(theme, "Delete", "ask"))
     rows.push(ui.expanded(1, components.data_table(theme, columns, records, "", -1, false, 0, "table", true)))
-    let body = ui.container(theme.surface, ui.column(move rows, 1))
+    let body = menus.context_area(ui.container(theme.surface, ui.column(move rows, 1)), "body:context")
     var entries = List<menus.Entry>.new()
     entries.push(menus.hinted(menus.entry("New", "new"), "Ctrl+N"))
     entries.push(menus.disabled("Save"))
     entries.push(menus.entry("Quit", "quit"))
+    var more = List<menus.Entry>.new()
+    more.push(menus.entry("About", "about"))
+    entries.push(menus.submenu("More", "more", move more, self.more))
     var bar = List<menus.Menu>.new()
     bar.push(menus.menu("File", move entries))
     var screen = menus.menu_bar(theme, move body, bar, "bar", self.bar)
@@ -41,6 +44,9 @@ impl ui.StatefulWidget for Demo {
     var actions = List<menus.Entry>.new()
     actions.push(menus.value_entry("Open", "open", self.row))
     screen = menus.popup_menu(theme, move screen, "table:menu:{self.row}", actions, "row:close", !self.row.is_empty())
+    var context = List<menus.Entry>.new()
+    context.push(menus.entry("Refresh", "refresh"))
+    screen = menus.context_menu_at(theme, move screen, self.place, context, "place:close")
     return components.alert_dialog(theme, move screen, "Delete", "Sure?", "No", "no", "Yes", "yes", true, self.asking)
   }
 
@@ -48,7 +54,14 @@ impl ui.StatefulWidget for Demo {
     let _ = io.write_stdout("{event.action}={event.value}\n")
     let action = event.action.clone()
     if action.eq("bar:open:File") { self.bar = String.from("File") }
-    if action.eq("bar:close") || action.eq("new") || action.eq("quit") { self.bar = String.new() }
+    if action.eq("more:open") { self.more = true }
+    if action.eq("more:close") { self.more = false }
+    if action.eq("bar:close") || action.eq("new") || action.eq("quit") || action.eq("about") {
+      self.bar = String.new()
+      self.more = false
+    }
+    if action.eq("body:context") { self.place = event.value.clone() }
+    if action.eq("place:close") || action.eq("refresh") { self.place = String.new() }
     if action.eq("mode:open") { self.listing = true }
     if action.eq("mode") { self.mode = event.value.clone() }
     if action.eq("mode") || action.eq("mode:close") { self.listing = false }
@@ -61,7 +74,7 @@ impl ui.StatefulWidget for Demo {
 }
 
 fn main() {
-  var state = Demo { bar: String.new(), listing: false, mode: String.from("fast"), row: String.new(), asking: false, done: 0 }
+  var state = Demo { bar: String.new(), listing: false, mode: String.from("fast"), row: String.new(), asking: false, more: false, place: String.new(), done: 0 }
   let config = window.options("Yonder menus demo", 320, 240)
   match window.run(state, config) {
     Ok(frames) => { let _ = io.write_stdout("closed done={state.done} mode={state.mode}\n") }

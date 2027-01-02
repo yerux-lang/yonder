@@ -176,13 +176,20 @@ pub fn action_chip(theme: ui.Theme, label: view String, action: view String) -> 
 /// A piece of input, such as a recipient, with a button that removes it. The body emits `action` and the cross
 /// emits `remove`; an empty action leaves that part inert.
 pub fn input_chip(theme: ui.Theme, label: view String, action: view String, remove: view String) -> ui.Widget {
-  var body = action_chip(theme, label, action)
-  var cross = action_chip(theme, "×", remove)
+  var body = pill(theme, label, label, action, "", ui.Role.Button, false)
+  body.value = None
+  var cross = pill(theme, "×", "×", remove, "", ui.Role.Button, false)
+  cross.value = None
   cross.label = "Remove {label}"
+  body.decor = ui.rounded(8)
+  cross.decor = ui.rounded(8)
   var parts = List<ui.Widget>.new()
   parts.push(move body)
   parts.push(move cross)
-  return ui.row(move parts, 0)
+  var shape = ui.rounded(8)
+  shape.inset_y = 1
+  shape.edge = 60
+  return ui.decorated(ui.Ink.Clear, move shape, ui.row(move parts, 0))
 }
 
 /// Chips of which one is chosen, wrapping to new lines. A press emits `action` with the value of the chip.
@@ -296,54 +303,63 @@ fn on_circle(turn: Int, radius: Int) -> vector.Point {
   return vector.Point { x: 24 + (x * radius + if x < 0 { -500 } else { 500 }) / 1000, y: 24 + (y * radius + if y < 0 { -500 } else { 500 }) / 1000 }
 }
 
-// The part of a ring from `start`, `length` hundredths of a turn long.
-fn arc(picture: mut vector.Picture, start: Int, length: Int, rgb: Int) {
-  if length <= 0 { return }
-  var path = vector.trace()
-  let first = on_circle(start, 22)
-  path.begin(first.x, first.y)
-  for i in 1..length + 1 {
-    let point = on_circle(start + i, 22)
-    path.edge(point.x, point.y)
-  }
-  for i in 0..length + 1 {
-    let point = on_circle(start + length - i, 16)
-    path.edge(point.x, point.y)
-  }
-  path.seal()
-  picture.draw(move path, vector.Pigment.Solid(rgb), vector.Pigment.Absent, 0)
+// A board with the part of a ring from `start`, `length` hundredths of a turn long, in the ink of the board.
+fn arc(ink: ui.Ink, start: Int, length: Int) -> ui.Widget {
+  var board = ui.painted_board(6, 3, |_size| {
+    var picture = vector.picture()
+    if length > 0 {
+      var path = vector.trace()
+      let first = on_circle(start, 22)
+      path.begin(first.x, first.y)
+      for i in 1..length + 1 {
+        let point = on_circle(start + i, 22)
+        path.edge(point.x, point.y)
+      }
+      for i in 0..length + 1 {
+        let point = on_circle(start + length - i, 16)
+        path.edge(point.x, point.y)
+      }
+      path.seal()
+      picture.draw(move path, vector.current_ink(), vector.Pigment.Absent, 0)
+    }
+    return move picture
+  })
+  board.ink = ink
+  return move board
 }
 
-/// A circular progress indicator, 6 by 3 cells, drawn in the RGB colors `color` over `track` by pixels and SVG;
+/// A circular progress indicator, 6 by 3 cells, in the primary color over a faded track, drawn by pixels and SVG;
 /// text output shows only the words beside it. A `percent` below zero turns an arc as `tick` grows.
-pub fn progress_ring(label: view String, percent: Int, tick: Int, color: Int, track: Int) -> ui.Widget {
+pub fn progress_ring(theme: ui.Theme, label: view String, percent: Int, tick: Int) -> ui.Widget {
   let done = math.clamp(percent, 0, 100)
   let start = if percent < 0 { math.max(0, tick) % 20 * 5 } else { 0 }
   let length = if percent < 0 { 25 } else { done }
   let caption = if percent < 0 { label.clone() } else { "{label} {done}%" }
-  let board = ui.painted_board(6, 3, |_size| {
-    var picture = vector.picture()
-    arc(picture, 0, 100, track)
-    arc(picture, start, length, color)
-    return move picture
-  })
+  var track = arc(theme.outline, 0, 100)
+  track.opacity = 30
+  var layers = List<ui.Widget>.new()
+  layers.push(move track)
+  layers.push(arc(theme.primary, start, length))
   var parts = List<ui.Widget>.new()
-  parts.push(move board)
+  parts.push(ui.stack(move layers))
   parts.push(ui.align(ui.Alignment.Start, ui.Alignment.Center, ui.text(caption)))
   return ui.semantic(ui.Role.Status, caption, ui.sized_box(8 + caption.len(), 3, ui.row(move parts, 1)))
 }
 
 /// A round button that floats over the bottom right corner of `screen`.
 pub fn floating_button(theme: ui.Theme, screen: ui.Widget, glyph: view String, label: view String, action: view String) -> ui.Widget {
-  var button = ui.elevated_button(theme, "  {glyph}  ", action)
+  let plus = glyph.eq("+")
+  let caption = if plus { " {glyph} " } else { "  {glyph}  " }
+  var button = ui.elevated_button(theme, caption, action)
   button.label = label.clone()
   var shape = ui.rounded(16)
-  shape.inset_x = 4
+  shape.inset_x = if plus { 6 } else { 4 }
   shape.inset_y = 6
   shape.shadow = 4
+  if plus { shape.icon = ui.Icon.Add }
   button.decor = move shape
   var layers = List<ui.Widget>.new()
   layers.push(move screen)
-  layers.push(ui.anchored(ui.Edges { left: -1, top: -1, right: 1, bottom: 2 }, ui.sized_box(5, 3, move button)))
+  layers.push(ui.anchored(ui.Edges { left: -1, top: -1, right: 1, bottom: 2 }, ui.sized_box(if plus { 6 } else { 5 }, 3, move button)))
   return ui.stack(move layers)
 }

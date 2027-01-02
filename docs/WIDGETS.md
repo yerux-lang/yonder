@@ -148,7 +148,7 @@ for the tree, input, form, renderer and state APIs.
 - `number_stepper(theme, label, action, value, lowest, highest, step)`: a number with `-` and `+` buttons that emit
   the new number, disabled at the bounds.
 - `progress_bar(theme, label, width, percent, tick)`: a thin rounded bar; a negative `percent` travels with `tick`.
-- `progress_ring(label, percent, tick, color, track)`: a circular indicator in two RGB colors, 6 by 3 cells. Text
+- `progress_ring(theme, label, percent, tick)`: a circular indicator in the theme colors, 6 by 3 cells. Text
   output shows the words only.
 - `floating_button(theme, screen, glyph, label, action)`: a round button over the bottom right corner of the screen.
 
@@ -182,7 +182,8 @@ for the tree, input, form, renderer and state APIs.
 - `alert_dialog(theme: ui.Theme, background: ui.Widget, title: view String, message: view String, cancel_label: view String, cancel: view String, confirm_label: view String, confirm: view String, destructive: Bool, open: Bool) -> ui.Widget`
   A centred question with two answers; the background takes no input. A destructive confirm uses the error color.
 - `navigation_rail(theme: ui.Theme, items: view List<Destination>, selected: view String, extended: Bool) -> ui.Widget`
-  Sections in a side column, built with `destination(glyph, label, action)`. Compact rails show the glyphs.
+  Sections in a side column, built with `destination(glyph, label, action)` or `icon_destination(icon, label, action)`.
+  Compact rails show the glyph or icon only.
 - `data_table(theme: ui.Theme, columns: view List<Column>, rows: view List<Record>, selected: view String, sorted: Int, descending: Bool, offset: Int, action: view String, menus: Bool) -> ui.Widget`
   Controlled table with fixed headers. Events are `{action}:sort`, `{action}:select` and `{action}:scroll`; with menus
   each row has a button `{action}:menu:{key}` to anchor a popup menu. Give it a bounded height.

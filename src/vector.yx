@@ -35,6 +35,9 @@ pub enum Pigment { Absent, Solid(Int), Ramp(Point, Point, List<Stop>), Halo(Poin
 
 derive Clone for Pigment
 
+/// The ink of the widget that shows the picture, so a drawing follows the palette of the theme.
+pub fn current_ink() -> Pigment { return Pigment.Solid(-1) }
+
 pub struct Shape { trace: Trace, fill: Pigment, stroke: Pigment, weight: Int }
 
 derive Clone for Shape

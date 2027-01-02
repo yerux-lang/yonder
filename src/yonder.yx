@@ -72,8 +72,9 @@ pub struct Face { pixels: Int, bold: Bool, italic: Bool, underline: Bool }
 derive Clone for Face
 
 /// A small drawing that takes the place of a character of a button's caption: the text outputs keep the character,
-/// pixels and SVG draw the shape.
-pub enum Icon { Nothing, ArrowDown, ArrowUp, ArrowRight, More }
+/// pixels and SVG draw the shape. `Home`, `Search`, `Person` and `Add` are two cells wide and stand for two
+/// characters.
+pub enum Icon { Nothing, ArrowDown, ArrowUp, ArrowRight, More, Home, Search, Person, Add }
 
 derive Clone for Icon
 
@@ -82,7 +83,7 @@ derive Clone for Icon
 /// ink that strong, and `shadow` a soft shadow that wide, both around the box left after `inset_x` and `inset_y`.
 /// `underline` is a divider at the bottom, `rule` one across the middle, and `scrim` darkens what is under it.
 /// `center` puts the caption of a tall button in its middle. With `icon`, the first character of the caption when
-/// `leading`, else the last, is drawn as that shape.
+/// `leading`, else the last, is drawn as that shape; a two cell icon takes two characters.
 pub struct Decor { radius: Int, alpha: Int, edge: Int, shadow: Int, inset_x: Int, inset_y: Int, underline: Bool, rule: Bool, scrim: Bool, center: Bool, icon: Icon, leading: Bool }
 
 derive Clone for Decor

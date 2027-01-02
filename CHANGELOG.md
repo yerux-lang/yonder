@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Check your `match`es before you update.** `yonder.Icon` has the new variants `Home`, `Search`, `Person` and `Add`,
+and [STABILITY.md](docs/STABILITY.md) now lets it grow in a minor release. `components.Destination` has a new field,
+`icon`: build destinations with `destination` or `icon_destination`.
+
+- `components.icon_destination`: sections of `navigation_rail` and `bottom_navigation` marked by an icon.
+- `vector.current_ink`: a picture painted with the ink of its widget.
 - `kit`: `action_chip`, `input_chip`, `choice_chips`, `filter_chips`, `number_stepper`, `progress_bar`,
   `progress_ring` and `floating_button`.
 - `components.bottom_navigation`.

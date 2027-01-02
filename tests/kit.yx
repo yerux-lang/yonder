@@ -283,13 +283,13 @@ fn chips_showcase() -> ui.Widget {
   rows.push(kit.progress_bar(theme, "Upload", 30, 40, 0))
   rows.push(kit.progress_bar(theme, "Searching", 30, -1, 11))
   var rings = List<ui.Widget>.new()
-  rings.push(kit.progress_ring("Done", 70, 0, 0x6750a4, 0xcac4d0))
-  rings.push(kit.progress_ring("Wait", -1, 3, 0x6750a4, 0xcac4d0))
+  rings.push(kit.progress_ring(theme, "Done", 70, 0))
+  rings.push(kit.progress_ring(theme, "Wait", -1, 3))
   rows.push(ui.row(move rings, 2))
   var sections = List<components.Destination>.new()
-  sections.push(components.destination("H", "Home", "home"))
-  sections.push(components.destination("S", "Search", "search"))
-  sections.push(components.destination("M", "Me", "me"))
+  sections.push(components.icon_destination(ui.Icon.Home, "Home", "home"))
+  sections.push(components.icon_destination(ui.Icon.Search, "Search", "search"))
+  sections.push(components.icon_destination(ui.Icon.Person, "Me", "me"))
   var page = List<ui.Widget>.new()
   page.push(ui.expanded(1, ui.padding(1, ui.column(move rows, 1))))
   page.push(components.bottom_navigation(theme, sections, "home"))
@@ -307,4 +307,16 @@ test "the chips and progress showcase matches its pixel golden" {
   }
   assert(painting.compare_png(display, painting.light(), face, glyphs, "tests/golden/chips_progress.png").is_ok())
   assert(painting.pixels(display, painting.light(), face, glyphs).unwrap().skipped == 0)
+}
+
+test "navigation icons keep a letter in text and the ring follows the palette" {
+  let theme = ui.material()
+  var sections = List<components.Destination>.new()
+  sections.push(components.icon_destination(ui.Icon.Search, "Search", "search"))
+  let rail = painting.display(ui.tree(components.navigation_rail(theme, sections, "search", true), 14, 2).render)
+  assert(painting.ascii(rail).contains("S  Search"))
+  assert(painting.svg(rail).contains("<path"))
+  let ring = painting.display(ui.tree(kit.progress_ring(theme, "Done", 70, 0), 16, 3).render)
+  assert(painting.svg_with(ring, painting.light()).contains("fill=\"#245463\""))
+  assert(painting.svg_with(ring, painting.dark()).contains("fill=\"#7fd0e0\""))
 }

@@ -117,7 +117,7 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
     out.push(Command {
       drawing: Drawing.Vector,
       bounds: visible,
-      ink: ui.Ink.Clear,
+      ink: node.ink,
       caption: String.new(),
       face: node.face,
       family: node.family,
@@ -228,8 +228,10 @@ fn worded(node: view ui.RenderObject) -> (String, Int) {
   let content = node.caption.clone()
   if node.decor.icon == ui.Icon.Nothing { return (move content, 0) }
   if node.decor.icon == ui.Icon.More { return (String.new(), 0) }
-  if node.decor.leading { return (String.from(content.slice(math.min(2, content.len()), content.len())), 2) }
-  return (String.from(content.slice(0, math.max(0, content.len() - 1))), 0)
+  let taken = icon_cells(node.decor.icon)
+  // a leading icon also takes the space after it
+  if node.decor.leading { return (String.from(content.slice(math.min(taken + 1, content.len()), content.len())), taken + 1) }
+  return (String.from(content.slice(0, math.max(0, content.len() - taken))), 0)
 }
 
 // How much of a `scroll_column` that does not fit is seen, and where: a thin bar at its right edge.
@@ -262,11 +264,22 @@ fn write_thumb(out: mut List<Command>, node: view ui.RenderObject, bounds: ui.Re
   })
 }
 
+// The cells of its caption an icon stands for.
+fn icon_cells(icon: ui.Icon) -> Int {
+  match icon {
+    ui.Icon.Home => { return 2 }
+    ui.Icon.Search => { return 2 }
+    ui.Icon.Person => { return 2 }
+    ui.Icon.Add => { return 2 }
+    _ => { return 1 }
+  }
+}
+
 // The icon of a button, in the cell of the character it stands for; the three dots take the three cells of "...".
 fn write_symbol(out: mut List<Command>, node: view ui.RenderObject, bounds: ui.Rect, visible: ui.Rect) {
   if node.decor.icon == ui.Icon.Nothing { return }
-  let wide = if node.decor.icon == ui.Icon.More { 3 } else { 1 }
-  let column = if node.decor.leading || node.decor.icon == ui.Icon.More { 0 } else { math.max(0, node.caption.len() - 1) }
+  let wide = if node.decor.icon == ui.Icon.More { 3 } else { icon_cells(node.decor.icon) }
+  let column = if node.decor.leading || node.decor.icon == ui.Icon.More { 0 } else { math.max(0, node.caption.len() - wide) }
   let start = bounds.x + node.scale_x / 4096 * (column + if node.kind == ui.Kind.Button { 1 } else { 0 })
   let cells = ui.intersect(ui.Rect { x: start, y: bounds.y, width: wide, height: bounds.height }, visible)
   if cells.width == 0 || cells.height == 0 { return }
@@ -399,7 +412,15 @@ fn paint_value(out: mut String, paint: view vector.Pigment, id: view String) -> 
   }
 }
 
-fn write_picture(out: mut String, command: view Command, picture: view vector.Picture, index: Int) {
+// Whether a pigment is `vector.current_ink`.
+fn follows_ink(paint: view vector.Pigment) -> Bool {
+  match paint {
+    vector.Pigment.Solid(value) => { return value == -1 }
+    _ => { return false }
+  }
+}
+
+fn write_picture(out: mut String, command: view Command, picture: view vector.Picture, index: Int, ink: view String) {
   let r = command.bounds
   let x = r.x * 8
   let y = r.y * 16
@@ -416,8 +437,8 @@ fn write_picture(out: mut String, command: view Command, picture: view vector.Pi
   }
   for i in 0..picture.shapes.len() {
     let shape = picture.shapes.at(i)
-    let fill = paint_value(out, shape.fill, "fill-{index}-{i}")
-    let stroke = paint_value(out, shape.stroke, "stroke-{index}-{i}")
+    let fill = if follows_ink(shape.fill) { ink.clone() } else { paint_value(out, shape.fill, "fill-{index}-{i}") }
+    let stroke = if follows_ink(shape.stroke) { ink.clone() } else { paint_value(out, shape.stroke, "stroke-{index}-{i}") }
     out.push_str("    <path fill=\"{fill}\" stroke=\"{stroke}\" stroke-width=\"{math.max(0, shape.weight)}\" d=\"")
     path_data(out, shape.trace)
     out.push_str("\"/>\n")
@@ -497,6 +518,11 @@ fn write_box(out: mut String, command: view Command, palette: view Palette) {
   if decor.rule { out.push_str("  <rect x=\"{left}\" y=\"{top + height / 2}\" width=\"{width}\" height=\"1\" fill=\"{line}\" fill-opacity=\"0.40\"/>\n") }
 }
 
+// Adds `x` and `y` to an outline of `points`, starting it with the first pair.
+fn corner(out: mut vector.Trace, first: Bool, x: Int, y: Int) {
+  if first { out.begin(x, y) } else { out.edge(x, y) }
+}
+
 // The shape of an icon, in quarter pixels of a cell of 32 by 64; the dots take the width of three cells.
 fn symbol(icon: ui.Icon) -> vector.Trace {
   var out = vector.trace()
@@ -532,6 +558,57 @@ fn symbol(icon: ui.Icon) -> vector.Trace {
         out.seal()
       }
     }
+    ui.Icon.Home => {
+      if true {
+        let xs = [32, 62, 54, 54, 38, 38, 26, 26, 10, 10, 2]
+        let ys = [4, 30, 30, 60, 60, 42, 42, 60, 60, 30, 30]
+        for i in 0..11 { corner(out, i == 0, xs[i], ys[i]) }
+        out.seal()
+      }
+    }
+    ui.Icon.Search => {
+      // the lens runs one way and its hole the other, so the hole stays empty
+      if true {
+        let xs = [18, 34, 46, 46, 34, 18, 6, 6]
+        let ys = [4, 4, 16, 32, 44, 44, 32, 16]
+        for i in 0..8 { corner(out, i == 0, xs[i], ys[i]) }
+        out.seal()
+      }
+      if true {
+        let xs = [20, 13, 13, 20, 32, 39, 39, 32]
+        let ys = [11, 18, 30, 37, 37, 30, 18, 11]
+        for i in 0..8 { corner(out, i == 0, xs[i], ys[i]) }
+        out.seal()
+      }
+      if true {
+        let xs = [44, 62, 56, 38]
+        let ys = [36, 54, 60, 42]
+        for i in 0..4 { corner(out, i == 0, xs[i], ys[i]) }
+        out.seal()
+      }
+    }
+    ui.Icon.Person => {
+      if true {
+        let xs = [26, 38, 46, 46, 38, 26, 18, 18]
+        let ys = [4, 4, 12, 22, 30, 30, 22, 12]
+        for i in 0..8 { corner(out, i == 0, xs[i], ys[i]) }
+        out.seal()
+      }
+      if true {
+        let xs = [20, 44, 54, 58, 6, 10]
+        let ys = [36, 36, 42, 60, 60, 42]
+        for i in 0..6 { corner(out, i == 0, xs[i], ys[i]) }
+        out.seal()
+      }
+    }
+    ui.Icon.Add => {
+      if true {
+        let xs = [27, 37, 37, 60, 60, 37, 37, 27, 27, 4, 4, 27]
+        let ys = [4, 4, 27, 27, 37, 37, 60, 60, 37, 37, 27, 27]
+        for i in 0..12 { corner(out, i == 0, xs[i], ys[i]) }
+        out.seal()
+      }
+    }
     ui.Icon.Nothing => {}
   }
   return move out
@@ -560,7 +637,7 @@ fn svg_at(frame: view DisplayList, palette: view Palette, origin_x: Int, origin_
       continue
     } else if command.drawing == Drawing.Vector {
       match command.picture {
-        Some(picture) => { write_picture(out, command, picture, i) }
+        Some(picture) => { write_picture(out, command, picture, i, fill) }
         None => {}
       }
     } else if command.drawing == Drawing.Symbol {
@@ -627,9 +704,15 @@ pub fn ascii(frame: view DisplayList) -> String {
         ui.Icon.ArrowUp => { '^' }
         ui.Icon.ArrowRight => { '>' }
         ui.Icon.More => { '.' }
+        ui.Icon.Home => { 'H' }
+        ui.Icon.Search => { 'S' }
+        ui.Icon.Person => { 'P' }
+        ui.Icon.Add => { '+' }
         ui.Icon.Nothing => { ' ' }
       }
-      for x in r.x..r.x + r.width { cells.set(r.y * frame.width + x, mark) }
+      // a two cell icon is written once; the dots fill their three cells
+      let last = if command.decor.icon == ui.Icon.More { r.x + r.width } else { math.min(r.x + r.width, r.x + 1) }
+      for x in r.x..last { cells.set(r.y * frame.width + x, mark) }
     } else if command.drawing == Drawing.Fill {
       // text has no tints, borders or shadows: what only covers in part leaves the cells as they are
       if command.decor.scrim || command.decor.alpha < 100 { continue }
@@ -775,25 +858,31 @@ fn paint_symbol(canvas: mut yolk.Canvas, command: view Command, ink: yolk.Color,
   return if canvas.fill_path(shape, yolk.paint(ink), outline.FillRule.NonZero).is_err() { 1 } else { 0 }
 }
 
-fn draw_shape(canvas: mut yolk.Canvas, shape: view vector.Shape, map: view vector.Mapping) -> Result<Int, String> {
+fn draw_shape(canvas: mut yolk.Canvas, shape: view vector.Shape, map: view vector.Mapping, ink: yolk.Color) -> Result<Int, String> {
   let outline_path = shape.trace.path(map)?
-  match shape.fill.paint(map)? {
-    Some(fill) => { canvas.fill_path(outline_path, fill, outline.FillRule.NonZero)? }
-    None => {}
+  if follows_ink(shape.fill) {
+    canvas.fill_path(outline_path, yolk.paint(ink), outline.FillRule.NonZero)?
+  } else {
+    match shape.fill.paint(map)? {
+      Some(fill) => { canvas.fill_path(outline_path, fill, outline.FillRule.NonZero)? }
+      None => {}
+    }
   }
   if shape.weight > 0 {
-    match shape.stroke.paint(map)? {
-      Some(ink) => {
-        let line = strokes.stroke(0).with_width_fixed(map.length_x(shape.weight))
-        canvas.stroke_path(outline_path, ink, line)?
+    let line = strokes.stroke(0).with_width_fixed(map.length_x(shape.weight))
+    if follows_ink(shape.stroke) {
+      canvas.stroke_path(outline_path, yolk.paint(ink), line)?
+    } else {
+      match shape.stroke.paint(map)? {
+        Some(pigment) => { canvas.stroke_path(outline_path, pigment, line)? }
+        None => {}
       }
-      None => {}
     }
   }
   return Ok(0)
 }
 
-fn paint_picture(canvas: mut yolk.Canvas, command: view Command, picture: view vector.Picture, unit: Int, ox: Int, oy: Int) -> Int {
+fn paint_picture(canvas: mut yolk.Canvas, command: view Command, picture: view vector.Picture, ink: yolk.Color, unit: Int, ox: Int, oy: Int) -> Int {
   let left = (command.bounds.x - command.local_x) * unit - ox
   let top = (command.bounds.y - command.local_y) * 2 * unit - oy
   let map = vector.mapping(left, top, command.scale_x * unit / 8, command.scale_y * unit / 8)
@@ -810,7 +899,7 @@ fn paint_picture(canvas: mut yolk.Canvas, command: view Command, picture: view v
     None => {}
   }
   for i in 0..picture.shapes.len() {
-    if draw_shape(canvas, picture.shapes.at(i), map).is_err() { skipped = skipped + 1 }
+    if draw_shape(canvas, picture.shapes.at(i), map, ink).is_err() { skipped = skipped + 1 }
   }
   let _ = canvas.restore()
   return skipped
@@ -976,7 +1065,7 @@ fn paint_commands(start: yolk.Canvas, frame: view DisplayList, area: ui.Rect, pa
       skipped = skipped + paint_text(current, face, glyphs, command, parse_color(color(palette, command.ink)), frame.unit, ox, oy)
     } else if command.drawing == Drawing.Vector {
       match command.picture {
-        Some(picture) => { skipped = skipped + paint_picture(current, command, picture, frame.unit, ox, oy) }
+        Some(picture) => { skipped = skipped + paint_picture(current, command, picture, parse_color(color(palette, command.ink)), frame.unit, ox, oy) }
         None => {}
       }
     } else if command.drawing == Drawing.Raster {

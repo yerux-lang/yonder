@@ -327,11 +327,19 @@ pub fn alert_dialog(theme: ui.Theme, background: ui.Widget, title: view String, 
   return move result
 }
 
-/// A section of the application: a short glyph, its name and the action that goes to it.
-pub struct Destination { glyph: String, label: String, action: String }
+/// A section of the application: a short glyph, its name and the action that goes to it. With an `icon`, pixels
+/// and SVG draw it in place of the glyph. Build one with `destination` or `icon_destination`.
+pub struct Destination { glyph: String, label: String, action: String, icon: ui.Icon }
 
 pub fn destination(glyph: view String, label: view String, action: view String) -> Destination {
-  return Destination { glyph: glyph.clone(), label: label.clone(), action: action.clone() }
+  return Destination { glyph: glyph.clone(), label: label.clone(), action: action.clone(), icon: ui.Icon.Nothing }
+}
+
+/// A section marked by a two cell icon: `ui.Icon.Home`, `Search`, `Person` or `Add`.
+pub fn icon_destination(icon: ui.Icon, label: view String, action: view String) -> Destination {
+  var result = destination("  ", label, action)
+  result.icon = icon
+  return move result
 }
 
 /// The sections of the application in a column at the side of the screen. `selected` is the action of the current
@@ -343,12 +351,16 @@ pub fn navigation_rail(theme: ui.Theme, items: view List<Destination>, selected:
     let face = ui.body_face()
     var need = metrics.cells(item.glyph, face.pixels, face.bold) + 2
     if extended { need = need + metrics.cells(item.label, face.pixels, face.bold) + 4 } else { need = need + 1 }
+    // an icon sits in the middle of a rail of 6 cells
+    if item.icon != ui.Icon.Nothing && !extended { need = 6 }
     width = math.max(width, need)
   }
   var lines = List<ui.Widget>.new()
   for i in 0..items.len() {
     let item = items.at(i)
-    let caption = if extended { " {item.glyph}  {item.label}" } else { " {item.glyph}" }
+    let iconic = item.icon != ui.Icon.Nothing
+    var caption = if extended { " {item.glyph}  {item.label}" } else { " {item.glyph}" }
+    if iconic { caption = if extended { "{item.glyph} {item.label}" } else { " {item.glyph}" } }
     var button = ui.elevated_button(theme, caption, item.action)
     button.role = ui.Role.Tab
     button.label = item.label.clone()
@@ -356,6 +368,8 @@ pub fn navigation_rail(theme: ui.Theme, items: view List<Destination>, selected:
     // the current section has a tinted pill behind it
     var shape = ui.rounded(16)
     shape.inset_x = 2
+    shape.icon = item.icon
+    shape.leading = extended
     if button.selected {
       button.fill = theme.primary
       shape.alpha = 16
@@ -376,12 +390,16 @@ pub fn bottom_navigation(theme: ui.Theme, items: view List<Destination>, selecte
   var parts = List<ui.Widget>.new()
   for i in 0..items.len() {
     let item = items.at(i)
-    var button = ui.elevated_button(theme, " {item.glyph} {item.label} ", item.action)
+    let iconic = item.icon != ui.Icon.Nothing
+    let caption = if iconic { "{item.glyph} {item.label}  " } else { " {item.glyph} {item.label} " }
+    var button = ui.elevated_button(theme, caption, item.action)
     button.role = ui.Role.Tab
     button.label = item.label.clone()
     button.selected = item.action.eq(selected)
     var shape = ui.rounded(16)
     shape.inset_y = 2
+    shape.icon = item.icon
+    shape.leading = true
     if button.selected {
       button.fill = theme.primary
       shape.alpha = 16

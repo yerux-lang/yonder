@@ -103,6 +103,7 @@ components: fn destination(glyph: view String, label: view String, action: view 
 components: fn expansion_tile(theme: ui.Theme, title: view String, action: view String, body: ui.Widget, open: Bool) -> ui.Widget
 components: fn hint(theme: ui.Theme, content: ui.Widget, label: view String, show: Bool) -> ui.Widget
 components: fn horizontal_stepper(theme: ui.Theme, labels: view List<String>, current: Int, body: ui.Widget, action: view String, valid: Bool) -> ui.Widget
+components: fn icon_destination(icon: ui.Icon, label: view String, action: view String) -> Destination
 components: fn ledger(rows: List<Record>, per_page: Int) -> Ledger
 components: fn navigation_rail(theme: ui.Theme, items: view List<Destination>, selected: view String, extended: Bool) -> ui.Widget
 components: fn outline() -> Outline
@@ -120,7 +121,7 @@ components: impl Ledger.fn table(view self, theme: ui.Theme, columns: view List<
 components: impl Outline.fn handle(mut self, event: view ui.Event, action: view String) -> Bool
 components: struct Branch { key: String, label: String, depth: Int, expandable: Bool }
 components: struct Column { title: String, weight: Int }
-components: struct Destination { glyph: String, label: String, action: String }
+components: struct Destination { glyph: String, label: String, action: String, icon: ui.Icon }
 components: struct Ledger { rows: List<Record>, order: List<Int>, selected: Map<String, Bool>, column: Int, descending: Bool, page: Int, page_size: Int, }
 components: struct MenuItem { label: String, action: String }
 components: struct Outline { expanded: Map<String, Bool>, selected: String }
@@ -263,7 +264,7 @@ kit: fn list_tile(theme: ui.Theme, title: view String, subtitle: view String, le
 kit: fn number_stepper(theme: ui.Theme, label: view String, action: view String, value: Int, lowest: Int, highest: Int, step: Int) -> ui.Widget
 kit: fn outlined_button(theme: ui.Theme, caption: view String, action: view String) -> ui.Widget
 kit: fn progress_bar(theme: ui.Theme, label: view String, width: Int, percent: Int, tick: Int) -> ui.Widget
-kit: fn progress_ring(label: view String, percent: Int, tick: Int, color: Int, track: Int) -> ui.Widget
+kit: fn progress_ring(theme: ui.Theme, label: view String, percent: Int, tick: Int) -> ui.Widget
 kit: fn segmented(theme: ui.Theme, items: view List<ui.Tab>, selected: view String) -> ui.Widget
 kit: fn separated(theme: ui.Theme, children: List<ui.Widget>, length: Int) -> ui.Widget
 kit: fn slider_field(theme: ui.Theme, label: view String, action: view String, width: Int, steps: Int, value: Int) -> ui.Widget
@@ -581,6 +582,7 @@ vector: derive Clone for Stop
 vector: derive Clone for Trace
 vector: enum Pigment { Absent, Solid(Int), Ramp(Point, Point, List<Stop>), Halo(Point, Int, List<Stop>) }
 vector: enum Segment { Begin(Point), Edge(Point), Bend(Point, Point, Point), Seal }
+vector: fn current_ink() -> Pigment
 vector: fn mapping(left: Int, top: Int, scale_x: Int, scale_y: Int) -> Mapping
 vector: fn picture() -> Picture
 vector: fn trace() -> Trace
@@ -763,7 +765,7 @@ yonder: enum CrossAxis { Start, Center, End, Stretch }
 yonder: enum EventKind { Tap, Change, Submit, Scroll, Hold, DoubleTap, Drop }
 yonder: enum FitMode { Contain, Down, Cover }
 yonder: enum FontFamily { Mono, Sans, Serif, Emoji }
-yonder: enum Icon { Nothing, ArrowDown, ArrowUp, ArrowRight, More }
+yonder: enum Icon { Nothing, ArrowDown, ArrowUp, ArrowRight, More, Home, Search, Person, Add }
 yonder: enum Ink { Clear, Surface, Primary, OnPrimary, OnSurface, Outline, Error }
 yonder: enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList, RangeTrack, EntryPane, Anchored, Ratio, Bounds, Insets, Fit, Adaptive, Matrix, Overlay, Directional, Raster, Popover, Split }
 yonder: enum MainAxis { Start, Center, End, Between, Around, Evenly }

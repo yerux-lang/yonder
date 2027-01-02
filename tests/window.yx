@@ -2,6 +2,7 @@
 // live connection.
 import components
 import input
+import menus
 import painting
 import std.text
 import typeface
@@ -688,6 +689,9 @@ test "device events become widget input" {
   assert(window.from_device(key).is_none())
   var button = input.device(input.Action.PointerDown)
   button.button = 3
+  let secondary = window.from_device(button).unwrap()
+  assert(secondary.kind == input.Kind.Secondary)
+  button.button = 2
   assert(window.from_device(button).is_none())
   button.button = 1
   button.x = 7
@@ -1002,4 +1006,241 @@ test "Escape closes the dialog on top first" {
   assert(state.said.eq("shutclose") && !state.dialog)
   scene.handle(state, input.key("Escape", ""))
   assert(state.said.eq("shutclose"))
+}
+
+// ---- menus, context actions and split panes
+
+struct Panes { long: Bool, viewing: Bool, more: Bool, place: String, split: Int, tall: Int, bar: String, name: String, chosen: String }
+
+impl ui.StatefulWidget for Panes {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let theme = ui.material()
+    var rows = List<ui.Widget>.new()
+    var buttons = List<ui.Widget>.new()
+    buttons.push(menus.menu_button(theme, "Long", "Long", "long"))
+    buttons.push(menus.menu_button(theme, "View", "View", "view"))
+    rows.push(ui.row(move buttons, 1))
+    rows.push(ui.text_field(theme, "name", self.name, "name"))
+    let left = menus.context_area(ui.container(theme.surface, ui.text("files")), "files:context")
+    let low = ui.split_pane(theme, ui.text("up"), ui.text("down"), self.tall, "tall", false, 1)
+    rows.push(ui.expanded(1, ui.split_pane(theme, move left, move low, self.split, "split", true, 4)))
+    let body = ui.container(theme.surface, ui.column(move rows, 0))
+    var first = List<menus.Menu>.new()
+    var file = List<menus.Entry>.new()
+    file.push(menus.entry("New", "new"))
+    first.push(menus.menu("File", move file))
+    var edit = List<menus.Entry>.new()
+    edit.push(menus.entry("Undo", "undo"))
+    first.push(menus.menu("Edit", move edit))
+    var screen = menus.menu_bar(theme, move body, first, "bar", self.bar)
+    var long = List<menus.Entry>.new()
+    for i in 1..31 { long.push(menus.entry("Entry {i}", "e{i}")) }
+    screen = menus.popup_menu(theme, move screen, "long", long, "close", self.long)
+    var zoom = List<menus.Entry>.new()
+    zoom.push(menus.entry("In", "in"))
+    zoom.push(menus.entry("Out", "out"))
+    var view_entries = List<menus.Entry>.new()
+    view_entries.push(menus.entry("Refresh", "refresh"))
+    view_entries.push(menus.submenu("Zoom", "zoom", move zoom, self.more))
+    view_entries.push(menus.disabled("Print"))
+    view_entries.push(menus.entry("Close", "shut"))
+    screen = menus.popup_menu(theme, move screen, "view", view_entries, "close", self.viewing)
+    var context = List<menus.Entry>.new()
+    context.push(menus.entry("Open", "open"))
+    return menus.context_menu_at(theme, move screen, self.place, context, "close")
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    let action = event.action.clone()
+    if action.eq("long") { self.long = true }
+    if action.eq("view") { self.viewing = true }
+    if action.eq("zoom:open") { self.more = true }
+    if action.eq("zoom:close") { self.more = false }
+    if action.eq("files:context") { self.place = event.value.clone() }
+    if action.eq("split") { let _ = event.value.parse_int(self.split) }
+    if action.eq("tall") { let _ = event.value.parse_int(self.tall) }
+    if action.eq("name") { self.name = event.value.clone() }
+    if action.starts_with("bar:open:") { self.bar = action.slice(9, action.len()).to_string() }
+    if action.eq("bar:close") { self.bar = String.new() }
+    if action.starts_with("e") || action.eq("in") || action.eq("out") || action.eq("refresh") || action.eq("open") || action.eq("undo") || action.eq("new") {
+      self.chosen = action.clone()
+      self.long = false
+      self.viewing = false
+      self.more = false
+      self.place = String.new()
+      self.bar = String.new()
+    }
+    if action.eq("close") {
+      self.long = false
+      self.viewing = false
+      self.more = false
+      self.place = String.new()
+    }
+  }
+}
+
+fn panes() -> Panes {
+  return Panes { long: false, viewing: false, more: false, place: String.new(), split: 500, tall: 500, bar: String.new(), name: String.from("one"), chosen: String.new() }
+}
+
+fn push_on(scene: mut window.Host, state: mut Panes, action: view String) {
+  let place = scene.screen.locate(action).unwrap()
+  let x = place.0 * 8 + 4
+  let y = place.1 * 16 + 8
+  scene.handle(state, input.pointer(input.Kind.PointerDown, x, y))
+  scene.handle(state, input.pointer(input.Kind.PointerUp, x, y))
+}
+
+fn arrow(scene: mut window.Host, state: mut Panes, name: view String) { scene.handle(state, input.key(name, "")) }
+
+fn focused_label(scene: view window.Host) -> String {
+  let nodes = scene.screen.accessibility()
+  for i in 0..nodes.len() {
+    if nodes.at(i).focused { return nodes.at(i).label.clone() }
+  }
+  return String.new()
+}
+
+test "a menu taller than the screen scrolls by wheel and by the arrows" {
+  var state = panes()
+  var scene = window.host(state, window.options("t", 480, 320))
+  push_on(scene, state, "long")
+  assert(scene.screen.locate("e1").is_some())
+  assert(scene.screen.locate("e30").is_none())
+  scene.handle(state, input.wheel(20, 100, 200))
+  assert(scene.screen.locate("e30").is_some())
+  assert(scene.screen.locate("e1").is_none())
+  // the offset survives a rebuild
+  scene.handle(state, input.resize(480, 320))
+  assert(scene.screen.locate("e30").is_some())
+  arrow(scene, state, "Home")
+  assert(focused_label(scene).eq("Entry 1"))
+  assert(scene.screen.locate("e1").is_some())
+  arrow(scene, state, "Up")
+  assert(focused_label(scene).eq("Entry 30"))
+  assert(scene.screen.locate("e30").is_some())
+  arrow(scene, state, "Down")
+  arrow(scene, state, "Down")
+  assert(focused_label(scene).eq("Entry 2"))
+  arrow(scene, state, "Enter")
+  assert(state.chosen.eq("e2"))
+  assert(!state.long)
+}
+
+test "the arrows walk a menu and open and close its submenu" {
+  var state = panes()
+  var scene = window.host(state, window.options("t", 480, 320))
+  push_on(scene, state, "view")
+  arrow(scene, state, "Down")
+  assert(focused_label(scene).eq("Refresh"))
+  arrow(scene, state, "Down")
+  assert(focused_label(scene).eq("Zoom"))
+  arrow(scene, state, "Right")
+  assert(state.more)
+  assert(focused_label(scene).eq("In"))
+  arrow(scene, state, "Down")
+  assert(focused_label(scene).eq("Out"))
+  arrow(scene, state, "Down")
+  assert(focused_label(scene).eq("In"))
+  arrow(scene, state, "Left")
+  assert(!state.more && state.viewing)
+  assert(focused_label(scene).eq("Zoom"))
+  arrow(scene, state, "Enter")
+  assert(state.more)
+  // Escape closes one menu at a time
+  arrow(scene, state, "Escape")
+  assert(!state.more && state.viewing)
+  // the disabled entry is skipped
+  arrow(scene, state, "Down")
+  assert(focused_label(scene).eq("Close"))
+  arrow(scene, state, "Escape")
+  assert(!state.viewing)
+}
+
+test "a submenu takes the pointer, and a press under the shorter card closes the menu" {
+  var state = panes()
+  var scene = window.host(state, window.options("t", 480, 320))
+  push_on(scene, state, "view")
+  push_on(scene, state, "zoom:open")
+  assert(state.more)
+  push_on(scene, state, "out")
+  assert(state.chosen.eq("out") && !state.viewing)
+  push_on(scene, state, "view")
+  push_on(scene, state, "zoom:open")
+  let last = scene.screen.locate("shut").unwrap()
+  let beside = scene.screen.locate("in").unwrap()
+  scene.handle(state, input.pointer(input.Kind.PointerDown, beside.0 * 8, last.1 * 16))
+  scene.handle(state, input.pointer(input.Kind.PointerUp, beside.0 * 8, last.1 * 16))
+  assert(!state.viewing)
+}
+
+test "Left and Right go to the next menu of a menu bar" {
+  var state = panes()
+  var scene = window.host(state, window.options("t", 480, 320))
+  push_on(scene, state, "bar:open:File")
+  arrow(scene, state, "Right")
+  assert(state.bar.eq("Edit"))
+  assert(focused_label(scene).eq("Undo"))
+  arrow(scene, state, "Right")
+  assert(state.bar.eq("File"))
+  arrow(scene, state, "Left")
+  assert(state.bar.eq("Edit"))
+}
+
+test "a right click opens the context menu where it was, and the menu of a text field" {
+  var state = panes()
+  var scene = window.host(state, window.options("t", 480, 320))
+  scene.handle(state, input.pointer(input.Kind.Secondary, 45, 100))
+  assert(state.place.eq("5,6"))
+  assert(scene.screen.locate("open").is_some())
+  // another one outside closes it and opens it there
+  scene.handle(state, input.pointer(input.Kind.Secondary, 85, 200))
+  assert(state.place.eq("10,12"))
+  push_on(scene, state, "open")
+  assert(state.chosen.eq("open") && state.place.is_empty())
+  let field = scene.screen.locate("name").unwrap()
+  scene.handle(state, input.pointer(input.Kind.Secondary, field.0 * 8, field.1 * 16 + 8))
+  assert(scene.text.menu)
+}
+
+test "a finger held on a context target opens its menu" {
+  var state = panes()
+  var config = window.options("t", 480, 320)
+  config.touch = true
+  var scene = window.host(state, config)
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 45, 100))
+  for i in 0..40 { scene.tick(state) }
+  assert(state.place.eq("5,6"))
+  scene.handle(state, input.pointer(input.Kind.PointerUp, 45, 100))
+  assert(!state.place.is_empty())
+}
+
+test "the divider of a split pane is dragged and moved with the arrows" {
+  var state = panes()
+  var scene = window.host(state, window.options("t", 480, 320))
+  let across = scene.screen.locate("split").unwrap()
+  assert(across.0 == 30)
+  let y = across.1 * 16
+  scene.handle(state, input.pointer(input.Kind.PointerDown, across.0 * 8 + 4, y))
+  scene.handle(state, input.pointer(input.Kind.PointerMove, 10 * 8 + 4, y))
+  scene.handle(state, input.pointer(input.Kind.PointerUp, 10 * 8 + 4, y))
+  assert(scene.screen.locate("split").unwrap().0 == 10)
+  // neither pane gets smaller than asked
+  scene.handle(state, input.pointer(input.Kind.PointerDown, 10 * 8 + 4, y))
+  scene.handle(state, input.pointer(input.Kind.PointerMove, 0, y))
+  scene.handle(state, input.pointer(input.Kind.PointerUp, 0, y))
+  assert(scene.screen.locate("split").unwrap().0 == 4)
+  assert(scene.screen.focus_action("split"))
+  arrow(scene, state, "Right")
+  assert(scene.screen.locate("split").unwrap().0 == 5)
+  arrow(scene, state, "Up")
+  assert(scene.screen.locate("split").unwrap().0 == 5)
+  let low = scene.screen.locate("tall").unwrap()
+  assert(scene.screen.focus_action("tall"))
+  arrow(scene, state, "Down")
+  assert(scene.screen.locate("tall").unwrap().1 == low.1 + 1)
+  scene.handle(state, input.pointer(input.Kind.PointerDown, low.0 * 8, (low.1 + 1) * 16 + 8))
+  scene.handle(state, input.pointer(input.Kind.PointerMove, low.0 * 8, (low.1 - 2) * 16 + 8))
+  scene.handle(state, input.pointer(input.Kind.PointerUp, low.0 * 8, (low.1 - 2) * 16 + 8))
+  assert(scene.screen.locate("tall").unwrap().1 == low.1 - 2)
 }

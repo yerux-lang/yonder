@@ -171,6 +171,7 @@ fn write_node(out: mut List<Command>, node: view ui.RenderObject, clip: ui.Rect,
     }
   }
   for i in 0..node.children.len() { write_node(out, node.children.at(i), visible, damage, bounds.x, bounds.y) }
+  write_thumb(out, node, bounds, visible)
   if node.opacity < 100 { opacity_marker(out, Drawing.CloseOpacity, node.opacity) }
 }
 
@@ -229,6 +230,36 @@ fn worded(node: view ui.RenderObject) -> (String, Int) {
   if node.decor.icon == ui.Icon.More { return (String.new(), 0) }
   if node.decor.leading { return (String.from(content.slice(math.min(2, content.len()), content.len())), 2) }
   return (String.from(content.slice(0, math.max(0, content.len() - 1))), 0)
+}
+
+// How much of a `scroll_column` that does not fit is seen, and where: a thin bar at its right edge.
+fn write_thumb(out: mut List<Command>, node: view ui.RenderObject, bounds: ui.Rect, visible: ui.Rect) {
+  if node.mark != 1 || node.scroll_limit == 0 || bounds.height == 0 { return }
+  let length = math.max(1, bounds.height * bounds.height / (bounds.height + node.scroll_limit))
+  let top = bounds.y + (bounds.height - length) * node.scroll_offset / node.scroll_limit
+  let column = ui.Rect { x: bounds.x + bounds.width - 1, y: top, width: 1, height: length }
+  let seen = ui.intersect(column, visible)
+  if seen.width == 0 || seen.height == 0 { return }
+  var shape = ui.plain()
+  shape.inset_x = 3
+  shape.alpha = 35
+  out.push(Command {
+    drawing: Drawing.Fill,
+    bounds: seen,
+    ink: ui.Ink.OnSurface,
+    caption: String.new(),
+    face: node.face,
+    family: node.family,
+    image: None,
+    picture: None,
+    local_x: 0,
+    local_y: 0,
+    scale_x: 4096,
+    scale_y: 4096,
+    opacity: 100,
+    rtl: false,
+    decor: move shape,
+  })
 }
 
 // The icon of a button, in the cell of the character it stands for; the three dots take the three cells of "...".
@@ -538,8 +569,7 @@ fn svg_at(frame: view DisplayList, palette: view Palette, origin_x: Int, origin_
       path_data(out, symbol(command.decor.icon))
       out.push_str("\"/>\n")
     } else if command.drawing == Drawing.Fill {
-      if decorated(command.decor) { write_box(out, command, palette) }
-      else { out.push_str("  <rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" fill=\"{fill}\"/>\n") }
+      if decorated(command.decor) { write_box(out, command, palette) } else { out.push_str("  <rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" fill=\"{fill}\"/>\n") }
     } else {
       let escaped = text.escape_html(command.caption)
       let face = command.face
@@ -1098,8 +1128,8 @@ fn same_picture(a: view vector.Picture, b: view vector.Picture) -> Bool {
 
 fn same_decor(a: view ui.Decor, b: view ui.Decor) -> Bool {
   return a.radius == b.radius && a.alpha == b.alpha && a.edge == b.edge && a.shadow == b.shadow && a.inset_x == b.inset_x
-    && a.inset_y == b.inset_y && a.underline == b.underline && a.rule == b.rule && a.scrim == b.scrim
-    && a.center == b.center && a.icon == b.icon && a.leading == b.leading
+  && a.inset_y == b.inset_y && a.underline == b.underline && a.rule == b.rule && a.scrim == b.scrim
+  && a.center == b.center && a.icon == b.icon && a.leading == b.leading
 }
 
 fn same_command(a: view Command, b: view Command) -> Bool {

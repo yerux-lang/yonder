@@ -1,7 +1,7 @@
 // Host input, independent of any window system: what a window reports and what `window.Host` consumes.
-pub enum Kind { PointerDown, PointerMove, PointerUp, Wheel, Key, Resize, Expose, Close, FocusLost }
+pub enum Kind { PointerDown, PointerMove, PointerUp, Wheel, Key, Resize, Expose, Close, FocusLost, Secondary }
 
-/// One event. `x`, `y`, `width` and `height` are window pixels. For `Key`, `key` is the chord name of the key
+/// `Secondary` is a press of the right button. One event. `x`, `y`, `width` and `height` are window pixels. For `Key`, `key` is the chord name of the key
 /// ("a", "Enter", "Left", "F5") and `text` is what it types, empty when it types nothing. For `Wheel`, `rows` is
 /// negative towards the start of the list. `time` is when a pointer event happened, in milliseconds of a clock of the
 /// window system, 0 when it does not say.

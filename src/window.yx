@@ -423,7 +423,7 @@ fn menu_entries(host: view Host) -> List<Entry> {
   if !host.text.menu { return move out }
   match focused_field(host) {
     Some(field) => {
-      var names = List<(String, String)>.new()
+      var names = List < (String, String) >.new()
       if !host.text.editor.selected().is_empty() {
         names.push((String.from("Cut"), String.from("x")))
         names.push((String.from("Copy"), String.from("c")))
@@ -751,6 +751,7 @@ impl Host {
         } else if self.held {
           let outcome = self.screen.pointer_drag(cell(event.x, self.unit), cell(event.y, 2 * self.unit))
           self.apply(state, move outcome)
+          if self.screen.scroll_target != 0 { self.dirty = true }
         }
       }
       input.Kind.PointerUp => {
@@ -771,7 +772,7 @@ impl Host {
             None => {}
           }
           if self.finger.touch && self.finger.moved && self.screen.scroll_target != 0 && self.screen.range_target == 0
-            && math.abs(self.finger.speed) >= 8 * self.unit {
+          && math.abs(self.finger.speed) >= 8 * self.unit {
             self.finger.coast = self.finger.speed
             self.finger.rest = 0
           }
@@ -781,9 +782,12 @@ impl Host {
         }
       }
       input.Kind.Wheel => {
-        let outcome = self.screen.wheel(cell(event.x, self.unit), cell(event.y, 2 * self.unit), event.rows)
+        let outcome = self.screen.turn_wheel(cell(event.x, self.unit), cell(event.y, 2 * self.unit), event.rows)
         self.apply(state, move outcome)
+        // a menu scrolls without its state changing
+        self.dirty = true
       }
+      input.Kind.Secondary => { self.secondary(state, event.x, event.y) }
       input.Kind.Key => { self.key(state, event) }
       input.Kind.Resize => {
         self.held = false
@@ -807,6 +811,57 @@ impl Host {
     sync_field(self)
   }
 
+  // A right click: the menu of a text field, or the context action of what is under the pointer. Outside an open
+  // menu it closes it first.
+  fn secondary<S: ui.StatefulWidget>(mut self, state: mut S, x: Int, y: Int) {
+    let column = cell(x, self.unit)
+    let line = cell(y, 2 * self.unit)
+    self.held = false
+    self.screen.pointer_cancel()
+    self.dirty = true
+    let dismissed = self.screen.dismiss()
+    if dismissed.is_some() {
+      self.screen.pointer_down(column, line)
+      let under = self.screen.pressed
+      self.screen.pointer_cancel()
+      let outside = match self.screen.target_at(column, line) {
+        Some(node) => { false }
+        None => { under != 0 }
+      }
+      // the barrier of a popover is under the pointer, and has no semantics
+      if outside { self.apply(state, move dismissed) }
+    }
+    self.screen.pointer_down(column, line)
+    let under = self.screen.pressed
+    self.screen.pointer_cancel()
+    if find_field(self.screen.render, under, 0, 0, self.screen.render.bounds).is_some() {
+      self.screen.focus = under
+      sync_field(self)
+      if self.text.editor.selected().is_empty() { place_caret(self, x, false) }
+      self.text.menu = true
+      self.text.menu_x = x
+      self.text.pressed = -1
+      return
+    }
+    let outcome = self.screen.context_at(column, line)
+    self.apply(state, move outcome)
+  }
+
+  // the arrows and Enter of an open menu; true when the key was its
+  fn menu_keys<S: ui.StatefulWidget>(mut self, state: mut S, name: view String) -> Bool {
+    let step = self.screen.menu_key(name)
+    if !step.used { return false }
+    let enter = step.enter
+    let event = match step.event {
+      Some(found) => { Some(ui.Event { kind: found.kind, action: found.action.clone(), value: found.value.clone() }) }
+      None => { None }
+    }
+    self.apply(state, move event)
+    if enter >= 0 { self.screen.menu_enter(enter) }
+    self.dirty = true
+    return true
+  }
+
   fn key<S: ui.StatefulWidget>(mut self, state: mut S, event: view input.Input) {
     // typing in a field wins over chords made of a plain character
     let field = self.screen.focused_text()
@@ -823,6 +878,8 @@ impl Host {
     }
     // Escape and Back close an open menu, popover or dialog before they leave the route
     if event.key.eq("Escape") {
+      // one submenu at a time
+      if self.menu_keys(state, event.key) { return }
       let dismissed = self.screen.dismiss()
       if dismissed.is_some() { self.apply(state, move dismissed) } else if self.nav.pop() { self.rebuild(state) }
       return
@@ -830,8 +887,7 @@ impl Host {
     // the back button or gesture of a phone: the route before, and with none the program ends
     if event.key.eq("Back") {
       let dismissed = self.screen.dismiss()
-      if dismissed.is_some() { self.apply(state, move dismissed) }
-      else if self.nav.pop() { self.rebuild(state) } else { self.closed = true }
+      if dismissed.is_some() { self.apply(state, move dismissed) } else if self.nav.pop() { self.rebuild(state) } else { self.closed = true }
       return
     }
     if focused_field(self).is_some() {
@@ -840,6 +896,13 @@ impl Host {
     }
     // Control and Alt chords never type; AltGr is a separate modifier and does.
     if event.ctrl || event.alt { return }
+    if self.menu_keys(state, event.key) { return }
+    let moved = self.screen.split_key(event.key)
+    if moved.is_some() {
+      self.apply(state, move moved)
+      self.dirty = true
+      return
+    }
     match move field {
       // a view of the program's own that takes text, such as an `entry_pane`: it has no caret here
       Some(current) => {
@@ -880,6 +943,19 @@ impl Host {
   fn coast<S: ui.StatefulWidget>(mut self, state: mut S, ticks: Int) {
     if !self.finger.touch { return }
     if self.held {
+      if !self.text.selecting && !self.finger.moved && self.screen.range_target == 0 {
+        let before = self.finger.still
+        self.finger.still = before + ticks
+        if before < LONG_PRESS && self.finger.still >= LONG_PRESS {
+          let outcome = self.screen.context_at(cell(self.finger.x, self.unit), cell(self.finger.y, 2 * self.unit))
+          if outcome.is_some() {
+            self.held = false
+            self.screen.pointer_cancel()
+            self.apply(state, move outcome)
+            self.dirty = true
+          }
+        }
+      }
       if self.text.selecting && !self.finger.moved {
         let before = self.finger.still
         self.finger.still = before + ticks
@@ -905,7 +981,7 @@ impl Host {
     let rows = self.finger.rest / (2 * self.unit)
     if rows == 0 { return }
     self.finger.rest = self.finger.rest - rows * 2 * self.unit
-    match self.screen.wheel(cell(self.finger.x, self.unit), cell(self.finger.y, 2 * self.unit), 0 - rows) {
+    match self.screen.turn_wheel(cell(self.finger.x, self.unit), cell(self.finger.y, 2 * self.unit), 0 - rows) {
       Some(event) => { self.apply(state, Some(move event)) }
       // the end of the list
       None => { self.finger.coast = 0 }
@@ -1109,8 +1185,7 @@ pub trait Backend {
   fn write_clipboard(mut self, text: view String) -> Result<Int, String>
   /// `inputs`, for a window that the system resizes in a loop of its own, which keeps `inputs` from returning:
   /// `draw(width, height, show)` then draws the scene at that size and hands the whole frame to `show`.
-  fn inputs_live(mut self, timeout_ms: Int, under: Int,
-      draw: view fn(Int, Int, view fn(view yolk.Surface))) -> Result<List<input.Input>, String> {
+  fn inputs_live(mut self, timeout_ms: Int, under: Int, draw: view fn(Int, Int, view fn(view yolk.Surface))) -> Result<List<input.Input>, String> {
     return self.inputs(timeout_ms)
   }
   /// Told after input and ticks: the pixels of the text field that has the keyboard, None without one, and whether the
@@ -1217,6 +1292,7 @@ pub fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, con
 pub fn from_device(event: view input.DeviceEvent) -> Option<input.Input> {
   match event.action {
     input.Action.PointerDown => {
+      if event.button == 3 { return Some(input.pointer(input.Kind.Secondary, event.x, event.y)) }
       if event.button != 1 { return None }
       return Some(input.pointer(input.Kind.PointerDown, event.x, event.y))
     }

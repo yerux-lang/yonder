@@ -116,6 +116,16 @@ for the tree, input, form, renderer and state APIs.
 - `decorated(fill: Ink, decor: Decor, child: Widget) -> Widget`
   A fill drawn as `decor` says: rounded corners, part cover, border, shadow or divider, in pixels and SVG. Start from
   `plain()` or `rounded(radius)`. Text output keeps the characters and leaves out what only covers in part.
+- `split_pane(theme: Theme, first: Widget, second: Widget, position: Int, action: view String, horizontal: Bool, smallest: Int) -> Widget`
+  Two panes and a divider. `position` is the share of the first in thousandths; dragging the divider, or the arrows once
+  Tab reaches it, emits the action with the new one. `horizontal` puts them side by side; no pane gets smaller than
+  `smallest` cells while there is room.
+- `scroll_column(children: List<Widget>) -> Widget`
+  A column that scrolls by itself when it does not fit, as long menus do.
+- `on_context(child: Widget, action: view String) -> Widget`
+  A right click on the child, or a finger held on it, emits the action with the value "x,y" in cells.
+- `cascade(cards: List<Widget>) -> Widget`, `in_bar(popover_widget: Widget) -> Widget`
+  What `menus` builds submenus and menu bars with.
 - `tall(child: Widget) -> Widget`
   Two rows high, the height of the rows of menus and tables.
 - `popover_at(background: Widget, x: Int, y: Int, panel: Widget, dismiss: view String, opened: Bool) -> Widget`
@@ -173,16 +183,24 @@ for the tree, input, form, renderer and state APIs.
 
 - `popup_menu(theme: ui.Theme, screen: ui.Widget, anchor: view String, entries: view List<Entry>, close: view String, open: Bool) -> ui.Widget`
   A menu next to the button with the anchor action, such as one made with `menu_button`. Build the entries with
-  `entry`, `value_entry`, `disabled`, `separator` and `hinted`.
+  `entry`, `value_entry`, `disabled`, `separator` and `hinted`. A menu taller than the window scrolls. With a menu open,
+  Up, Down, Home and End walk its entries, Enter chooses and Escape closes.
+- `submenu(label: view String, action: view String, entries: List<Entry>, open: Bool) -> Entry`
+  An entry that opens its entries beside the menu. It emits `{action}:open`, and `{action}:close` while open; keep
+  `open` in your state and clear it with the menu. Right opens it, Left and Escape close it.
 - `context_menu(theme: ui.Theme, screen: ui.Widget, x: Int, y: Int, entries: view List<Entry>, close: view String, open: Bool) -> ui.Widget`
   The same menu at a cell of the screen.
+- `context_area(child: ui.Widget, action: view String) -> ui.Widget`,
+  `context_menu_at(theme: ui.Theme, screen: ui.Widget, place: view String, entries: view List<Entry>, close: view String) -> ui.Widget`
+  The menu of a right click: keep the value that the action of the area comes with, pass it as `place`, and clear it on
+  `close` or a choice.
 - `dropdown_button(theme: ui.Theme, label: view String, action: view String, items: view List<controls.Item>, value: view String) -> ui.Widget`
   The chosen item, opening with `{action}:open`.
 - `dropdown_menu(theme: ui.Theme, screen: ui.Widget, action: view String, items: view List<controls.Item>, value: view String, open: Bool) -> ui.Widget`
   Its list, floating over the screen. Choosing emits the action with the value; `{action}:close` dismisses it.
 - `menu_bar(theme: ui.Theme, body: ui.Widget, list: view List<Menu>, action: view String, opened: view String) -> ui.Widget`
   Menu titles above the body. Build each with `menu(title, entries)`. A title emits `{action}:open:{title}`; pass the
-  open title back, and clear it on `{action}:close` or a choice.
+  open title back, and clear it on `{action}:close` or a choice. Left and Right go to the next menu.
 
 ## `skin`
 

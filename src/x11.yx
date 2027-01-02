@@ -1538,6 +1538,8 @@ impl Window {
       while !emitted.is_empty() { self.queue.push(emitted.remove(0)) }
     } else if kind == BUTTON_PRESS && (detail == 4 || detail == 5) {
       self.queue.push(input.wheel(i16_at(data, 24), i16_at(data, 26), if detail == 4 { -3 } else { 3 }))
+    } else if kind == BUTTON_PRESS && detail == 3 {
+      self.queue.push(input.pointer(input.Kind.Secondary, i16_at(data, 24), i16_at(data, 26)))
     } else if (kind == BUTTON_PRESS || kind == BUTTON_RELEASE) && detail == 1 {
       let pointer = if kind == BUTTON_PRESS { input.Kind.PointerDown } else { input.Kind.PointerUp }
       self.queue.push(input.pointer(pointer, i16_at(data, 24), i16_at(data, 26)))

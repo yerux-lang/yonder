@@ -1,0 +1,94 @@
+// Writes PNG captures of menus, submenus, context menus and split panes into the current directory.
+import input
+import menus
+import painting
+import std.fs
+import std.io
+import typeface
+import window
+import yonder as ui
+
+struct Demo { long: Bool, menu: Bool, more: Bool, place: String, split: Int }
+
+impl ui.StatefulWidget for Demo {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let theme = ui.material()
+    var buttons = List<ui.Widget>.new()
+    buttons.push(menus.menu_button(theme, "Long menu", "Long menu", "long"))
+    buttons.push(menus.menu_button(theme, "View", "View", "view"))
+    var rows = List<ui.Widget>.new()
+    rows.push(ui.row(move buttons, 1))
+    let left = menus.context_area(ui.container(theme.surface, ui.text(" Right click here")), "context")
+    rows.push(ui.expanded(1, ui.split_pane(theme, move left, ui.text(" Drag the divider"), self.split, "split", true, 4)))
+    let body = ui.container(theme.surface, ui.column(move rows, 1))
+    var long = List<menus.Entry>.new()
+    for i in 1..31 { long.push(menus.entry("Entry number {i}", "e{i}")) }
+    var screen = menus.popup_menu(theme, move body, "long", long, "close", self.long)
+    var zoom = List<menus.Entry>.new()
+    zoom.push(menus.entry("Zoom in", "in"))
+    zoom.push(menus.entry("Zoom out", "out"))
+    var entries = List<menus.Entry>.new()
+    entries.push(menus.entry("Refresh", "refresh"))
+    entries.push(menus.submenu("Zoom", "zoom", move zoom, self.more))
+    entries.push(menus.separator())
+    entries.push(menus.entry("Close", "shut"))
+    screen = menus.popup_menu(theme, move screen, "view", entries, "close", self.menu)
+    var context = List<menus.Entry>.new()
+    context.push(menus.entry("Open", "open"))
+    context.push(menus.entry("Rename", "rename"))
+    return menus.context_menu_at(theme, move screen, self.place, context, "close")
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    let action = event.action.clone()
+    if action.eq("long") { self.long = true }
+    if action.eq("view") { self.menu = true }
+    if action.eq("zoom:open") { self.more = true }
+    if action.eq("zoom:close") { self.more = false }
+    if action.eq("context") { self.place = event.value.clone() }
+    if action.eq("split") { let _ = event.value.parse_int(self.split) }
+    if action.eq("close") {
+      self.long = false
+      self.menu = false
+      self.more = false
+      self.place = String.new()
+    }
+  }
+}
+
+fn shot(scene: view window.Host, path: view String) {
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  match painting.png(painting.display(scene.screen.render), painting.light(), face, glyphs) {
+    Ok(bytes) => { let _ = fs.write_bytes(path, bytes) }
+    Err(reason) => { let _ = io.write_stderr("{reason}\n") }
+  }
+}
+
+fn press(scene: mut window.Host, state: mut Demo, action: view String) {
+  let place = scene.screen.locate(action).unwrap()
+  let x = place.0 * 8 + 4
+  let y = place.1 * 16 + 8
+  scene.handle(state, input.pointer(input.Kind.PointerDown, x, y))
+  scene.handle(state, input.pointer(input.Kind.PointerUp, x, y))
+}
+
+fn main() {
+  var state = Demo { long: false, menu: false, more: false, place: String.new(), split: 400 }
+  var scene = window.host(state, window.options("capture", 480, 320))
+  shot(scene, "despues-paneles.png")
+  press(scene, state, "long")
+  shot(scene, "despues-menu-largo.png")
+  for i in 0..14 { scene.handle(state, input.key("Down", "")) }
+  shot(scene, "despues-menu-largo-desplazado.png")
+  scene.handle(state, input.key("Escape", ""))
+  press(scene, state, "view")
+  scene.handle(state, input.key("Down", ""))
+  scene.handle(state, input.key("Down", ""))
+  scene.handle(state, input.key("Right", ""))
+  shot(scene, "despues-submenu.png")
+  scene.handle(state, input.key("Escape", ""))
+  scene.handle(state, input.key("Escape", ""))
+  scene.handle(state, input.pointer(input.Kind.Secondary, 90, 140))
+  shot(scene, "despues-clic-derecho.png")
+}

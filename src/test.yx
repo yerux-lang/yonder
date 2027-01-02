@@ -99,7 +99,7 @@ impl SceneTester {
     let found = self.find(finder)
     if found.len() != 1 { return None }
     let node = found.at(0)
-    return self.tree.wheel(node.bounds.x + node.bounds.width / 2, node.bounds.y + node.bounds.height / 2, rows)
+    return self.tree.turn_wheel(node.bounds.x + node.bounds.width / 2, node.bounds.y + node.bounds.height / 2, rows)
   }
 
   /// Taps the widget bound to a chord such as "Ctrl+S". None when the chord is unbound or its widget is absent.

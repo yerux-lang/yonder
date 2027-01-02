@@ -4,7 +4,7 @@ import metrics
 import vector
 import raster
 
-pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList, RangeTrack, EntryPane, Anchored, Ratio, Bounds, Insets, Fit, Adaptive, Matrix, Overlay, Directional, Raster, Popover }
+pub enum Kind { AppBar, Text, Button, Field, Row, Column, Stack, ListView, Padding, Align, Sized, Expanded, Container, Grid, Modal, Flow, Artboard, RoutePane, WindowedList, RangeTrack, EntryPane, Anchored, Ratio, Bounds, Insets, Fit, Adaptive, Matrix, Overlay, Directional, Raster, Popover, Split }
 
 derive Show for Kind
 
@@ -171,13 +171,22 @@ pub struct Widget {
   opacity: Int,
   shared: String,
   decor: Decor,
+  // what else the layout is told: SCROLLS, CASCADE or BAR
+  mark: Int,
+  context: String,
   children: List<Widget>,
 }
+
+const SCROLLS: Int = 1
+const CASCADE: Int = 2
+const BAR: Int = 3
 
 fn widget(kind: Kind, children: List<Widget>) -> Widget {
   return Widget {
     kind: kind,
     decor: plain(),
+    mark: 0,
+    context: String.new(),
     key: String.new(),
     caption: String.new(),
     action: String.new(),
@@ -457,6 +466,60 @@ pub fn list_view(children: List<Widget>, offset: Int) -> Widget {
   var result = widget(Kind.ListView, move children)
   result.offset = limit(offset)
   result.role = Role.List
+  return move result
+}
+
+/// A column as tall as its children, or as the room it has: then it scrolls by wheel, finger and arrow keys, and the
+/// tree keeps how far, so the application keeps nothing.
+pub fn scroll_column(children: List<Widget>) -> Widget {
+  var result = list_view(move children, 0)
+  result.mark = SCROLLS
+  return move result
+}
+
+/// A row of floating cards, such as a menu and its submenu: a press beside the cards is a press outside.
+pub fn cascade(cards: List<Widget>) -> Widget {
+  var result = row(move cards, 0)
+  result.mark = CASCADE
+  return move result
+}
+
+/// A `popover` that hangs from a bar: the arrows Left and Right go to the menus of the buttons beside its anchor.
+pub fn in_bar(popover_widget: Widget) -> Widget {
+  var result = move popover_widget
+  result.mark = BAR
+  return move result
+}
+
+/// A right click on `child`, or a finger held on it, emits `action` with the value "x,y": the cell pressed. The
+/// innermost widget with a context action gets it.
+pub fn on_context(child: Widget, action: view String) -> Widget {
+  var result = move child
+  result.context = action.clone()
+  return move result
+}
+
+/// Two panes with a divider that is dragged, or moved with the arrows when it has the focus. `position` is the share
+/// of the first pane in thousandths; the divider emits `action` with the new one. `horizontal` puts the panes side by
+/// side. Neither pane gets smaller than `smallest` cells while there is room.
+pub fn split_pane(theme: Theme, first: Widget, second: Widget, position: Int, action: view String, horizontal: Bool, smallest: Int) -> Widget {
+  var divider = elevated_button(theme, "", action)
+  divider.role = Role.Range
+  divider.label = String.from("Divider")
+  divider.value = Some("{math.clamp(position, 0, 1000)}")
+  divider.fill = theme.outline
+  var shape = plain()
+  shape.alpha = 40
+  if horizontal { shape.inset_x = 3 } else { shape.inset_y = 7 }
+  divider.decor = move shape
+  var parts = List<Widget>.new()
+  parts.push(move first)
+  parts.push(move divider)
+  parts.push(move second)
+  var result = widget(Kind.Split, move parts)
+  result.offset = math.clamp(position, 0, 1000)
+  result.amount = limit(smallest)
+  if horizontal { result.width = 1 }
   return move result
 }
 
@@ -890,6 +953,8 @@ pub struct RenderObject {
   // the lines of a text that takes more than one; empty otherwise, and `caption` is always the whole text
   lines: List<String>,
   decor: Decor,
+  mark: Int,
+  context: String,
   children: List<RenderObject>,
 }
 
@@ -897,6 +962,8 @@ fn render_box(w: view Widget, id: Int, size: Size, children: List<RenderObject>)
   return RenderObject {
     id: id,
     decor: w.decor,
+    mark: w.mark,
+    context: w.context.clone(),
     kind: w.kind,
     bounds: Rect { x: 0, y: 0, width: size.width, height: size.height },
     fill: w.fill,
@@ -1063,7 +1130,7 @@ fn layout_multiple(w: view Widget, e: view Element, c: BoxConstraints) -> Render
     children.push(move child)
   }
   if w.kind == Kind.ListView {
-    let size = fit(c, c.max_width, c.max_height)
+    let size = if w.mark == SCROLLS { fit(c, width, height) } else { fit(c, c.max_width, c.max_height) }
     let maximum = limit(height - size.height)
     var offset = w.offset
     if !w.action.is_empty() { offset = math.min(offset, maximum) }
@@ -1506,7 +1573,37 @@ fn layout_text(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObje
   return move result
 }
 
+// the cells of the first pane of a split of `extent` cells
+fn split_cells(extent: Int, position: Int, smallest: Int) -> Int {
+  let room = math.max(0, extent - 1)
+  let wanted = (room * position + 500) / 1000
+  let low = math.min(smallest, room / 2)
+  return math.clamp(wanted, low, room - low)
+}
+
+fn layout_split(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
+  let size = fit(c, c.max_width, c.max_height)
+  let horizontal = w.width == 1
+  let extent = if horizontal { size.width } else { size.height }
+  let first = split_cells(extent, w.offset, w.amount)
+  let starts = [0, first, math.min(extent, first + 1)]
+  let lengths = [first, math.min(1, extent), math.max(0, extent - first - 1)]
+  var children = List<RenderObject>.new()
+  for i in 0..3 {
+    let width = if horizontal { lengths[i] } else { size.width }
+    let height = if horizontal { size.height } else { lengths[i] }
+    var child = layout(w.children.at(i), e.children.at(i), constraints(width, width, height, height))
+    child.bounds = Rect { x: if horizontal { starts[i] } else { 0 }, y: if horizontal { 0 } else { starts[i] }, width: width, height: height }
+    children.push(move child)
+  }
+  var result = render_box(w, e.id, size, move children)
+  result.range_steps = w.amount
+  result.range_value = w.offset
+  return move result
+}
+
 fn layout(w: view Widget, e: view Element, c: BoxConstraints) -> RenderObject {
+  if w.kind == Kind.Split { return layout_split(w, e, c) }
   if w.kind == Kind.Directional {
     var direction = layout_single(w, e, c)
     mirror(direction)
@@ -1565,6 +1662,20 @@ fn active(node: view RenderObject) -> Bool {
   return !node.action.is_empty() && (node.kind == Kind.Button || node.kind == Kind.Field || node.kind == Kind.EntryPane || node.kind == Kind.RangeTrack)
 }
 
+fn covers(panel: view RenderObject, ox: Int, oy: Int, x: Int, y: Int) -> Bool {
+  let rect = absolute(panel.bounds, ox, oy)
+  if !contains(rect, x, y) { return false }
+  // also when it is wrapped, as `semantic` does
+  if panel.mark != CASCADE && panel.kind == Kind.Container && panel.children.len() == 1 && panel.children.at(0).mark == CASCADE {
+    return covers(panel.children.at(0), rect.x, rect.y, x, y)
+  }
+  if panel.mark != CASCADE { return true }
+  for i in 0..panel.children.len() {
+    if contains(absolute(panel.children.at(i).bounds, rect.x, rect.y), x, y) { return true }
+  }
+  return false
+}
+
 fn hit(node: view RenderObject, ox: Int, oy: Int, x: Int, y: Int) -> Int {
   if node.kind == Kind.Overlay { return 0 }
   let rect = absolute(node.bounds, ox, oy)
@@ -1575,7 +1686,7 @@ fn hit(node: view RenderObject, ox: Int, oy: Int, x: Int, y: Int) -> Int {
     let id = hit(node.children.at(i), rect.x, rect.y, x, y)
     if id != 0 { return id }
     // the panel of a popover takes the presses on it, also where it has no button, so they do not dismiss it
-    if node.kind == Kind.Popover && i == 2 && contains(absolute(node.children.at(i).bounds, rect.x, rect.y), x, y) { return 0 }
+    if node.kind == Kind.Popover && i == 2 && covers(node.children.at(i), rect.x, rect.y, x, y) { return 0 }
   }
   if active(node) { return node.id }
   return 0
@@ -1592,7 +1703,7 @@ fn scroll_hit(node: view RenderObject, ox: Int, oy: Int, x: Int, y: Int) -> Int 
     if id != 0 { return id }
     if hit(node.children.at(i), rect.x, rect.y, x, y) != 0 { break }
   }
-  if node.scroll_limit > 0 && !node.action.is_empty() { return node.id }
+  if node.scroll_limit > 0 && (!node.action.is_empty() || node.mark == SCROLLS) { return node.id }
   return 0
 }
 
@@ -1718,6 +1829,168 @@ pub struct Tree {
   range_target: Int,
   pointer_y: Int,
   tab_order: List<String>,
+  // how far each `scroll_column` is scrolled, by element
+  scrolls: List < (Int, Int) >,
+}
+
+/// What a key did to the menu that is open: `used` when it was the menu's, `event` to dispatch, and `enter`, the
+/// column whose first entry `menu_enter` focuses after the rebuild, -1 for none.
+pub struct MenuKey { used: Bool, event: Option<Event>, enter: Int }
+
+// an entry of the open menu, also when it is scrolled out of sight
+struct Choice { id: Int, box: Rect, action: String, value: Option<String>, submenu: Bool, open: Bool }
+
+fn choices(node: view RenderObject, ox: Int, oy: Int, out: mut List<Choice>) {
+  let rect = absolute(node.bounds, ox, oy)
+  if node.kind == Kind.Button && !node.action.is_empty() && node.role != Role.Range {
+    out.push(Choice { id: node.id, box: rect, action: node.action.clone(), value: node.value.clone(), submenu: node.decor.icon == Icon.ArrowRight, open: node.selected })
+  }
+  for i in first_active_child(node)..node.children.len() { choices(node.children.at(i), rect.x, rect.y, out) }
+}
+
+fn tapped(choice: view Choice) -> Event {
+  var event = Event { kind: EventKind.Tap, action: choice.action.clone(), value: String.new() }
+  match choice.value {
+    Some(value) => {
+      event.kind = EventKind.Change
+      event.value = value.clone()
+    }
+    None => {}
+  }
+  return move event
+}
+
+// the title beside `anchor` in its bar, `step` away
+fn neighbour(node: view RenderObject, anchor: view String, step: Int) -> Option<String> {
+  var at = -1
+  var titles = List<String>.new()
+  for i in 0..node.children.len() {
+    let item = node.children.at(i)
+    var action = String.new()
+    var found = item.action.clone()
+    // a title may be wrapped, as `tall` does
+    if found.is_empty() && item.children.len() == 1 { found = item.children.at(0).action.clone() }
+    if !found.is_empty() {
+      if found.eq(anchor) { at = titles.len() }
+      titles.push(move found)
+    }
+  }
+  if at >= 0 { return Some(titles.at((at + step + titles.len()) % titles.len()).clone()) }
+  for i in 0..node.children.len() {
+    let found = neighbour(node.children.at(i), anchor, step)
+    if found.is_some() { return move found }
+  }
+  return None
+}
+
+// the entries of the topmost popover, and for one of a bar the titles that Left and Right lead to
+fn open_choices(node: view RenderObject, ox: Int, oy: Int, out: mut List<Choice>, sides: mut List<String>) -> Bool {
+  let rect = absolute(node.bounds, ox, oy)
+  var i = node.children.len()
+  while i > first_active_child(node) {
+    i = i - 1
+    if open_choices(node.children.at(i), rect.x, rect.y, out, sides) { return true }
+  }
+  if node.kind != Kind.Popover || node.children.len() < 3 { return false }
+  choices(node.children.at(2), rect.x, rect.y, out)
+  if node.mark == BAR {
+    match node.value {
+      Some(anchor) => {
+        for step in [-1, 1] {
+          match neighbour(node.children.at(0), anchor, step) {
+            Some(title) => { sides.push(move title) }
+            None => {}
+          }
+        }
+      }
+      None => {}
+    }
+  }
+  return true
+}
+
+// shift what each `scroll_column` holds by how far it is scrolled, forgetting those that are gone
+fn settle(node: mut RenderObject, before: view List < (Int, Int) >, after: mut List < (Int, Int) >) {
+  if node.mark == SCROLLS {
+    var offset = 0
+    for i in 0..before.len() {
+      if before.at(i).0 == node.id { offset = math.min(before.at(i).1, node.scroll_limit) }
+    }
+    for i in 0..node.children.len() {
+      let y = node.children.at(i).bounds.y
+      node.children[i].bounds.y = y + node.scroll_offset - offset
+    }
+    node.scroll_offset = offset
+    after.push((node.id, offset))
+  }
+  for i in 0..node.children.len() { settle(node.children[i], before, after) }
+}
+
+// the `scroll_column` that holds `id`, and the offset that shows it
+fn reveal(node: view RenderObject, id: Int) -> Option < (Int, Int) > {
+  for i in 0..node.children.len() {
+    let found = reveal(node.children.at(i), id)
+    if found.is_some() { return found }
+    if node.mark == SCROLLS && holds(node.children.at(i), id) {
+      let item = node.children.at(i).bounds
+      let bottom = item.y + item.height - node.bounds.height
+      var offset = node.scroll_offset
+      if item.y < 0 { offset = offset + item.y } else if bottom > 0 { offset = offset + bottom }
+      return Some((node.id, offset))
+    }
+  }
+  return None
+}
+
+fn holds(node: view RenderObject, id: Int) -> Bool {
+  if node.id == id { return true }
+  for i in 0..node.children.len() {
+    if holds(node.children.at(i), id) { return true }
+  }
+  return false
+}
+
+struct SplitHit { box: Rect, horizontal: Bool, smallest: Int, position: Int, rtl: Bool, action: String }
+
+fn find_split(node: view RenderObject, id: Int, ox: Int, oy: Int) -> Option<SplitHit> {
+  if id == 0 { return None }
+  let rect = absolute(node.bounds, ox, oy)
+  if node.kind == Kind.Split && node.children.len() == 3 && node.children.at(1).id == id {
+    let divider = node.children.at(1)
+    return Some(SplitHit { box: rect, horizontal: divider.decor.inset_x > 0, smallest: node.range_steps, position: node.range_value, rtl: node.rtl, action: divider.action.clone() })
+  }
+  for i in first_active_child(node)..node.children.len() {
+    let found = find_split(node.children.at(i), id, rect.x, rect.y)
+    if found.is_some() { return found }
+  }
+  return None
+}
+
+// the event that puts the first pane at `cells`, none when it is there
+fn split_to(split: view SplitHit, cells: Int) -> Option<Event> {
+  let extent = if split.horizontal { split.box.width } else { split.box.height }
+  let room = extent - 1
+  if room <= 0 { return None }
+  let low = math.min(split.smallest, room / 2)
+  let next = math.clamp(cells, low, room - low)
+  if next == split_cells(extent, split.position, split.smallest) { return None }
+  return Some(Event { kind: EventKind.Change, action: split.action.clone(), value: "{(next * 1000 + room / 2) / room}" })
+}
+
+// the context action under a cell, of the innermost widget that has one
+fn context_hit(node: view RenderObject, ox: Int, oy: Int, x: Int, y: Int) -> Option<String> {
+  if node.kind == Kind.Overlay { return None }
+  let rect = absolute(node.bounds, ox, oy)
+  if !contains(rect, x, y) { return None }
+  var i = node.children.len()
+  while i > first_active_child(node) {
+    i = i - 1
+    let found = context_hit(node.children.at(i), rect.x, rect.y, x, y)
+    if found.is_some() { return move found }
+    if node.kind == Kind.Popover && i == 2 && covers(node.children.at(i), rect.x, rect.y, x, y) { return None }
+  }
+  if node.context.is_empty() { return None }
+  return Some(node.context.clone())
 }
 
 pub fn tree(root: view Widget, width: Int, height: Int) -> Tree {
@@ -1725,7 +1998,7 @@ pub fn tree(root: view Widget, width: Int, height: Int) -> Tree {
   var serial = 1
   let elements = mount(root, serial)
   let render = layout(root, elements, viewport)
-  return Tree { elements: move elements, render: move render, viewport: viewport, serial: serial, pressed: 0, focus: 0, pointer_active: false, scroll_target: 0, range_target: 0, pointer_y: 0, tab_order: List<String>.new() }
+  return Tree { elements: move elements, render: move render, viewport: viewport, serial: serial, pressed: 0, focus: 0, pointer_active: false, scroll_target: 0, range_target: 0, pointer_y: 0, tab_order: List<String>.new(), scrolls: List < (Int, Int) >.new() }
 }
 
 impl Tree {
@@ -1735,6 +2008,122 @@ impl Tree {
     self.serial = serial
     self.render = layout(root, elements, self.viewport)
     self.elements = move elements
+    self.settle_scrolls()
+  }
+
+  fn settle_scrolls(mut self) {
+    var before = List < (Int, Int) >.new()
+    for i in 0..self.scrolls.len() { before.push(self.scrolls.at(i)) }
+    var after = List < (Int, Int) >.new()
+    settle(self.render, before, after)
+    self.scrolls = move after
+  }
+
+  fn scroll_own(mut self, id: Int, offset: Int) {
+    var next = List < (Int, Int) >.new()
+    for i in 0..self.scrolls.len() {
+      let entry = self.scrolls.at(i)
+      next.push((entry.0, if entry.0 == id { math.max(0, offset) } else { entry.1 }))
+    }
+    var after = List < (Int, Int) >.new()
+    settle(self.render, next, after)
+    self.scrolls = move after
+  }
+
+  // scroll `id` by rows: a `scroll_column` moves here, a list of the application asks it to
+  fn scroll_by(mut self, id: Int, delta: Int) -> Option<Event> {
+    for i in 0..self.scrolls.len() {
+      if self.scrolls.at(i).0 == id {
+        let offset = self.scrolls.at(i).1.saturating_sub(delta)
+        self.scroll_own(id, offset)
+        return None
+      }
+    }
+    return scroll_request(self.render, id, delta)
+  }
+
+  /// The arrows, Home, End, Enter, Space and Escape in an open menu or popover: Up and Down walk its entries, Right
+  /// opens a submenu, Left and Escape close it, and in a menu bar Left and Right go to the next menu.
+  fn menu_key(mut self, name: view String) -> MenuKey {
+    let ignored = MenuKey { used: false, event: None, enter: -1 }
+    var items = List<Choice>.new()
+    var sides = List<String>.new()
+    if !open_choices(self.render, 0, 0, items, sides) || items.is_empty() { return move ignored }
+    if find_range(self.render, self.focus, 0, 0, self.render.bounds).is_some() { return move ignored }
+    var current = -1
+    var opened = -1
+    for i in 0..items.len() {
+      if items.at(i).id == self.focus { current = i }
+      if items.at(i).submenu && items.at(i).open { opened = i }
+    }
+    if name.eq("Up") || name.eq("Down") || name.eq("Home") || name.eq("End") {
+      // the entries of the menu that has the focus, and with none those of the last one opened
+      var column = items.at(items.len() - 1).box.x
+      if current >= 0 { column = items.at(current).box.x }
+      var list = List<Int>.new()
+      var at = -1
+      for i in 0..items.len() {
+        if items.at(i).box.x != column { continue }
+        if i == current { at = list.len() }
+        list.push(i)
+      }
+      var next = if name.eq("Down") { at + 1 } else { at - 1 }
+      if name.eq("Home") { next = 0 }
+      if name.eq("End") || (name.eq("Up") && at < 0) { next = list.len() - 1 }
+      self.focus = items.at(list.at((next + list.len()) % list.len())).id
+      match reveal(self.render, self.focus) {
+        Some(place) => { self.scroll_own(place.0, place.1) }
+        None => {}
+      }
+      return MenuKey { used: true, event: None, enter: -1 }
+    }
+    let activates = name.eq("Enter") || name.eq("Space")
+    if current >= 0 && items.at(current).submenu && !items.at(current).open && (name.eq("Right") || activates) {
+      let choice = items.at(current)
+      return MenuKey { used: true, event: Some(tapped(choice)), enter: choice.box.x + choice.box.width }
+    }
+    if opened >= 0 && (name.eq("Left") || name.eq("Escape")) {
+      self.focus = items.at(opened).id
+      return MenuKey { used: true, event: Some(tapped(items.at(opened))), enter: -1 }
+    }
+    if sides.len() == 2 && (name.eq("Left") || name.eq("Right")) {
+      let action = sides.at(if name.eq("Left") { 0 } else { 1 }).clone()
+      return MenuKey { used: true, event: Some(Event { kind: EventKind.Tap, action: move action, value: String.new() }), enter: 0 }
+    }
+    return move ignored
+  }
+
+  /// Focus the first entry of the open menu that starts at column `from` or after it.
+  fn menu_enter(mut self, from: Int) {
+    var items = List<Choice>.new()
+    var sides = List<String>.new()
+    if !open_choices(self.render, 0, 0, items, sides) { return }
+    for i in 0..items.len() {
+      if items.at(i).box.x >= from {
+        self.focus = items.at(i).id
+        return
+      }
+    }
+  }
+
+  /// The event of a right click at a cell, from the widget given to `on_context`.
+  fn context_at(view self, x: Int, y: Int) -> Option<Event> {
+    return context_hit(self.render, 0, 0, x, y).map(|action| Event { kind: EventKind.Change, action: move action, value: "{x},{y}" })
+  }
+
+  /// Move the focused divider of a `split_pane` with an arrow, None when the key is not one for it.
+  fn split_key(view self, name: view String) -> Option<Event> {
+    match find_split(self.render, self.focus, 0, 0) {
+      Some(split) => {
+        let back = if split.horizontal { "Left" } else { "Up" }
+        let forth = if split.horizontal { "Right" } else { "Down" }
+        var step = if name.eq(back) { -1 } else if name.eq(forth) { 1 } else { return None }
+        if split.rtl && split.horizontal { step = 0 - step }
+        let extent = if split.horizontal { split.box.width } else { split.box.height }
+        return split_to(split, split_cells(extent, split.position, split.smallest) + step)
+      }
+      None => { return None }
+    }
   }
 
   /// Visible semantics in reading order, with bounds clipped to the viewport.
@@ -1871,13 +2260,20 @@ impl Tree {
     return scroll_request(self.render, id, 0.saturating_sub(rows))
   }
 
+  /// `wheel` for a host: it also moves a `scroll_column` under the pointer, which asks nothing of the application.
+  fn turn_wheel(mut self, x: Int, y: Int, rows: Int) -> Option<Event> {
+    let id = scroll_hit(self.render, 0, 0, x, y)
+    if id == 0 { return None }
+    return self.scroll_by(id, 0.saturating_sub(rows))
+  }
+
   fn pointer_down(mut self, x: Int, y: Int) {
     self.pointer_active = true
     self.pressed = hit(self.render, 0, 0, x, y)
     let range = find_range(self.render, self.pressed, 0, 0, self.render.bounds)
     self.range_target = 0
     self.scroll_target = 0
-    if range.is_some() {
+    if range.is_some() || find_split(self.render, self.pressed, 0, 0).is_some() {
       self.range_target = self.pressed
       self.focus = self.pressed
     } else {
@@ -1892,7 +2288,7 @@ impl Tree {
     let delta = y.saturating_sub(self.pointer_y)
     self.pointer_y = y
     self.pressed = 0
-    return scroll_request(self.render, self.scroll_target, delta)
+    return self.scroll_by(self.scroll_target, delta)
   }
 
   /// Move a pointer captured by a range control or a scroll viewport.
@@ -1900,6 +2296,14 @@ impl Tree {
     if self.range_target != 0 {
       match find_range(self.render, self.range_target, 0, 0, self.render.bounds) {
         Some(target) => { return range_at(target, x) }
+        None => {}
+      }
+      match find_split(self.render, self.range_target, 0, 0) {
+        Some(split) => {
+          var cells = if split.horizontal { x - split.box.x } else { y - split.box.y }
+          if split.rtl && split.horizontal { cells = split.box.x + split.box.width - 1 - x }
+          return split_to(split, cells)
+        }
         None => { return None }
       }
     }

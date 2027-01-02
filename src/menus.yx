@@ -5,11 +5,11 @@ import controls
 import metrics
 
 /// A line of a menu. A disabled entry is shown and takes no input; a separator is a rule between groups.
-pub struct Entry { label: String, action: String, value: String, hint: String, enabled: Bool, separator: Bool }
+pub struct Entry { label: String, action: String, value: String, hint: String, enabled: Bool, separator: Bool, sub: List<Entry>, nested: Bool, open: Bool }
 
 /// An entry that emits `action` when pressed.
 pub fn entry(label: view String, action: view String) -> Entry {
-  return Entry { label: label.clone(), action: action.clone(), value: String.new(), hint: String.new(), enabled: true, separator: false }
+  return Entry { label: label.clone(), action: action.clone(), value: String.new(), hint: String.new(), enabled: true, separator: false, sub: List<Entry>.new(), nested: false, open: false }
 }
 
 /// An entry that emits a change with `value`, such as the key of the row that the menu belongs to.
@@ -32,6 +32,16 @@ pub fn separator() -> Entry {
   return move result
 }
 
+/// An entry that opens `entries` beside the menu. It emits `{action}:open`, and `{action}:close` while `open`, which
+/// the application keeps; clear it when the menu closes.
+pub fn submenu(label: view String, action: view String, entries: List<Entry>, open: Bool) -> Entry {
+  var result = entry(label, if open { "{action}:close" } else { "{action}:open" })
+  result.sub = move entries
+  result.nested = true
+  result.open = open
+  return move result
+}
+
 /// Show a shortcut, such as "Ctrl+S", at the right of the entry. Bind it with `yonder.shortcuts`.
 pub fn hinted(item: Entry, hint: view String) -> Entry {
   var result = move item
@@ -51,6 +61,7 @@ fn menu_width(entries: view List<Entry>) -> Int {
     let item = entries.at(i)
     var need = columns(item.label) + 2
     if !item.hint.is_empty() { need = need + columns(item.hint) + 2 }
+    if item.nested { need = need + 2 }
     width = math.max(width, need)
   }
   return width
@@ -67,13 +78,27 @@ fn line(theme: ui.Theme, item: view Entry, width: Int) -> ui.Widget {
     let gap = String.from(" ").repeat(math.max(1, width - 2 - columns(item.label) - columns(item.hint)))
     caption = "{item.label}{gap}{item.hint}"
   }
+  if item.nested {
+    // the last character gives its cell to the arrow
+    let gap = String.from(" ").repeat(math.max(1, width - 3 - columns(item.label)))
+    caption = "{item.label}{gap}>"
+  }
   let action = if item.enabled { item.action.clone() } else { String.new() }
   var button = ui.elevated_button(theme, caption, action)
   if !item.value.is_empty() { button = ui.choice(theme, caption, item.label, action, item.value, ui.Role.Button, false) }
   button.label = item.label.clone()
   button.fill = ui.Ink.Clear
   button.ink = if item.enabled { theme.on_surface } else { theme.outline }
-  button.decor = ui.rounded(4)
+  var shape = ui.rounded(4)
+  if item.nested {
+    shape.icon = ui.Icon.ArrowRight
+    button.selected = item.open
+    if item.open {
+      button.fill = theme.primary
+      shape.alpha = 14
+    }
+  }
+  button.decor = move shape
   return ui.sized_box(width, 2, move button)
 }
 
@@ -85,15 +110,27 @@ fn card(theme: ui.Theme, lines: List<ui.Widget>) -> ui.Widget {
   shape.shadow = 4
   shape.inset_x = 4
   shape.inset_y = 8
-  return ui.decorated(theme.surface, shape, ui.padding(1, ui.column(move lines, 0)))
+  return ui.decorated(theme.surface, shape, ui.padding(1, ui.scroll_column(move lines)))
 }
 
-// The framed column of a menu.
-fn panel(theme: ui.Theme, name: view String, entries: view List<Entry>) -> ui.Widget {
+// The framed column of a menu, and beside it those of its open submenus.
+fn cards(theme: ui.Theme, entries: view List<Entry>, out: mut List<ui.Widget>) {
   let width = menu_width(entries)
   var lines = List<ui.Widget>.new()
   for i in 0..entries.len() { lines.push(line(theme, entries.at(i), width)) }
-  return ui.semantic(ui.Role.Dialog, name, card(theme, move lines))
+  out.push(card(theme, move lines))
+  for i in 0..entries.len() {
+    if entries.at(i).open {
+      cards(theme, entries.at(i).sub, out)
+      return
+    }
+  }
+}
+
+fn panel(theme: ui.Theme, name: view String, entries: view List<Entry>) -> ui.Widget {
+  var columns_of_cards = List<ui.Widget>.new()
+  cards(theme, entries, columns_of_cards)
+  return ui.semantic(ui.Role.Dialog, name, ui.cascade(move columns_of_cards))
 }
 
 /// A button that a menu hangs from. Give its action as the anchor of `popup_menu`.
@@ -112,6 +149,23 @@ pub fn popup_menu(theme: ui.Theme, screen: ui.Widget, anchor: view String, entri
 /// A menu at the cell `x`, `y` of the screen, for a long press or a pointer position of the application.
 pub fn context_menu(theme: ui.Theme, screen: ui.Widget, x: Int, y: Int, entries: view List<Entry>, close: view String, open: Bool) -> ui.Widget {
   return ui.popover_at(move screen, x, y, panel(theme, "Context menu", entries), close, open)
+}
+
+/// A right click on `child`, or a finger held on it, emits `action` with the place, for `context_menu_at`.
+pub fn context_area(child: ui.Widget, action: view String) -> ui.Widget { return ui.on_context(move child, action) }
+
+/// The menu of a right click: `place` is the value that the context action came with, "" while closed.
+pub fn context_menu_at(theme: ui.Theme, screen: ui.Widget, place: view String, entries: view List<Entry>, close: view String) -> ui.Widget {
+  var x = 0
+  var y = 0
+  var second = false
+  for i in 0..place.len() {
+    let byte = place.byte(i)
+    if byte == 44 { second = true } else if byte >= 48 && byte <= 57 {
+      if second { y = y * 10 + byte.to_int() - 48 } else { x = x * 10 + byte.to_int() - 48 }
+    }
+  }
+  return context_menu(theme, move screen, x, y, entries, close, !place.is_empty())
 }
 
 // The label of the chosen item, "" when `value` is none of them.
@@ -199,5 +253,5 @@ pub fn menu_bar(theme: ui.Theme, body: ui.Widget, list: view List<Menu>, action:
   let screen = ui.column(move parts, 0)
   var shown = ui.text("")
   if which >= 0 { shown = panel(theme, list.at(which).title, list.at(which).entries) }
-  return ui.popover(move screen, anchor, move shown, "{action}:close", which >= 0)
+  return ui.in_bar(ui.popover(move screen, anchor, move shown, "{action}:close", which >= 0))
 }

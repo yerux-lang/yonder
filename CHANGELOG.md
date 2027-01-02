@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.21.0
 
 - `set_icon` on a window of `yonder.x11` (`_NET_WM_ICON`) and of `yonder.win32`: the icon of the task bar and the window
   switcher, from a `yolk.Surface`.
+- Fixed: on X11, a call that waits for an answer from the server (such as `set_title`) made between `open` and the
+  first `poll_devices` lost the events that had already arrived, the first `Expose` among them.
 
 ## 1.20.0
 

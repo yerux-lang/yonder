@@ -712,6 +712,7 @@ x11: impl Window.fn atom(mut self, name: view String) -> Result<Int, String>
 x11: impl Window.fn clipboard(mut self) -> Result<String, String>
 x11: impl Window.fn create(mut self, title: view String, decorated: Bool, shown: Bool) -> Result<Int, String>
 x11: impl Window.fn crop_point(view self, part: (Int, Int, Int, Int), x: Int, y: Int) -> (Int, Int)
+x11: impl Window.fn deliver(mut self, data: view List<UInt8>) -> Result<Int, String>
 x11: impl Window.fn drag_atoms(mut self) -> Result<Int, String>
 x11: impl Window.fn drag_message(mut self, data: view List<UInt8>) -> Result<Bool, String>
 x11: impl Window.fn enable_big_requests(mut self) -> Result<Int, String>
@@ -719,6 +720,7 @@ x11: impl Window.fn fill(mut self, color: Int, x: Int, y: Int, width: Int, heigh
 x11: impl Window.fn find_position(mut self) -> Result<Int, String>
 x11: impl Window.fn finish_drag(mut self, taken: Bool) -> Result<Int, String>
 x11: impl Window.fn flush_release(mut self)
+x11: impl Window.fn hear(mut self) -> Result<Int, String>
 x11: impl Window.fn image_header(view self, buffer: Int, width: Int, strip: Int, x: Int, y: Int)
 x11: impl Window.fn load_keyboard(mut self) -> Result<Int, String>
 x11: impl Window.fn move_to(mut self, x: Int, y: Int) -> Result<Int, String>
@@ -756,7 +758,7 @@ x11: impl Window.fn watch(view self) -> input.Watch
 x11: struct Address { path: String, number: String }
 x11: struct Keyboard { first: Int, per: Int, syms: List<Int> }
 x11: struct Setup { id_base: Int, id_mask: Int, max_request: Int, min_keycode: Int, max_keycode: Int, root: Int, depth: Int, blue_first: Bool, }
-x11: struct Window { fd: Int, setup: Setup, id: Int, gc: Int, protocols: Int, delete_atom: Int, clipboard_selection: Int, utf8_atom: Int, targets_atom: Int, clipboard_property: Int, motif_hints: Int, active_atom: Int, icon_atom: Int, clip_text: String, owns_clipboard: Bool, big_requests: Bool, xdnd: List<Int>, drag_source: Int, drag_files: Bool, drag_x: Int, drag_y: Int, keyboard: Keyboard, queue: List<input.Input>, pending: Int, detailed: Bool, devices: List<input.DeviceEvent>, release: List<List<UInt8>>, width: Int, height: Int, x: Int, y: Int, lost: Bool, }
+x11: struct Window { fd: Int, setup: Setup, id: Int, gc: Int, protocols: Int, delete_atom: Int, clipboard_selection: Int, utf8_atom: Int, targets_atom: Int, clipboard_property: Int, motif_hints: Int, active_atom: Int, icon_atom: Int, clip_text: String, owns_clipboard: Bool, big_requests: Bool, xdnd: List<Int>, drag_source: Int, drag_files: Bool, drag_x: Int, drag_y: Int, keyboard: Keyboard, queue: List<input.Input>, pending: Int, polled: Bool, early: List<List<UInt8>>, detailed: Bool, devices: List<input.DeviceEvent>, release: List<List<UInt8>>, width: Int, height: Int, x: Int, y: Int, lost: Bool, }
 yonder: derive Clone for Decor
 yonder: derive Clone for Face
 yonder: derive Clone for Icon

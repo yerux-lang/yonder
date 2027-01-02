@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.18.0
 
 - `yonder.window` and the windows of the other systems draw Cyrillic, Greek, Chinese, Japanese and Korean with the
   fonts of the system, where it has TrueType ones, instead of boxes. They are read only when a text needs them. The

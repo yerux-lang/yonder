@@ -34,6 +34,11 @@ extern "C" {
   fn DestroyWindow(window: Ptr<UInt8>) -> Int32
   fn IsWindow(window: Ptr<UInt8>) -> Int32
   fn SetWindowTextW(window: Ptr<UInt8>, title: Ptr<UInt8>) -> Int32
+  fn SendMessageW(window: Ptr<UInt8>, message: UInt32, first: Int, second: Int) -> Int
+  fn CreateBitmap(width: Int32, height: Int32, planes: UInt32, bits_per_pixel: UInt32, bits: Ptr<UInt8>) -> Ptr<UInt8>
+  fn DeleteObject(object: Ptr<UInt8>) -> Int32
+  fn CreateIconIndirect(info: Ptr<UInt8>) -> Ptr<UInt8>
+  fn DestroyIcon(icon: Ptr<UInt8>) -> Int32
   fn SetWindowPos(window: Ptr<UInt8>, after: Ptr<UInt8>, x: Int32, y: Int32, width: Int32, height: Int32, flags: UInt32) -> Int32
   fn GetClientRect(window: Ptr<UInt8>, rect: Ptr<UInt8>) -> Int32
   fn ScreenToClient(window: Ptr<UInt8>, point: Ptr<UInt8>) -> Int32
@@ -80,6 +85,7 @@ const WM_EXITSIZEMOVE: Int = 562
 // the timer that draws while Windows holds the loop
 const LIVE_TIMER: Int = 1
 const WM_CLOSE: Int = 16
+const WM_SETICON: Int = 128
 const WM_PAINT: Int = 15
 const WM_NCLBUTTONDOWN: Int = 161
 const WM_NCLBUTTONUP: Int = 162
@@ -128,6 +134,8 @@ pub struct Window {
   x: Int,
   y: Int,
   style: Int,
+  /// the icon of `set_icon`, ours to destroy; 0 for none
+  icon: Int,
 }
 
 impl Drop for Window {
@@ -139,6 +147,7 @@ impl Drop for Window {
         let _released = ReleaseDC(window, Ptr<UInt8>.from_addr(self.context))
         let _destroyed = DestroyWindow(window)
       }
+      if self.icon != 0 { let _gone = DestroyIcon(Ptr<UInt8>.from_addr(self.icon)) }
     }
     self.handle = 0
   }
@@ -487,7 +496,7 @@ fn open_styled(title: view String, width: Int, height: Int, style: Int) -> Resul
       return Err("Cannot get the drawing context of the window")
     }
     let at = origin(window)
-    return Ok(Window { handle: window.addr(), context: context.addr(), width: width, height: height, focused: false, held: 0, surrogate: 0, devices: List<input.DeviceEvent>.new(), gone: false, x: at.0, y: at.1, style: style })
+    return Ok(Window { handle: window.addr(), context: context.addr(), width: width, height: height, focused: false, held: 0, surrogate: 0, devices: List<input.DeviceEvent>.new(), gone: false, x: at.0, y: at.1, style: style, icon: 0 })
   }
 }
 
@@ -558,6 +567,63 @@ impl Window {
       caption.free()
     }
     if done == 0 { return Err("Cannot change the window title") }
+    return Ok(0)
+  }
+
+  /// Give the window its icon, for the title bar, the task bar and Alt+Tab: a surface of 1 to 256 pixels a side, 32
+  /// or 64 square being usual. Windows scales it. Setting another replaces it.
+  fn set_icon(mut self, icon: view yolk.Surface) -> Result<Int, String> {
+    let count = icon.width * icon.height
+    if icon.width < 1 || icon.height < 1 || icon.width > 256 || icon.height > 256 { return Err("Icon sides must be 1 to 256 pixels") }
+    if icon.pixels.len() != count * 4 { return Err("The icon's pixels do not match its sides") }
+    var made = 0
+    unsafe {
+      // blue, green, red and straight alpha, from the top; a surface is premultiplied
+      let colors = Ptr<UInt8>.alloc(count * 4)
+      // one bit a pixel, rows of whole 16 bit words: set where nothing shows, which Windows needs for an icon with no
+      // opaque pixel
+      let stride = (icon.width + 15) / 16 * 2
+      let holes = zeroed(stride * icon.height)
+      for i in 0..count {
+        let alpha = icon.pixels.at(i * 4 + 3).to_int()
+        for channel in 0..3 {
+          let value = icon.pixels.at(i * 4 + 2 - channel).to_int()
+          let plain = if alpha == 0 { 0 } else { ((value * 255 + alpha / 2) / alpha).min(255) }
+          colors.add(i * 4 + channel).write(plain.to_uint8())
+        }
+        colors.add(i * 4 + 3).write(alpha.to_uint8())
+        if alpha == 0 {
+          let x = i % icon.width
+          let at = i / icon.width * stride + x / 8
+          holes.add(at).write((holes.add(at).read().to_int() + [128, 64, 32, 16, 8, 4, 2, 1][x % 8]).to_uint8())
+        }
+      }
+      let color = CreateBitmap(icon.width.to_int32(), icon.height.to_int32(), 1u32, 32u32, colors)
+      let mask = CreateBitmap(icon.width.to_int32(), icon.height.to_int32(), 1u32, 1u32, holes)
+      colors.free()
+      holes.free()
+      if !color.is_null() && !mask.is_null() {
+        // ICONINFO: fIcon, the hot spot, the mask and the color
+        let info = zeroed(32)
+        put(info, 0, 4, 1)
+        put(info, 16, 8, mask.addr())
+        put(info, 24, 8, color.addr())
+        made = CreateIconIndirect(info).addr()
+        info.free()
+      }
+      // the icon keeps copies
+      if !color.is_null() { let _freed = DeleteObject(color) }
+      if !mask.is_null() { let _freed = DeleteObject(mask) }
+      if made != 0 {
+        let window = Ptr<UInt8>.from_addr(self.handle)
+        // ICON_SMALL and ICON_BIG
+        let _small = SendMessageW(window, WM_SETICON.to_uint32(), 0, made)
+        let _big = SendMessageW(window, WM_SETICON.to_uint32(), 1, made)
+        if self.icon != 0 { let _gone = DestroyIcon(Ptr<UInt8>.from_addr(self.icon)) }
+        self.icon = made
+      }
+    }
+    if made == 0 { return Err("Cannot make the icon of the window") }
     return Ok(0)
   }
 

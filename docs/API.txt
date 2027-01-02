@@ -641,11 +641,12 @@ win32: impl Window.fn put_pixels(view self, pixels: Ptr<UInt8>, x: Int, y: Int, 
 win32: impl Window.fn resize(mut self, width: Int, height: Int) -> Result<Int, String>
 win32: impl Window.fn set_clipboard(mut self, text: view String) -> Result<Int, String>
 win32: impl Window.fn set_decorated(mut self, on: Bool) -> Result<Int, String>
+win32: impl Window.fn set_icon(mut self, icon: view yolk.Surface) -> Result<Int, String>
 win32: impl Window.fn set_title(mut self, title: view String) -> Result<Int, String>
 win32: impl Window.fn surface_point(view self, surface: view yolk.Surface, x: Int, y: Int) -> (Int, Int)
 win32: impl Window.fn typed(mut self, message: Ptr<UInt8>, system: Bool) -> String
 win32: impl Window.fn watch(view self) -> input.Watch
-win32: struct Window { handle: Int, context: Int, width: Int, height: Int, focused: Bool, held: Int, surrogate: Int, devices: List<input.DeviceEvent>, gone: Bool, x: Int, y: Int, style: Int, }
+win32: struct Window { handle: Int, context: Int, width: Int, height: Int, focused: Bool, held: Int, surrogate: Int, devices: List<input.DeviceEvent>, gone: Bool, x: Int, y: Int, style: Int, icon: Int, }
 window: fn cover(scene: view Host, face: mut yolk.Font, have: mut typeface.Covered) -> Bool
 window: fn from_device(event: view input.DeviceEvent) -> Option<input.Input>
 window: fn host<S: ui.StatefulWidget>(state: view S, config: view Options) -> Host
@@ -743,6 +744,7 @@ x11: impl Window.fn send_request(mut self, out: view List<UInt8>, units: Int) ->
 x11: impl Window.fn set_class(mut self, instance: view String, class: view String) -> Result<Int, String>
 x11: impl Window.fn set_clipboard(mut self, text: view String) -> Result<Int, String>
 x11: impl Window.fn set_decorated(mut self, on: Bool) -> Result<Int, String>
+x11: impl Window.fn set_icon(mut self, icon: view yolk.Surface) -> Result<Int, String>
 x11: impl Window.fn set_title(mut self, title: view String) -> Result<Int, String>
 x11: impl Window.fn surface_point(view self, surface: view yolk.Surface, x: Int, y: Int) -> (Int, Int)
 x11: impl Window.fn take_drop(mut self, property: Int) -> Result<Int, String>
@@ -754,7 +756,7 @@ x11: impl Window.fn watch(view self) -> input.Watch
 x11: struct Address { path: String, number: String }
 x11: struct Keyboard { first: Int, per: Int, syms: List<Int> }
 x11: struct Setup { id_base: Int, id_mask: Int, max_request: Int, min_keycode: Int, max_keycode: Int, root: Int, depth: Int, blue_first: Bool, }
-x11: struct Window { fd: Int, setup: Setup, id: Int, gc: Int, protocols: Int, delete_atom: Int, clipboard_selection: Int, utf8_atom: Int, targets_atom: Int, clipboard_property: Int, motif_hints: Int, active_atom: Int, clip_text: String, owns_clipboard: Bool, big_requests: Bool, xdnd: List<Int>, drag_source: Int, drag_files: Bool, drag_x: Int, drag_y: Int, keyboard: Keyboard, queue: List<input.Input>, pending: Int, detailed: Bool, devices: List<input.DeviceEvent>, release: List<List<UInt8>>, width: Int, height: Int, x: Int, y: Int, lost: Bool, }
+x11: struct Window { fd: Int, setup: Setup, id: Int, gc: Int, protocols: Int, delete_atom: Int, clipboard_selection: Int, utf8_atom: Int, targets_atom: Int, clipboard_property: Int, motif_hints: Int, active_atom: Int, icon_atom: Int, clip_text: String, owns_clipboard: Bool, big_requests: Bool, xdnd: List<Int>, drag_source: Int, drag_files: Bool, drag_x: Int, drag_y: Int, keyboard: Keyboard, queue: List<input.Input>, pending: Int, detailed: Bool, devices: List<input.DeviceEvent>, release: List<List<UInt8>>, width: Int, height: Int, x: Int, y: Int, lost: Bool, }
 yonder: derive Clone for Decor
 yonder: derive Clone for Face
 yonder: derive Clone for Icon

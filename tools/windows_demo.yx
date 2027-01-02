@@ -87,6 +87,15 @@ fn serve(window: mut x11.Window, name: view String, picture: view yolk.Surface, 
 fn run() -> Result<Int, String> {
   var first = x11.open_bare("Yonder windows A", 200, 150)?
   var second = x11.open_bare("Yonder windows B", 100, 100)?
+  // red, red at half alpha, nothing, and green: for the check to read back
+  var icon = yolk.new_surface(2, 2)?
+  dot(icon, 0, 0, 255, 0, 0)
+  icon.pixels.set(4, 128.to_uint8())
+  icon.pixels.set(7, 128.to_uint8())
+  dot(icon, 1, 1, 0, 255, 0)
+  first.set_icon(icon)?
+  // the largest one, which only fits in a request of the big kind
+  second.set_icon(yolk.new_surface(256, 256)?)?
   first.move_to(40, 60)?
   second.move_to(400, 300)?
   let picture = quarters()?

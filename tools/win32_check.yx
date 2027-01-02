@@ -9,8 +9,13 @@ import yolk
 
 link "user32.dll"
 link "kernel32.dll"
+link "gdi32.dll"
 
 extern "C" {
+  fn SendMessageW(window: Ptr<UInt8>, message: UInt32, first: Int, second: Int) -> Int
+  fn GetIconInfo(icon: Ptr<UInt8>, info: Ptr<UInt8>) -> Int32
+  fn GetBitmapBits(bitmap: Ptr<UInt8>, bytes: Int32, bits: Ptr<UInt8>) -> Int32
+  fn DeleteObject(object: Ptr<UInt8>) -> Int32
   fn GlobalAlloc(flags: UInt32, bytes: Int) -> Ptr<UInt8>
   fn GlobalLock(memory: Ptr<UInt8>) -> Ptr<UInt8>
   fn GlobalUnlock(memory: Ptr<UInt8>) -> Int32
@@ -98,6 +103,51 @@ fn drain(window: mut win32.Window) -> Result<Int, String> {
     if quiet == 3 { break }
   }
   return Ok(quiet)
+}
+
+// the pixels of the icon the window answers with, each as 0xAARRGGBB; `which` is 0 for the small one, 1 for the big
+fn icon_pixels(window: view win32.Window, which: Int) -> List<Int> {
+  var out = List<Int>.new()
+  unsafe {
+    // WM_GETICON
+    let icon = SendMessageW(Ptr<UInt8>.from_addr(window.native_handle()), 127u32, which, 0)
+    assert(icon != 0)
+    let info = Ptr<UInt8>.alloc(32)
+    assert(GetIconInfo(Ptr<UInt8>.from_addr(icon), info) != 0)
+    // the mask and the color bitmaps, copies that are ours to delete
+    var handles = List<Int>.new()
+    for offset in [16, 24] {
+      var address = 0
+      for i in 0..8 { address = address * 256 + info.add(offset + 7 - i).read().to_int() }
+      handles.push(address)
+    }
+    let bits = Ptr<UInt8>.alloc(16)
+    assert(GetBitmapBits(Ptr<UInt8>.from_addr(handles.at(1)), 16.to_int32(), bits).to_int() == 16)
+    for i in 0..4 {
+      var value = 0
+      for channel in 0..4 { value = value * 256 + bits.add(i * 4 + 3 - channel).read().to_int() }
+      out.push(value)
+    }
+    for i in 0..handles.len() { let _freed = DeleteObject(Ptr<UInt8>.from_addr(handles.at(i))) }
+    bits.free()
+    info.free()
+  }
+  return move out
+}
+
+// red, red at half alpha, nothing, and green
+fn icons(window: mut win32.Window) -> Result<Int, String> {
+  var icon = yolk.new_surface(2, 2)?
+  for pair in [(0, 255), (3, 255), (4, 128), (7, 128), (13, 255), (15, 255)] { icon.pixels.set(pair.0, pair.1.to_uint8()) }
+  // twice: the second replaces the first
+  window.set_icon(yolk.new_surface(256, 256)?)?
+  window.set_icon(icon)?
+  for which in 0..2 {
+    let got = icon_pixels(window, which)
+    if got.at(0) != 0xffff0000 || got.at(1) != 0x80ff0000 || got.at(2) != 0 || got.at(3) != 0xff00ff00 { return Err("the icon is not the one set: {got}") }
+  }
+  if window.set_icon(yolk.new_surface(257, 1)?).is_ok() { return Err(String.from("an icon of 257 pixels was taken")) }
+  return Ok(0)
 }
 
 // a second window without a frame: its place, a part of a picture, and waiting on both
@@ -249,6 +299,7 @@ fn run() -> Result<Int, String> {
   let point = window.surface_point(picture, 302, 92)
   if point.0 != 75 || point.1 != 10 { return Err("wrong pixel under the pointer: {point.0},{point.1}") }
   window.set_title("done")?
+  icons(window)?
 
   // the clipboard: accents, a character beyond the basic plane, and line ends both ways
   window.set_clipboard("año €\n𝛑 end\n")?

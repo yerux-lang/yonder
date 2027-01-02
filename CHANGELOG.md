@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `set_icon` on a window of `yonder.x11` (`_NET_WM_ICON`) and of `yonder.win32`: the icon of the task bar and the window
+  switcher, from a `yolk.Surface`.
+
 ## 1.20.0
 
 **Check your `match`es before you update.** `yonder.Icon` has the new variants `Home`, `Search`, `Person` and `Add`,

@@ -386,6 +386,18 @@ def several(demo, display):
 
         assert frame(first) == (2, 0) and frame(second) == (2, 0)
 
+        def icon(window, words):
+            name, cardinal = x.XInternAtom(d, b"_NET_WM_ICON", 0), 6
+            x.XGetWindowProperty(d, window, name, 0, words, 0, 0, C.byref(kind), C.byref(form), C.byref(count),
+                                 C.byref(after), C.byref(value))
+            assert kind.value == cardinal and form.value == 32 and after.value == 0, (kind.value, form.value)
+            result = C.cast(value, C.POINTER(C.c_ulong))[:count.value]
+            x.XFree(value)
+            return [word & 0xFFFFFFFF for word in result]
+
+        assert icon(first, 16) == [2, 2, 0xFFFF0000, 0x80FF0000, 0, 0xFF00FF00], icon(first, 16)
+        assert icon(second, 65538) == [256, 256] + [0] * 65536
+
         red, green, blue, white, grey = (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255), (128, 128, 128)
         # pixel for pixel: the part starts at 50,50 of the picture, so the middle of the picture is at 100,50
         shows(first, 200, 150, {(0, 0): red, (99, 49): red, (100, 49): green, (99, 50): blue, (100, 50): white,

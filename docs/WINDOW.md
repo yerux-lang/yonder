@@ -164,6 +164,16 @@ A `FocusGained` event says which of the windows has the keyboard, `activate()` a
 and give it the keyboard, and `set_class(instance, class)` sets the `WM_CLASS` that task bars group windows by (a new
 window has its title there). The last two are `yonder.x11` only.
 
+`set_icon(surface)` gives a window its icon, for the task bar and the window switcher, on X11 (`_NET_WM_ICON`) and on
+Windows. The surface has 1 to 256 pixels a side, 32 or 64 square being usual; the system scales it, and the
+transparency is kept. Each window has its own. Without a window of `x11.open` or `win32.open` there is no way to set
+it: `window.run` opens its window itself.
+
+```yerux
+let icon = yolk.load_png("icon.png")?
+app.set_icon(icon)?
+```
+
 `set_decorated(false)` and `set_decorated(true)` hide and show the frame of an open window. On X11 it is the
 `_MOTIF_WM_HINTS` request, which most window managers follow and none is obliged to.
 
@@ -245,7 +255,7 @@ not report drops.
 ## On Windows
 
 `yonder.win32` is the same window over user32 and gdi32: `open`, `open_bare`, `present`, `present_area`,
-`present_crop`, `poll_devices`, `resize`, `move_to`, `set_decorated`, `wait` and `set_title`, with the same `input.DeviceEvent` values, so a program picks the module for its system and the rest of
+`present_crop`, `poll_devices`, `resize`, `move_to`, `set_decorated`, `wait`, `set_title` and `set_icon`, with the same `input.DeviceEvent` values, so a program picks the module for its system and the rest of
 its code is shared. `code` is the X key code of the physical key on both, and `key` the same names (the X module calls
 the right Alt key of some layouts `AltGr`; here it is `AltRight`, and AltGr also reports Control, as Windows sends it).
 A program that imports it builds for Windows only, with Yerux 3.17.0 or newer, which has callbacks on Windows and

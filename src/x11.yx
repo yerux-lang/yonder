@@ -565,6 +565,7 @@ pub struct Window {
   clipboard_property: Int,
   motif_hints: Int,
   active_atom: Int,
+  icon_atom: Int,
   clip_text: String,
   owns_clipboard: Bool,
   big_requests: Bool,
@@ -856,6 +857,7 @@ fn connect_window(display: view String, title: view String, width: Int, height: 
     clipboard_property: 0,
     motif_hints: 0,
     active_atom: 0,
+    icon_atom: 0,
     clip_text: String.new(),
     owns_clipboard: false,
     big_requests: false,
@@ -911,6 +913,7 @@ impl Window {
     // asked for now for the same reason as the drag atoms: `set_decorated` then needs no reply
     self.motif_hints = self.atom("_MOTIF_WM_HINTS")?
     self.active_atom = self.atom("_NET_ACTIVE_WINDOW")?
+    self.icon_atom = self.atom("_NET_WM_ICON")?
     // the window manager decides when it first sees the window: say it before showing it
     if !decorated { self.set_decorated(false)? }
     var delete = List<UInt8>.new()
@@ -938,6 +941,29 @@ impl Window {
     let name = self.atom("_NET_WM_NAME")?
     let utf8 = self.utf8_atom
     return self.property(name, utf8, 8, text)
+  }
+
+  /// Give the window its icon, for the task bar and the window switcher (`_NET_WM_ICON`): a surface of 1 to 256
+  /// pixels a side, 32 or 64 square being usual. The window manager scales it. Setting another replaces it.
+  fn set_icon(mut self, icon: view yolk.Surface) -> Result<Int, String> {
+    let count = icon.width * icon.height
+    if icon.width < 1 || icon.height < 1 || icon.width > 256 || icon.height > 256 { return Err("Icon sides must be 1 to 256 pixels") }
+    if icon.pixels.len() != count * 4 { return Err("The icon's pixels do not match its sides") }
+    var data = List<UInt8>.new()
+    put32(data, icon.width)
+    put32(data, icon.height)
+    for i in 0..count {
+      let alpha = icon.pixels.at(i * 4 + 3).to_int()
+      // a surface is premultiplied, the property is not; blue, green, red, alpha, as its numbers are sent
+      for channel in [2, 1, 0] {
+        let value = icon.pixels.at(i * 4 + channel).to_int()
+        put8(data, if alpha == 0 { 0 } else { ((value * 255 + alpha / 2) / alpha).min(255) })
+      }
+      put8(data, alpha)
+    }
+    let name = self.icon_atom
+    // the predefined atom CARDINAL
+    return self.property(name, 6, 32, data)
   }
 
   /// Set `WM_CLASS`, by which task bars and window rules tell programs apart. `open` uses its title for both names.

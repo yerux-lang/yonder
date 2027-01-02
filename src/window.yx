@@ -27,7 +27,7 @@ pub fn options(title: view String, width: Int, height: Int) -> Options {
 }
 
 /// The scene of a running window and its input routing. It needs no display, so tests can drive it directly.
-pub struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool, text: Editing, unit: Int, finger: Finger }
+pub struct Host { nav: ui.Navigator, screen: ui.Tree, chords: shortcuts.Shortcuts, held: Bool, dirty: Bool, exposed: Bool, closed: Bool, text: Editing, unit: Int, finger: Finger, loader: fn(mut yolk.Font, mut typeface.Covered, view String) -> Bool }
 
 // Where a finger went down and whether it has moved since; `at` is where it is. A tick is `TICK_MS` of time, whatever
 // the calls that tell of it: a program whose frames are slow tells of several at once. `speed` is how far it goes in a tick,
@@ -204,22 +204,29 @@ fn cell(pixel: Int, size: Int) -> Int {
 /// Add to `face` the fonts of the system that the texts of the scene need, as `typeface.cover`: for a program that
 /// draws a `Host` with its own loop and font. True when a font was added.
 pub fn cover(scene: view Host, face: mut yolk.Font, have: mut typeface.Covered) -> Bool {
-  return cover_node(face, have, scene.screen.render)
+  return cover_node(typeface.cover, face, have, scene.screen.render)
 }
 
-fn cover_node(face: mut yolk.Font, have: mut typeface.Covered, node: view ui.RenderObject) -> Bool {
-  var added = typeface.cover(face, have, node.caption)
+fn cover_node(loader: view fn(mut yolk.Font, mut typeface.Covered, view String) -> Bool, face: mut yolk.Font,
+    have: mut typeface.Covered, node: view ui.RenderObject) -> Bool {
+  var added = loader(face, have, node.caption)
   for i in 0..node.children.len() {
-    if cover_node(face, have, node.children.at(i)) { added = true }
+    if cover_node(loader, face, have, node.children.at(i)) { added = true }
   }
   return added
 }
 
 pub fn host<S: ui.StatefulWidget>(state: view S, config: view Options) -> Host {
+  return host_with(state, config, typeface.cover)
+}
+
+// `host` with the way its font is given what the texts need: a window without files passes one that reads none.
+fn host_with<S: ui.StatefulWidget>(state: view S, config: view Options,
+    loader: fn(mut yolk.Font, mut typeface.Covered, view String) -> Bool) -> Host {
   let nav = ui.navigator("home")
   let unit = math.clamp(config.unit, 1, 64)
   let screen = ui.tree(state.build(nav), columns(config.width, unit), rows(config.height, unit))
-  var result = Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false, text: editing(), unit: unit, finger: Finger { touch: config.touch, x: 0, y: 0, moved: false, at: 0, last: 0, speed: 0, coast: 0, rest: 0, still: 0, path: List<Sample>.new() } }
+  var result = Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false, text: editing(), unit: unit, finger: Finger { touch: config.touch, x: 0, y: 0, moved: false, at: 0, last: 0, speed: 0, coast: 0, rest: 0, still: 0, path: List<Sample>.new() }, loader: move loader }
   result.cover()
   return move result
 }
@@ -652,7 +659,7 @@ impl Host {
     if self.text.face.is_empty() { return }
     var face = self.text.face.pop()
     var have = self.text.covered
-    let _added = cover_node(face, have, self.screen.render)
+    let _added = cover_node(self.loader, face, have, self.screen.render)
     self.text.covered = move have
     self.text.face.push(move face)
   }
@@ -1191,6 +1198,9 @@ pub trait Backend {
   /// Told after input and ticks: the pixels of the text field that has the keyboard, None without one, and whether the
   /// pointer was just tapped. A window with an on screen keyboard shows and hides it by this.
   fn text_field(mut self, field: Option<ui.Rect>, tapped: Bool) -> Result<Int, String> { return Ok(0) }
+  /// What gives the font of the scene the characters its texts need: by default `typeface.cover`, which reads the
+  /// fonts of the system. A window on a system without files returns one of its own.
+  fn font_loader(view self) -> fn(mut yolk.Font, mut typeface.Covered, view String) -> Bool { return typeface.cover }
 }
 
 impl Backend for x11.Window {
@@ -1219,7 +1229,7 @@ pub fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, con
   let dark = config.dark
   var glyphs = typeface.glyphs()?
   let palette = if dark { painting.dark() } else { painting.light() }
-  var scene = host(state, config)
+  var scene = host_with(state, config, window.font_loader())
   var frames = 0
   var ticked = time.monotonic_ns()
   var next = ticked + 16000000

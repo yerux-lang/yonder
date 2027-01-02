@@ -11,6 +11,8 @@ and [STABILITY.md](docs/STABILITY.md) now lets it grow in a minor release. `comp
 - `kit`: `action_chip`, `input_chip`, `choice_chips`, `filter_chips`, `number_stepper`, `progress_bar`,
   `progress_ring` and `floating_button`.
 - `components.bottom_navigation`.
+- `window.Backend` has `font_loader`, what gives the font of the scene the characters its texts need: by default
+  `typeface.cover`. A window on a system without files, as `window_web`, returns one that reads none.
 - `yonder.window_web.run` is `window.run` in a web page, experimental: the program, built with `--target wasm32-web`, runs
   in a worker and paints into a canvas. `tools/web_build.sh` builds the page, `web/serve.py` serves it.
 

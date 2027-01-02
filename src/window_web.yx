@@ -4,6 +4,7 @@
 // paints; the server has to send the two headers that let a page share memory with its worker (web/serve.py).
 import input
 import std.math
+import typeface
 import window
 import yolk
 import yonder as ui
@@ -83,7 +84,12 @@ fn load(from: Ptr<UInt8>, at: Int, count: Int) -> String {
   return move out
 }
 
+// a web page has no fonts of the system to read
+fn no_fonts(face: mut yolk.Font, have: mut typeface.Covered, text: view String) -> Bool { return false }
+
 impl window.Backend for Canvas {
+  fn font_loader(view self) -> fn(mut yolk.Font, mut typeface.Covered, view String) -> Bool { return no_fonts }
+
   fn inputs(mut self, timeout_ms: Int) -> Result<List<input.Input>, String> {
     var out = List<input.Input>.new()
     unsafe {

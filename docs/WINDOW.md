@@ -88,6 +88,8 @@ sends. That needs memory shared between the two, so the server has to answer wit
 same-origin` and `Cross-Origin-Embedder-Policy: require-corp`; `web/serve.py` does. What the program prints goes to the
 console and under the canvas.
 
+A page has no fonts of the system: Cyrillic, Greek and the writings of Asia show as boxes.
+
 The canvas has the size of the options. Ctrl and Command are the same modifier; Ctrl+V pastes what the browser gives,
 and copying writes to the browser's clipboard where it allows it. Not there yet: composed input and on-screen keyboards
 (a canvas is not a text field), accessibility, touch gestures, and screens denser than one pixel to a pixel.

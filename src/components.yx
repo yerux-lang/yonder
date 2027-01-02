@@ -370,6 +370,32 @@ pub fn navigation_rail(theme: ui.Theme, items: view List<Destination>, selected:
   return ui.semantic(ui.Role.TabList, "Sections", move list)
 }
 
+/// The sections of the application side by side at the bottom of the screen. `selected` is the action of the
+/// current one. Put it under an `expanded` body in a column.
+pub fn bottom_navigation(theme: ui.Theme, items: view List<Destination>, selected: view String) -> ui.Widget {
+  var parts = List<ui.Widget>.new()
+  for i in 0..items.len() {
+    let item = items.at(i)
+    var button = ui.elevated_button(theme, " {item.glyph} {item.label} ", item.action)
+    button.role = ui.Role.Tab
+    button.label = item.label.clone()
+    button.selected = item.action.eq(selected)
+    var shape = ui.rounded(16)
+    shape.inset_y = 2
+    if button.selected {
+      button.fill = theme.primary
+      shape.alpha = 16
+    } else {
+      button.fill = ui.Ink.Clear
+    }
+    button.ink = theme.on_surface
+    button.decor = move shape
+    parts.push(ui.keyed(item.action, ui.sized_box(metrics.cells(button.caption, button.face.pixels, button.face.bold), 2, move button)))
+  }
+  let bar = ui.sized_box(4096, 2, ui.container(theme.surface, ui.flex_aligned(true, move parts, 0, ui.MainAxis.Around, ui.CrossAxis.Start)))
+  return ui.semantic(ui.Role.TabList, "Sections", move bar)
+}
+
 /// A column of a `data_table`, with its share of the width.
 pub struct Column { title: String, weight: Int }
 

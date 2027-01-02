@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `kit`: `action_chip`, `input_chip`, `choice_chips`, `filter_chips`, `number_stepper`, `progress_bar`,
+  `progress_ring` and `floating_button`.
+- `components.bottom_navigation`.
 - `yonder.window_web.run` is `window.run` in a web page, experimental: the program, built with `--target wasm32-web`, runs
   in a worker and paints into a canvas. `tools/web_build.sh` builds the page, `web/serve.py` serves it.
 

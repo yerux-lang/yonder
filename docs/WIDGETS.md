@@ -141,6 +141,16 @@ for the tree, input, form, renderer and state APIs.
 - `outlined_button`, `text_button`, `icon_button(theme, glyph, label, action)` and `segmented(theme, items, selected)`.
 - `slider_field(theme, label, action, width, steps, value)` writes the value beside a discrete track;
   `spinner(theme, label, tick)` advances with a host tick.
+- `action_chip(theme, label, action)` and `input_chip(theme, label, action, remove)`: pill buttons; the cross of an
+  input chip emits `remove`.
+- `choice_chips(theme, action, items, current)` and `filter_chips(theme, action, items, selected)`: wrapping chips,
+  one or several chosen. A press emits the action with the value of the item.
+- `number_stepper(theme, label, action, value, lowest, highest, step)`: a number with `-` and `+` buttons that emit
+  the new number, disabled at the bounds.
+- `progress_bar(theme, label, width, percent, tick)`: a thin rounded bar; a negative `percent` travels with `tick`.
+- `progress_ring(label, percent, tick, color, track)`: a circular indicator in two RGB colors, 6 by 3 cells. Text
+  output shows the words only.
+- `floating_button(theme, screen, glyph, label, action)`: a round button over the bottom right corner of the screen.
 
 ## `controls`
 
@@ -178,6 +188,8 @@ for the tree, input, form, renderer and state APIs.
   each row has a button `{action}:menu:{key}` to anchor a popup menu. Give it a bounded height.
 - `expansion_tile(theme: ui.Theme, title: view String, action: view String, body: ui.Widget, open: Bool) -> ui.Widget`
   A header that shows or hides its section; it emits the action with the new state as text.
+- `bottom_navigation(theme: ui.Theme, items: view List<Destination>, selected: view String) -> ui.Widget`
+  The sections side by side at the bottom of the screen, built like those of `navigation_rail`.
 
 ## `menus`
 

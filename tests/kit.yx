@@ -1,3 +1,5 @@
+import components
+import controls
 import kit
 import test as harness
 import painting
@@ -194,4 +196,115 @@ test "stack_aligned places each child and paints the later ones on top" {
   }
   assert(at.0 > 15 && at.1 >= 6)
   assert(tree.locate("below").is_none())
+}
+
+fn drinks() -> List<controls.Item> {
+  var list = List<controls.Item>.new()
+  list.push(controls.item("Tea", "tea"))
+  list.push(controls.item("Coffee", "coffee"))
+  var off = controls.item("Milk", "milk")
+  off.enabled = false
+  list.push(move off)
+  return move list
+}
+
+fn press_label(frame: mut ui.Tree, label: view String) -> Option<ui.Event> {
+  let nodes = frame.accessibility()
+  for i in 0..nodes.len() {
+    let node = nodes.at(i)
+    if !node.label.eq(label) || node.action.is_empty() { continue }
+    let x = node.bounds.x + node.bounds.width / 2
+    let y = node.bounds.y + node.bounds.height / 2
+    frame.pointer_down(x, y)
+    return frame.pointer_up(x, y)
+  }
+  return None
+}
+
+fn value_of(event: Option<ui.Event>) -> String {
+  match move event {
+    Some(found) => { return "{found.action}={found.value}" }
+    None => { return String.from("nothing") }
+  }
+}
+
+test "chips emit their value and disabled ones emit nothing" {
+  let theme = ui.material()
+  let list = drinks()
+  var picked = List<String>.new()
+  picked.push(String.from("tea"))
+  var choose = ui.tree(kit.choice_chips(theme, "drink", list, "tea"), 40, 3)
+  assert(value_of(press_label(choose, "Coffee")) == "drink=coffee")
+  assert(value_of(press_label(choose, "Milk")) == "nothing")
+  var narrow = ui.tree(kit.filter_chips(theme, "also", list, picked), 10, 4)
+  assert(value_of(press_label(narrow, "Coffee")) == "also=coffee")
+  var one = ui.tree(kit.input_chip(theme, "Ada", "open", "drop"), 30, 1)
+  assert(value_of(press_label(one, "Remove Ada")) == "drop=")
+  assert(value_of(press_label(one, "Ada")) == "open=")
+  var act = ui.tree(kit.action_chip(theme, "Share", "share"), 30, 1)
+  assert(value_of(press_label(act, "Share")) == "share=")
+}
+
+test "the number stepper stops at its bounds" {
+  let theme = ui.material()
+  var low = ui.tree(kit.number_stepper(theme, "Guests", "guests", 1, 1, 9, 5), 40, 1)
+  assert(value_of(press_label(low, "Decrease Guests")) == "nothing")
+  assert(value_of(press_label(low, "Increase Guests")) == "guests=6")
+  var high = ui.tree(kit.number_stepper(theme, "Guests", "guests", 40, 1, 9, 5), 40, 1)
+  assert(value_of(press_label(high, "Increase Guests")) == "nothing")
+  assert(value_of(press_label(high, "Decrease Guests")) == "guests=4")
+}
+
+test "the floating button and the bottom navigation emit their actions" {
+  let theme = ui.material()
+  var floating = ui.tree(kit.floating_button(theme, ui.text("body"), "+", "New note", "new"), 20, 8)
+  assert(value_of(press_label(floating, "New note")) == "new=")
+  var sections = List<components.Destination>.new()
+  sections.push(components.destination("H", "Home", "home"))
+  sections.push(components.destination("S", "Search", "search"))
+  var bar = ui.tree(components.bottom_navigation(theme, sections, "home"), 30, 2)
+  assert(value_of(press_label(bar, "Search")) == "search=")
+}
+
+fn chips_showcase() -> ui.Widget {
+  let theme = ui.material()
+  let list = drinks()
+  var picked = List<String>.new()
+  picked.push(String.from("tea"))
+  picked.push(String.from("coffee"))
+  var chips = List<ui.Widget>.new()
+  chips.push(kit.action_chip(theme, "Share", "share"))
+  chips.push(kit.input_chip(theme, "Ada", "open", "drop"))
+  var rows = List<ui.Widget>.new()
+  rows.push(ui.row(move chips, 1))
+  rows.push(kit.choice_chips(theme, "drink", list, "tea"))
+  rows.push(kit.filter_chips(theme, "also", list, picked))
+  rows.push(kit.number_stepper(theme, "Guests", "guests", 3, 1, 9, 1))
+  rows.push(kit.progress_bar(theme, "Upload", 30, 40, 0))
+  rows.push(kit.progress_bar(theme, "Searching", 30, -1, 11))
+  var rings = List<ui.Widget>.new()
+  rings.push(kit.progress_ring("Done", 70, 0, 0x6750a4, 0xcac4d0))
+  rings.push(kit.progress_ring("Wait", -1, 3, 0x6750a4, 0xcac4d0))
+  rows.push(ui.row(move rings, 2))
+  var sections = List<components.Destination>.new()
+  sections.push(components.destination("H", "Home", "home"))
+  sections.push(components.destination("S", "Search", "search"))
+  sections.push(components.destination("M", "Me", "me"))
+  var page = List<ui.Widget>.new()
+  page.push(ui.expanded(1, ui.padding(1, ui.column(move rows, 1))))
+  page.push(components.bottom_navigation(theme, sections, "home"))
+  let body = ui.container(theme.surface, ui.column(move page, 0))
+  return kit.floating_button(theme, move body, "+", "New note", "new")
+}
+
+test "the chips and progress showcase matches its pixel golden" {
+  let display = painting.display(ui.tree(chips_showcase(), 42, 26).render)
+  let face = typeface.font().unwrap()
+  var glyphs = typeface.glyphs().unwrap()
+  if env.get("YONDER_UPDATE_GOLDEN").is_some() {
+    let bytes = painting.png(display, painting.light(), face, glyphs).unwrap()
+    let _ = fs.write_bytes("tests/golden/chips_progress.png", bytes)
+  }
+  assert(painting.compare_png(display, painting.light(), face, glyphs, "tests/golden/chips_progress.png").is_ok())
+  assert(painting.pixels(display, painting.light(), face, glyphs).unwrap().skipped == 0)
 }

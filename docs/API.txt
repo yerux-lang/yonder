@@ -93,6 +93,7 @@ bindings: struct Scope<T> { entries: List<Entry<T>> }
 bindings: struct Signal { revision: Int, last_key: Int, listeners: List<Listener> }
 bindings: struct Value<T> { data: T, changed: Signal }
 components: fn alert_dialog(theme: ui.Theme, background: ui.Widget, title: view String, message: view String, cancel_label: view String, cancel: view String, confirm_label: view String, confirm: view String, destructive: Bool, open: Bool) -> ui.Widget
+components: fn bottom_navigation(theme: ui.Theme, items: view List<Destination>, selected: view String) -> ui.Widget
 components: fn bottom_panel(theme: ui.Theme, background: ui.Widget, heading: view String, content: ui.Widget, close: view String, open: Bool) -> ui.Widget
 components: fn branch(key: view String, label: view String, depth: Int, expandable: Bool) -> Branch
 components: fn column(title: view String, weight: Int) -> Column
@@ -247,14 +248,22 @@ interactions: impl Swipe.fn down(mut self, x: Int, y: Int)
 interactions: impl Swipe.fn up(mut self, x: Int, y: Int) -> Option<Direction>
 interactions: struct Pages { index: Int, count: Int }
 interactions: struct Swipe { start: Option<Start>, minimum: Int }
+kit: fn action_chip(theme: ui.Theme, label: view String, action: view String) -> ui.Widget
 kit: fn avatar(theme: ui.Theme, label: view String) -> ui.Widget
 kit: fn badge(theme: ui.Theme, child: ui.Widget, count: Int) -> ui.Widget
 kit: fn card(theme: ui.Theme, child: ui.Widget) -> ui.Widget
 kit: fn center(child: ui.Widget) -> ui.Widget
+kit: fn choice_chips(theme: ui.Theme, action: view String, items: view List<controls.Item>, current: view String) -> ui.Widget
 kit: fn divider(theme: ui.Theme, length: Int) -> ui.Widget
+kit: fn filter_chips(theme: ui.Theme, action: view String, items: view List<controls.Item>, selected: view List<String>) -> ui.Widget
+kit: fn floating_button(theme: ui.Theme, screen: ui.Widget, glyph: view String, label: view String, action: view String) -> ui.Widget
 kit: fn icon_button(theme: ui.Theme, glyph: view String, label: view String, action: view String) -> ui.Widget
+kit: fn input_chip(theme: ui.Theme, label: view String, action: view String, remove: view String) -> ui.Widget
 kit: fn list_tile(theme: ui.Theme, title: view String, subtitle: view String, leading: ui.Widget, trailing: ui.Widget, action: view String) -> ui.Widget
+kit: fn number_stepper(theme: ui.Theme, label: view String, action: view String, value: Int, lowest: Int, highest: Int, step: Int) -> ui.Widget
 kit: fn outlined_button(theme: ui.Theme, caption: view String, action: view String) -> ui.Widget
+kit: fn progress_bar(theme: ui.Theme, label: view String, width: Int, percent: Int, tick: Int) -> ui.Widget
+kit: fn progress_ring(label: view String, percent: Int, tick: Int, color: Int, track: Int) -> ui.Widget
 kit: fn segmented(theme: ui.Theme, items: view List<ui.Tab>, selected: view String) -> ui.Widget
 kit: fn separated(theme: ui.Theme, children: List<ui.Widget>, length: Int) -> ui.Widget
 kit: fn slider_field(theme: ui.Theme, label: view String, action: view String, width: Int, steps: Int, value: Int) -> ui.Widget

@@ -1,4 +1,6 @@
 import yonder as ui
+import controls
+import vector
 import std.math
 
 /// Flexible empty space inside a row or column.
@@ -143,5 +145,205 @@ pub fn spinner(theme: ui.Theme, label: view String, tick: Int) -> ui.Widget {
 pub fn stack_aligned(horizontal: ui.Alignment, vertical: ui.Alignment, children: List<ui.Widget>) -> ui.Widget {
   var layers = List<ui.Widget>.new()
   for child in move children { layers.push(ui.align(horizontal, vertical, move child)) }
+  return ui.stack(move layers)
+}
+
+// A button drawn as a pill: outlined, or tinted with the primary color when `on`.
+fn pill(theme: ui.Theme, caption: view String, label: view String, action: view String, value: view String, role: ui.Role, on: Bool) -> ui.Widget {
+  var button = ui.choice(theme, caption, label, action, value, role, on)
+  var shape = ui.rounded(8)
+  shape.inset_y = 1
+  if on {
+    button.fill = theme.primary
+    shape.alpha = 24
+  } else {
+    button.fill = ui.Ink.Clear
+    shape.edge = 60
+  }
+  // a chip that cannot be pressed is written faded
+  button.ink = if action.is_empty() { theme.outline } else { theme.on_surface }
+  button.decor = move shape
+  return move button
+}
+
+/// A compact button that starts an action.
+pub fn action_chip(theme: ui.Theme, label: view String, action: view String) -> ui.Widget {
+  var chip = pill(theme, " {label} ", label, action, "", ui.Role.Button, false)
+  chip.value = None
+  return move chip
+}
+
+/// A piece of input, such as a recipient, with a button that removes it. The body emits `action` and the cross
+/// emits `remove`; an empty action leaves that part inert.
+pub fn input_chip(theme: ui.Theme, label: view String, action: view String, remove: view String) -> ui.Widget {
+  var body = action_chip(theme, label, action)
+  var cross = action_chip(theme, "×", remove)
+  cross.label = "Remove {label}"
+  var parts = List<ui.Widget>.new()
+  parts.push(move body)
+  parts.push(move cross)
+  return ui.row(move parts, 0)
+}
+
+/// Chips of which one is chosen, wrapping to new lines. A press emits `action` with the value of the chip.
+pub fn choice_chips(theme: ui.Theme, action: view String, items: view List<controls.Item>, current: view String) -> ui.Widget {
+  var parts = List<ui.Widget>.new()
+  for i in 0..items.len() {
+    let item = items.at(i)
+    let on = item.value.eq(current)
+    let target = if item.enabled { action.clone() } else { String.new() }
+    let caption = if on { "• {item.label} " } else { " {item.label} " }
+    parts.push(ui.keyed(item.value, pill(theme, caption, item.label, target, item.value, ui.Role.Radio, on)))
+  }
+  return ui.flow(move parts, 1, 0)
+}
+
+/// Chips that are switched on one by one. A press emits `action` with the value of the chip; the model adds it to
+/// `selected` or takes it out.
+pub fn filter_chips(theme: ui.Theme, action: view String, items: view List<controls.Item>, selected: view List<String>) -> ui.Widget {
+  var parts = List<ui.Widget>.new()
+  for i in 0..items.len() {
+    let item = items.at(i)
+    var on = false
+    for j in 0..selected.len() {
+      if selected.at(j).eq(item.value) { on = true }
+    }
+    let target = if item.enabled { action.clone() } else { String.new() }
+    let caption = if on { "• {item.label} " } else { " {item.label} " }
+    parts.push(ui.keyed(item.value, pill(theme, caption, item.label, target, item.value, ui.Role.Check, on)))
+  }
+  return ui.flow(move parts, 1, 0)
+}
+
+/// A number between `lowest` and `highest` with buttons that take `step` off it or add it. A press emits `action`
+/// with the new number; a button that cannot move the number is disabled.
+pub fn number_stepper(theme: ui.Theme, label: view String, action: view String, value: Int, lowest: Int, highest: Int, step: Int) -> ui.Widget {
+  let top = math.max(lowest, highest)
+  let shown = math.clamp(value, lowest, top)
+  let by = math.max(1, step)
+  // compared by subtraction, so numbers at the ends of Int do not overflow
+  let down = if shown >= lowest + by { shown - by } else { lowest }
+  let up = if shown <= top - by { shown + by } else { top }
+  let less = if shown > lowest { action.clone() } else { String.new() }
+  let more = if shown < top { action.clone() } else { String.new() }
+  var parts = List<ui.Widget>.new()
+  parts.push(ui.text(label))
+  parts.push(pill(theme, " - ", "Decrease {label}", less, "{down}", ui.Role.Button, false))
+  parts.push(ui.text("{shown}"))
+  parts.push(pill(theme, " + ", "Increase {label}", more, "{up}", ui.Role.Button, false))
+  return ui.semantic(ui.Role.Group, label, ui.row(move parts, 1))
+}
+
+fn bar_piece(ink: ui.Ink, width: Int) -> ui.Widget {
+  var shape = ui.rounded(3)
+  shape.inset_y = 5
+  // the track is the outline color, thinned so the filled part stands out
+  if ink == ui.Ink.Outline { shape.alpha = 30 }
+  return ui.sized_box(width, 1, ui.decorated(ink, move shape, ui.text("")))
+}
+
+/// A thin rounded progress bar, `width` cells long, with the label and the percentage above it. A `percent`
+/// below zero means the end is not known: a piece of the bar travels as `tick` grows.
+pub fn progress_bar(theme: ui.Theme, label: view String, width: Int, percent: Int, tick: Int) -> ui.Widget {
+  let length = math.clamp(width, 1, 4096)
+  var start = 0
+  var filled = math.clamp(percent, 0, 100) * length / 100
+  var caption = "{label} {math.clamp(percent, 0, 100)}%"
+  if percent < 0 {
+    filled = math.max(1, length / 4)
+    start = math.max(0, tick) % (length - filled + 1)
+    caption = label.clone()
+  }
+  let end = start + filled
+  var layers = List<ui.Widget>.new()
+  layers.push(bar_piece(theme.outline, length))
+  var over = List<ui.Widget>.new()
+  over.push(ui.sized_box(start, 1, ui.text("")))
+  if filled > 0 { over.push(bar_piece(theme.primary, end - start)) }
+  layers.push(ui.row(move over, 0))
+  var rows = List<ui.Widget>.new()
+  rows.push(ui.text(caption))
+  rows.push(ui.stack(move layers))
+  return ui.semantic(ui.Role.Status, caption, ui.column(move rows, 0))
+}
+
+// The sine of each hundredth of a turn up to a quarter, in thousandths.
+fn quarter_sine(step: Int) -> Int {
+  let table = [0, 63, 125, 187, 249, 309, 368, 426, 482, 536, 588, 637, 685, 729, 771, 809, 844, 876, 905, 930, 951, 969, 982, 992, 998, 1000]
+  return table[step]
+}
+
+// The point `turn` hundredths clockwise from the top of a circle of radius `radius` around (24, 24).
+fn on_circle(turn: Int, radius: Int) -> vector.Point {
+  let at = turn % 100
+  let quarter = at / 25
+  let sine = quarter_sine(at % 25)
+  let cosine = quarter_sine(25 - at % 25)
+  var x = sine
+  var y = 0 - cosine
+  if quarter == 1 {
+    x = cosine
+    y = sine
+  }
+  if quarter == 2 {
+    x = 0 - sine
+    y = cosine
+  }
+  if quarter == 3 {
+    x = 0 - cosine
+    y = 0 - sine
+  }
+  return vector.Point { x: 24 + (x * radius + if x < 0 { -500 } else { 500 }) / 1000, y: 24 + (y * radius + if y < 0 { -500 } else { 500 }) / 1000 }
+}
+
+// The part of a ring from `start`, `length` hundredths of a turn long.
+fn arc(picture: mut vector.Picture, start: Int, length: Int, rgb: Int) {
+  if length <= 0 { return }
+  var path = vector.trace()
+  let first = on_circle(start, 22)
+  path.begin(first.x, first.y)
+  for i in 1..length + 1 {
+    let point = on_circle(start + i, 22)
+    path.edge(point.x, point.y)
+  }
+  for i in 0..length + 1 {
+    let point = on_circle(start + length - i, 16)
+    path.edge(point.x, point.y)
+  }
+  path.seal()
+  picture.draw(move path, vector.Pigment.Solid(rgb), vector.Pigment.Absent, 0)
+}
+
+/// A circular progress indicator, 6 by 3 cells, drawn in the RGB colors `color` over `track` by pixels and SVG;
+/// text output shows only the words beside it. A `percent` below zero turns an arc as `tick` grows.
+pub fn progress_ring(label: view String, percent: Int, tick: Int, color: Int, track: Int) -> ui.Widget {
+  let done = math.clamp(percent, 0, 100)
+  let start = if percent < 0 { math.max(0, tick) % 20 * 5 } else { 0 }
+  let length = if percent < 0 { 25 } else { done }
+  let caption = if percent < 0 { label.clone() } else { "{label} {done}%" }
+  let board = ui.painted_board(6, 3, |_size| {
+    var picture = vector.picture()
+    arc(picture, 0, 100, track)
+    arc(picture, start, length, color)
+    return move picture
+  })
+  var parts = List<ui.Widget>.new()
+  parts.push(move board)
+  parts.push(ui.align(ui.Alignment.Start, ui.Alignment.Center, ui.text(caption)))
+  return ui.semantic(ui.Role.Status, caption, ui.sized_box(8 + caption.len(), 3, ui.row(move parts, 1)))
+}
+
+/// A round button that floats over the bottom right corner of `screen`.
+pub fn floating_button(theme: ui.Theme, screen: ui.Widget, glyph: view String, label: view String, action: view String) -> ui.Widget {
+  var button = ui.elevated_button(theme, "  {glyph}  ", action)
+  button.label = label.clone()
+  var shape = ui.rounded(16)
+  shape.inset_x = 4
+  shape.inset_y = 6
+  shape.shadow = 4
+  button.decor = move shape
+  var layers = List<ui.Widget>.new()
+  layers.push(move screen)
+  layers.push(ui.anchored(ui.Edges { left: -1, top: -1, right: 1, bottom: 2 }, ui.sized_box(5, 3, move button)))
   return ui.stack(move layers)
 }

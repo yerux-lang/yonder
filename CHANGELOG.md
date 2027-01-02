@@ -1,10 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.20.0
 
 **Check your `match`es before you update.** `yonder.Icon` has the new variants `Home`, `Search`, `Person` and `Add`,
 and [STABILITY.md](docs/STABILITY.md) now lets it grow in a minor release. `components.Destination` has a new field,
 `icon`: build destinations with `destination` or `icon_destination`.
+
+A web page joins the windows. It is built with a Yerux that has `--target wasm32-web`, 3.18.0; the rest builds with
+the same Yerux as before.
 
 - `components.icon_destination`: sections of `navigation_rail` and `bottom_navigation` marked by an icon.
 - `vector.current_ink`: a picture painted with the ink of its widget.

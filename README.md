@@ -5,7 +5,7 @@
 Widgets and layout in [Yerux](https://github.com/yerux-lang/yerux), with or without a window:
 you build a tree of widgets from your state, feed it taps and text, and get a frame as text or SVG.
 
-Current package version is **1.19.0**. See the [API stability policy](docs/STABILITY.md) and the
+Current package version is **1.20.0**. See the [API stability policy](docs/STABILITY.md) and the
 [upgrade guide from 0.8](docs/MIGRATION.md).
 
 ## Install
@@ -18,12 +18,12 @@ Then depend on this repository from your `yerux.toml`:
 
 ```toml
 [dependencies]
-yonder = { git = "https://github.com/yerux-lang/yonder.git", tag = "v1.19.0" }
+yonder = { git = "https://github.com/yerux-lang/yonder.git", tag = "v1.20.0" }
 ```
 
 ## A window
 
-On Linux, `yonder.window` shows a `StatefulWidget` in a real window, drawn by Yolk (on Windows, `yonder.window_win32`; on Android, `yonder.window_android`; on macOS, [experimental](docs/MACOS.md), `yonder.window_macos`):
+On Linux, `yonder.window` shows a `StatefulWidget` in a real window, drawn by Yolk (on Windows, `yonder.window_win32`; on Android, `yonder.window_android`; on macOS, [experimental](docs/MACOS.md), `yonder.window_macos`; in a web page, [experimental](docs/WINDOW.md#in-a-web-page-experimental), `yonder.window_web`):
 
 ```yerux
 import yonder.window
@@ -35,7 +35,8 @@ match window.run(state, window.options("Counter", 320, 240)) {
 ```
 
 It talks to the X server (or XWayland) over its local socket, with no system library. Programs that do not
-import it are unchanged. The windows of Windows, Android and macOS need Yerux 3.17.0. See
+import it are unchanged. The windows of Windows, Android and macOS need Yerux 3.17.0, and the
+web page Yerux 3.18.0. See
 [the window guide](docs/WINDOW.md).
 
 ## Guides
@@ -164,7 +165,7 @@ date range selection.
 | `yonder.test` | scene pumps, semantic finders, taps, expectations, SVG `golden_test` and PNG `golden_png` |
 | `yonder.a11y` | WCAG sRGB contrast calculation and audit for unlabeled actions |
 | `yonder.locale` | scoped translation catalogs, fixed-point numbers, Gregorian date patterns and RTL scenes |
-| `yonder.components` | `ledger`, `data_table`, `tree_view`, `steps`, `tab_deck`, `navigation_rail`, `alert_dialog`, `expansion_tile`, `bottom_panel`, `hint` and `context_panel` |
+| `yonder.components` | `ledger`, `data_table`, `tree_view`, `steps`, `tab_deck`, `navigation_rail`, `bottom_navigation`, `alert_dialog`, `expansion_tile`, `bottom_panel`, `hint` and `context_panel` |
 | `yonder.menus` | `popup_menu`, `context_menu`, `dropdown_menu` and `menu_bar`, floating over the screen |
 | `yonder.raster` | size-bounded PNG, JPEG and SVG loading for `image_board` and `media_board`; PNG headers are checked by Yolk and `raster.surface` decodes a PNG medium into pixels |
 | `yonder.vector` | build paths and pictures with solid fills, linear ramps, radial gradients, strokes and a path clip; `Trace.path` and `Pigment.paint` adapt them to Yolk paths and shaders |

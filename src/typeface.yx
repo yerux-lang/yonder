@@ -4,9 +4,10 @@ import yolk
 import yolk.text as measuring
 import fontdata
 import raster
+import std.env
 
 /// The font that ships with Yonder: a subset of Liberation Sans Regular (ASCII, Latin-1 and common punctuation)
-/// under the SIL Open Font License 1.1. Glyphs it lacks are left blank.
+/// under the SIL Open Font License 1.1. It draws a box for a character it lacks; `cover` adds fonts of the system.
 pub fn font() -> Result<yolk.Font, String> {
   let data = raster.unpack(fontdata.text())?
   return yolk.parse_font(data)
@@ -31,4 +32,68 @@ pub fn measure(face: view yolk.Font, text: view String, pixels: Int) -> Result<I
 /// The distance in pixels between the baselines of two lines at `pixels` per em.
 pub fn line_height(face: view yolk.Font, pixels: Int) -> Result<Int, String> {
   return Ok(measuring.font_metrics(face, pixels)?.line_height)
+}
+
+/// Which fonts of the system `cover` has looked for, one for each kind of writing. Start with `uncovered()` and keep it
+/// with the font.
+pub struct Covered { general: Bool, han: Bool, kana: Bool, hangul: Bool }
+
+pub fn uncovered() -> Covered { return Covered { general: false, han: false, kana: false, hangul: false } }
+
+/// Give `face` what it needs of the fonts of the system to draw `text`: for each kind of writing it lacks a character
+/// of, the first font found among the usual ones of Linux, Windows and macOS becomes a fallback. Each kind is looked for
+/// once, and only when a text asks for it. True when a font was added, so that what was drawn is drawn again.
+pub fn cover(face: mut yolk.Font, have: mut Covered, text: view String) -> Bool {
+  var added = false
+  var at = 0
+  while at < text.len() {
+    let first = text.byte(at)
+    let size = text.char_size(at)
+    // one and two byte characters below U+0100 are in the font of Yonder
+    if first >= 196 {
+      let code = text.char_at(at).to_int()
+      if !face.has_glyph(code) && fetch(face, have, code) { added = true }
+    }
+    at = at + size
+  }
+  return added
+}
+
+// Look for the font of the kind of writing of `code`, unless that was done already.
+fn fetch(face: mut yolk.Font, have: mut Covered, code: Int) -> Bool {
+  if (code >= 44032 && code <= 55203) || (code >= 4352 && code <= 4607) || (code >= 12592 && code <= 12687) {
+    if have.hangul { return false }
+    have.hangul = true
+    return add(face, ["windows:malgun.ttf", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf", "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf"])
+  }
+  if code >= 12352 && code <= 12543 {
+    if have.kana { return false }
+    have.kana = true
+    return add(face, ["windows:msgothic.ttc", "windows:YuGothM.ttc", "windows:msyh.ttc", "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf", "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc", "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"])
+  }
+  if (code >= 11904 && code <= 40959) || (code >= 63744 && code <= 64255) || (code >= 65280 && code <= 65519) || (code >= 131072 && code <= 262141) {
+    if have.han { return false }
+    have.han = true
+    return add(face, ["windows:msyh.ttc", "windows:simsun.ttc", "windows:simhei.ttf", "windows:msjh.ttc", "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf", "/usr/share/fonts/truetype/droid/DroidSansFallback.ttf", "/usr/share/fonts/google-droid-sans-fonts/DroidSansFallbackFull.ttf", "/usr/share/fonts/TTF/DroidSansFallback.ttf", "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc", "/usr/share/fonts/wqy-microhei/wqy-microhei.ttc", "/usr/share/fonts/TTF/wqy-microhei.ttc", "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"])
+  }
+  if have.general { return false }
+  have.general = true
+  // Liberation and Arial have the widths that `yonder.metrics` gives Cyrillic
+  return add(face, ["windows:arial.ttf", "windows:segoeui.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf", "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf", "/usr/share/fonts/TTF/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf", "/usr/share/fonts/truetype/freefont/FreeSans.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf"])
+}
+
+// The first of `paths` that reads as a font becomes a fallback of `face`; "windows:" is the font directory of Windows.
+fn add<const N: Int>(face: mut yolk.Font, paths: [Text; N]) -> Bool {
+  for entry in paths {
+    var path = String.from(entry)
+    if path.starts_with("windows:") {
+      let root = env.get("SystemRoot").unwrap_or(String.from("C:/Windows"))
+      path = "{root}/Fonts/{path.slice(8, path.len())}"
+    }
+    match yolk.load_font_face(path, 0) {
+      Ok(found) => { return face.add_fallback(move found).is_ok() }
+      Err(_) => {}
+    }
+  }
+  return false
 }

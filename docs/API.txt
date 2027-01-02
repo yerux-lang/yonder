@@ -551,12 +551,15 @@ touch: impl Surface.fn up(mut self, id: Int, ms: Int) -> Bool
 touch: struct Delta { x: Float, y: Float, zoom: Float, center_x: Float, center_y: Float }
 touch: struct ScrollMotion { units_per_step: Float, carry: Float }
 touch: struct Surface { contacts: List<Contact>, last_ms: Int, vx: Float, vy: Float, }
+typeface: fn cover(face: mut yolk.Font, have: mut Covered, text: view String) -> Bool
 typeface: fn font() -> Result<yolk.Font, String>
 typeface: fn font_bytes(data: view [UInt8]) -> Result<yolk.Font, String>
 typeface: fn font_from(path: view String) -> Result<yolk.Font, String>
 typeface: fn glyphs() -> Result<yolk.GlyphCache, String>
 typeface: fn line_height(face: view yolk.Font, pixels: Int) -> Result<Int, String>
 typeface: fn measure(face: view yolk.Font, text: view String, pixels: Int) -> Result<Int, String>
+typeface: fn uncovered() -> Covered
+typeface: struct Covered { general: Bool, han: Bool, kana: Bool, hangul: Bool }
 vector: derive Clone for Picture
 vector: derive Clone for Pigment
 vector: derive Clone for Point
@@ -586,6 +589,7 @@ vector: struct Point { x: Int, y: Int }
 vector: struct Shape { trace: Trace, fill: Pigment, stroke: Pigment, weight: Int }
 vector: struct Stop { percent: Int, rgb: Int }
 vector: struct Trace { segments: List<Segment> }
+win32: fn allow_foreground() -> Bool
 win32: fn key_name(key: Int, scan: Int, extended: Bool, plain: Int) -> String
 win32: fn leave_console() -> Result<Bool, String>
 win32: fn open(title: view String, width: Int, height: Int) -> Result<Window, String>
@@ -628,6 +632,7 @@ win32: impl Window.fn surface_point(view self, surface: view yolk.Surface, x: In
 win32: impl Window.fn typed(mut self, message: Ptr<UInt8>, system: Bool) -> String
 win32: impl Window.fn watch(view self) -> input.Watch
 win32: struct Window { handle: Int, context: Int, width: Int, height: Int, focused: Bool, held: Int, surrogate: Int, devices: List<input.DeviceEvent>, gone: Bool, x: Int, y: Int, style: Int, }
+window: fn cover(scene: view Host, face: mut yolk.Font, have: mut typeface.Covered) -> Bool
 window: fn from_device(event: view input.DeviceEvent) -> Option<input.Input>
 window: fn host<S: ui.StatefulWidget>(state: view S, config: view Options) -> Host
 window: fn options(title: view String, width: Int, height: Int) -> Options
@@ -637,6 +642,7 @@ window: fn run<S: ui.StatefulWidget>(state: mut S, config: view Options) -> Resu
 window: fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, config: view Options) -> Result<Int, String>
 window: impl Host.fn apply<S: ui.StatefulWidget>(mut self, state: mut S, outcome: Option<ui.Event>)
 window: impl Host.fn coast<S: ui.StatefulWidget>(mut self, state: mut S, ticks: Int)
+window: impl Host.fn cover(mut self)
 window: impl Host.fn handle<S: ui.StatefulWidget>(mut self, state: mut S, event: view input.Input)
 window: impl Host.fn key<S: ui.StatefulWidget>(mut self, state: mut S, event: view input.Input)
 window: impl Host.fn press<S: ui.StatefulWidget>(mut self, state: mut S, action: view String)

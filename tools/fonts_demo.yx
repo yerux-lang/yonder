@@ -1,0 +1,40 @@
+// A window with text of writings the font of Yonder lacks, which `yonder.window` draws with fonts of the system.
+import std.env
+import std.io
+import window
+import yonder as ui
+
+struct Demo { name: String }
+
+impl ui.StatefulWidget for Demo {
+  fn build(view self, nav: view ui.Navigator) -> ui.Widget {
+    let theme = ui.material()
+    var rows = List<ui.Widget>.new()
+    rows.push(ui.text("Latin: Configuración de la máquina"))
+    rows.push(ui.text("Русский: Настройки виртуальной машины"))
+    rows.push(ui.text("Ελληνικά: Ρυθμίσεις"))
+    rows.push(ui.text("中文：虚拟机设置，磁盘和网络"))
+    rows.push(ui.text("日本語: 仮想マシンの設定"))
+    rows.push(ui.text("한국어: 가상 머신 설정"))
+    rows.push(ui.elevated_button(theme, "Запустить 启动", "start"))
+    rows.push(ui.sized_box(30, 1, ui.labeled("Name", ui.text_field(theme, "name", self.name, "name"))))
+    return ui.container(theme.surface, ui.padding(1, ui.column(move rows, 1)))
+  }
+
+  fn set_state(mut self, event: view ui.Event, nav: mut ui.Navigator) {
+    let _ = io.write_stdout("{event.action}={event.value}\n")
+    if event.action.eq("name") { self.name = event.value.clone() }
+  }
+}
+
+fn main() {
+  var state = Demo { name: String.from("Машина 虚拟机") }
+  let config = window.options("Yonder fonts demo", 400, 272)
+  match window.run(state, config) {
+    Ok(frames) => {}
+    Err(reason) => {
+      let _ = io.write_stderr("{reason}\n")
+      env.exit(1)
+    }
+  }
+}

@@ -1,0 +1,24 @@
+// The characters the font of Yonder lacks: their widths in the layout, and the fonts of the system that draw them. A
+// system with no font for a kind of writing leaves its boxes, so what is checked of those is what holds everywhere.
+import metrics
+import typeface
+
+test "Cyrillic and square scripts get the cells they need" {
+  // Ш is wider than a digit, г narrower
+  assert(metrics.advance(1064) > 1139 && metrics.advance(1075) < 1139)
+  assert(metrics.advance(20013) == 2048 && metrics.advance(12450) == 2048 && metrics.advance(54620) == 2048)
+  assert(metrics.advance(937) == 1139)
+  assert(metrics.cells("中文设置", 13, false) == 7)
+}
+
+test "a system font is looked for once, and only for a text that needs it" {
+  var face = typeface.font().unwrap()
+  var have = typeface.uncovered()
+  assert(!typeface.cover(face, have, "Configuración, 100 % — “ok”"))
+  assert(!have.general && !have.han)
+  let added = typeface.cover(face, have, "Привет")
+  assert(have.general && !have.han)
+  // what was added draws it, and nothing is added again
+  assert(!added || face.has_glyph(1055))
+  assert(!typeface.cover(face, have, "Привет"))
+}

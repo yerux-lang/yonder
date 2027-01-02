@@ -4,7 +4,8 @@
 /// A run may pass its cells by this many pixels: `CPUs` is two pixels wider than four cells.
 pub const SPILL: Int = 3
 
-/// The advance of the character of code `code`; one the font does not have counts as a digit.
+/// The advance of the character of code `code`; one the font does not have counts as a digit, unless it is of a script
+/// whose characters are square.
 pub fn advance(code: Int) -> Int {
   return match code {
     39 => { 391 }
@@ -38,9 +39,67 @@ pub fn advance(code: Int) -> Int {
     37 | 230 => { 1821 }
     87 => { 1933 }
     198 | 8212 | 8230 => { 2048 }
+    // Cyrillic, as Liberation Sans and Arial set it: the fallback that draws it
+    1110 | 1112 => { 455 }
+    1030 | 1031 | 1111 => { 569 }
+    1075 | 1107 => { 747 }
+    1169 => { 842 }
+    1082 | 1116 => { 896 }
+    1090 => { 938 }
+    1079 => { 939 }
+    1168 => { 1001 }
+    1032 | 1089 | 1091 | 1093 | 1109 | 1118 => { 1024 }
+    1101 | 1108 => { 1045 }
+    1095 | 1100 => { 1067 }
+    1074 => { 1088 }
+    1027 | 1043 | 1087 | 1103 => { 1109 }
+    1085 | 1119 => { 1131 }
+    1080 | 1081 | 1117 => { 1144 }
+    1073 | 1094 => { 1173 }
+    1036 | 1050 => { 1193 }
+    1076 | 1083 => { 1195 }
+    1047 => { 1237 }
+    1058 => { 1251 }
+    1098 => { 1280 }
+    1038 | 1059 => { 1301 }
+    1041 | 1051 | 1068 => { 1344 }
+    1063 => { 1365 }
+    1024 | 1029 | 1040 | 1042 | 1045 | 1056 | 1061 => { 1366 }
+    1025 => { 1367 }
+    1078 => { 1370 }
+    1044 => { 1387 }
+    1084 => { 1408 }
+    1028 | 1037 | 1039 | 1048 | 1049 | 1055 | 1069 | 1099 => { 1472 }
+    1053 | 1057 | 1071 => { 1479 }
+    1062 => { 1515 }
+    1102 => { 1536 }
+    1060 => { 1557 }
+    1054 => { 1593 }
+    1066 => { 1621 }
+    1096 => { 1643 }
+    1114 => { 1664 }
+    1092 | 1097 => { 1685 }
+    1052 => { 1706 }
+    1035 => { 1749 }
+    1026 => { 1771 }
+    1067 => { 1813 }
+    1113 => { 1856 }
+    1064 => { 1877 }
+    1046 => { 1891 }
+    1065 => { 1920 }
+    1034 | 1070 => { 2069 }
+    1033 => { 2165 }
     64 => { 2079 }
-    _ => { 1139 }
+    _ => { if wide(code) { 2048 } else { 1139 } }
   }
+}
+
+// Han, kana, hangul and the fullwidth forms take a whole em, in whatever font draws them.
+fn wide(code: Int) -> Bool {
+  if code < 4352 { return false }
+  return code <= 4447 || (code >= 11904 && code <= 42191) || (code >= 44032 && code <= 55203) ||
+    (code >= 63744 && code <= 64255) || (code >= 65072 && code <= 65103) || (code >= 65280 && code <= 65376) ||
+    (code >= 65504 && code <= 65510) || (code >= 131072 && code <= 262141)
 }
 
 /// The cells of 8 pixels that `count` characters whose advances add up to `units` need at `pixels` per em (the

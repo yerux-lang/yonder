@@ -58,7 +58,9 @@ struct Editing {
   selecting: Bool,
   clipboard: String,
   copied: Bool,
-  face: Option<yolk.Font>,
+  // the font of Yonder, with the fonts of the system that the texts seen so far need; empty if it does not load
+  face: List<yolk.Font>,
+  covered: typeface.Covered,
   // the menu a long press opened, the pixel it was pressed at, and the entry a finger is on, -1 for none
   menu: Bool,
   menu_x: Int,
@@ -66,12 +68,12 @@ struct Editing {
 }
 
 fn editing() -> Editing {
-  var face: Option<yolk.Font> = None
+  var face = List<yolk.Font>.new()
   match typeface.font() {
-    Ok(found) => { face = Some(move found) }
+    Ok(found) => { face.push(move found) }
     Err(_) => {}
   }
-  return Editing { id: 0, editor: textwork.editor(""), left: 0, selecting: false, clipboard: String.new(), copied: false, face: move face, menu: false, menu_x: 0, pressed: -1 }
+  return Editing { id: 0, editor: textwork.editor(""), left: 0, selecting: false, clipboard: String.new(), copied: false, face: move face, covered: typeface.uncovered(), menu: false, menu_x: 0, pressed: -1 }
 }
 
 // a text field of the laid out scene, in cells: `x`, `y` its own corner and `area` what can be seen of it
@@ -199,11 +201,27 @@ fn cell(pixel: Int, size: Int) -> Int {
   return pixel / size
 }
 
+/// Add to `face` the fonts of the system that the texts of the scene need, as `typeface.cover`: for a program that
+/// draws a `Host` with its own loop and font. True when a font was added.
+pub fn cover(scene: view Host, face: mut yolk.Font, have: mut typeface.Covered) -> Bool {
+  return cover_node(face, have, scene.screen.render)
+}
+
+fn cover_node(face: mut yolk.Font, have: mut typeface.Covered, node: view ui.RenderObject) -> Bool {
+  var added = typeface.cover(face, have, node.caption)
+  for i in 0..node.children.len() {
+    if cover_node(face, have, node.children.at(i)) { added = true }
+  }
+  return added
+}
+
 pub fn host<S: ui.StatefulWidget>(state: view S, config: view Options) -> Host {
   let nav = ui.navigator("home")
   let unit = math.clamp(config.unit, 1, 64)
   let screen = ui.tree(state.build(nav), columns(config.width, unit), rows(config.height, unit))
-  return Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false, text: editing(), unit: unit, finger: Finger { touch: config.touch, x: 0, y: 0, moved: false, at: 0, last: 0, speed: 0, coast: 0, rest: 0, still: 0, path: List<Sample>.new() } }
+  var result = Host { nav: move nav, screen: move screen, chords: config.chords.clone(), held: false, dirty: true, exposed: true, closed: false, text: editing(), unit: unit, finger: Finger { touch: config.touch, x: 0, y: 0, moved: false, at: 0, last: 0, speed: 0, coast: 0, rest: 0, still: 0, path: List<Sample>.new() } }
+  result.cover()
+  return move result
 }
 
 // Remember where the finger was at `time`, dropping what is older than the window but the last of it, which the speed
@@ -263,12 +281,9 @@ fn sync_field(host: mut Host) {
       let count = count_chars(field.caption, field.caption.len())
       var least = math.max(0, column - capacity(field))
       var most = math.max(0, count - capacity(field))
-      match host.text.face {
-        Some(face) => {
-          least = first_seen(field, column, face, host.unit)
-          most = first_seen(field, count, face, host.unit)
-        }
-        None => {}
+      for i in 0..host.text.face.len() {
+        least = first_seen(field, column, host.text.face.at(i), host.unit)
+        most = first_seen(field, count, host.text.face.at(i), host.unit)
       }
       host.text.left = math.clamp(host.text.left, least, math.max(least, math.min(column, most)))
     }
@@ -285,30 +300,28 @@ fn sync_field(host: mut Host) {
 fn place_caret(host: mut Host, x: Int, extend: Bool) {
   match focused_field(host) {
     Some(field) => {
-      match host.text.face {
-        Some(face) => {
-          let shown = visible_text(field, host.text.left)
-          let count = count_chars(shown, shown.len())
-          let size = text_size(field, host.unit)
-          let start = text_left(field, shown, size, face, host.unit)
-          var best = 0
-          var distance = math.abs(x - start)
-          for i in 1..count + 1 {
-            let away = math.abs(x - start - advance_to(shown, i, size, face))
-            if away < distance {
-              best = i
-              distance = away
-            }
+      for i in 0..host.text.face.len() {
+        let face = host.text.face.at(i)
+        let shown = visible_text(field, host.text.left)
+        let count = count_chars(shown, shown.len())
+        let size = text_size(field, host.unit)
+        let start = text_left(field, shown, size, face, host.unit)
+        var best = 0
+        var distance = math.abs(x - start)
+        for i in 1..count + 1 {
+          let away = math.abs(x - start - advance_to(shown, i, size, face))
+          if away < distance {
+            best = i
+            distance = away
           }
-          var chars = host.text.left + best
-          if x < field.area.x * host.unit { chars = math.max(0, host.text.left - 1) }
-          if x >= (field.area.x + field.area.width) * host.unit { chars = host.text.left + count + 1 }
-          let caret = offset_of(field.caption, chars)
-          let anchor = if extend { host.text.editor.anchor } else { caret }
-          host.text.editor.select(anchor, caret)
-          host.dirty = true
         }
-        None => {}
+        var chars = host.text.left + best
+        if x < field.area.x * host.unit { chars = math.max(0, host.text.left - 1) }
+        if x >= (field.area.x + field.area.width) * host.unit { chars = host.text.left + count + 1 }
+        let caret = offset_of(field.caption, chars)
+        let anchor = if extend { host.text.editor.anchor } else { caret }
+        host.text.editor.select(anchor, caret)
+        host.dirty = true
       }
     }
     None => {}
@@ -468,14 +481,12 @@ fn gap(content: view String, at: Int) -> Bool {
 fn past_text(host: view Host, x: Int) -> Bool {
   match focused_field(host) {
     Some(field) => {
-      match host.text.face {
-        Some(face) => {
-          let shown = visible_text(field, host.text.left)
-          let size = text_size(field, host.unit)
-          let start = text_left(field, shown, size, face, host.unit)
-          return !field.rtl && x > start + advance_to(shown, count_chars(shown, shown.len()), size, face) + host.unit
-        }
-        None => {}
+      for i in 0..host.text.face.len() {
+        let face = host.text.face.at(i)
+        let shown = visible_text(field, host.text.left)
+        let size = text_size(field, host.unit)
+        let start = text_left(field, shown, size, face, host.unit)
+        return !field.rtl && x > start + advance_to(shown, count_chars(shown, shown.len()), size, face) + host.unit
       }
     }
     None => {}
@@ -632,7 +643,18 @@ impl Host {
   fn rebuild<S: ui.StatefulWidget>(mut self, state: view S) {
     self.screen.rebuild(state.build(self.nav))
     self.dirty = true
+    self.cover()
     sync_field(self)
+  }
+
+  // Give the font of this scene the fonts of the system that the texts on the screen need.
+  fn cover(mut self) {
+    if self.text.face.is_empty() { return }
+    var face = self.text.face.pop()
+    var have = self.text.covered
+    let _added = cover_node(face, have, self.screen.render)
+    self.text.covered = move have
+    self.text.face.push(move face)
   }
 
   /// Set what Ctrl+V pastes into a text field. `run` sets it from the clipboard of the system.
@@ -767,6 +789,7 @@ impl Host {
         self.held = false
         self.text.selecting = false
         self.screen.resize(state.build(self.nav), columns(event.width, self.unit), rows(event.height, self.unit))
+        self.cover()
         self.dirty = true
         self.exposed = true
       }
@@ -1119,14 +1142,15 @@ pub fn run<S: ui.StatefulWidget>(state: mut S, config: view Options) -> Result<I
 /// The loop of `run` on a window that is already open.
 pub fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, config: view Options) -> Result<Int, String> {
   let dark = config.dark
-  let face = typeface.font()?
   var glyphs = typeface.glyphs()?
   let palette = if dark { painting.dark() } else { painting.light() }
   var scene = host(state, config)
   var frames = 0
   var ticked = time.monotonic_ns()
   var next = ticked + 16000000
-  var shown = retain(scene, palette, face, glyphs)?
+  // the scene keeps the font, with what it adds to it for the texts it shows
+  if scene.text.face.is_empty() { return Err("Cannot load the font of Yonder") }
+  var shown = retain(scene, palette, scene.text.face.at(0), glyphs)?
   while !scene.closed {
     var wait = (next - time.monotonic_ns()) / 1000000
     if wait < 0 { wait = 0 }
@@ -1139,7 +1163,7 @@ pub fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, con
         ticked = drawn
         next = drawn + 16000000
       }
-      match repaint(scene, shown, palette, face, glyphs) {
+      match repaint(scene, shown, palette, scene.text.face.at(0), glyphs) {
         Ok(_) => {
           show(shown.layers.at(0))
           scene.dirty = false
@@ -1169,7 +1193,7 @@ pub fn run_on<S: ui.StatefulWidget, B: Backend>(window: mut B, state: mut S, con
     }
     let _told = window.text_field(field_pixels(scene), tapped)?
     if scene.dirty {
-      let _ = repaint(scene, shown, palette, face, glyphs)?
+      let _ = repaint(scene, shown, palette, scene.text.face.at(0), glyphs)?
       let under = packed(palette.surface)
       // after an exposure the window has lost its contents; otherwise only what changed is sent
       if scene.exposed {

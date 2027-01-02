@@ -61,6 +61,16 @@ authority from `XAUTHORITY` or `~/.Xauthority`. Only programs that import it con
 tests build for every target as before; a program that runs `window.run` works on Linux only, and one that imports
 `window_win32` builds for Windows only.
 
+## Other writings
+
+The font of Yonder has Latin letters and common punctuation. For any other character a window looks for a font of the
+system, once for each kind of writing and only when a text shows it: Arial or Segoe UI on Windows and Liberation or
+DejaVu on Linux for Cyrillic and Greek; Microsoft YaHei, SimSun or SimHei and Droid Sans Fallback or WenQuanYi for
+Chinese; MS Gothic for Japanese and Malgun Gothic for Korean. Only TrueType fonts and collections can be read: a
+system whose only Chinese font has PostScript outlines, such as Noto Sans CJK, still shows boxes. A large Chinese
+font takes some 20 MiB of memory. A program with its own loop and font calls `window.cover(host, face, have)`, and one
+that draws text itself `typeface.cover(face, have, text)`.
+
 ## Own event loop
 
 `window.host(state, config)` is the same scene without a display: feed it `input.Input` values with `handle`, call
@@ -189,6 +199,11 @@ transfers use the `BIG-REQUESTS` extension when the display supports it. `clipbo
 waiting up to two seconds for its owner; it returns an empty string when there is no owner, an error when the owner
 does not answer, offers no UTF-8 text or the text exceeds 1 MiB. Another program taking the selection releases this
 window's ownership.
+
+## Windows of the programs you start
+
+Windows keeps the window of a program started by another behind it. A launcher calls `win32.allow_foreground()` just
+before it starts one.
 
 ## Dropped files
 

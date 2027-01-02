@@ -49,6 +49,7 @@ extern "C" {
   fn MapVirtualKeyW(code: UInt32, kind: UInt32) -> UInt32
   fn GetFocus() -> Ptr<UInt8>
   fn SetForegroundWindow(window: Ptr<UInt8>) -> Int32
+  fn AllowSetForegroundWindow(process: UInt32) -> Int32
   fn IsIconic(window: Ptr<UInt8>) -> Int32
   fn ShowWindow(window: Ptr<UInt8>, how: Int32) -> Int32
   fn SetCapture(window: Ptr<UInt8>) -> Ptr<UInt8>
@@ -351,6 +352,14 @@ pub fn leave_console() -> Result<Bool, String> {
     Err(e) => { return Err("Cannot start the program again: {e}") },
     Ok(_) => { return Ok(true) },
   }
+}
+
+/// Let any process put its window in front, until the user next gives input to another one: call it just before
+/// starting a program that opens a window, or its window comes up behind this one. Windows grants it only to a process
+/// that may do so itself, such as the one the user is working with; false when it did not.
+pub fn allow_foreground() -> Bool {
+  // ASFW_ANY
+  unsafe { return AllowSetForegroundWindow(4294967295.to_uint32()) != 0 }
 }
 
 // The procedure of every window of this module. `poll_live` leaves the closure that draws a frame in the window's user

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `yonder.window` and the windows of the other systems draw Cyrillic, Greek, Chinese, Japanese and Korean with the
+  fonts of the system, where it has TrueType ones, instead of boxes. They are read only when a text needs them. The
+  layout gives those characters their width. Needs Yolk 0.2.3.
+- `typeface.cover` and `window.cover` do the same for a program that draws with its own font and loop.
+- `win32.allow_foreground()` lets the windows of a program started next come to the front.
+
 ## 1.17.0
 
 Windows on macOS, Windows and Android. The windows of macOS, Windows and Android need Yerux 3.17.0; `yonder.window` on

@@ -788,6 +788,12 @@ def clipboard(demo, display):
         screen.x.XCloseDisplay(screen.d)
 
 
+def early(demo, display):
+    """The first Expose survives a request that waits for its answer before the first poll."""
+    done = subprocess.run([demo, "early"], env=dict(os.environ, DISPLAY=display), capture_output=True, timeout=20)
+    assert (done.returncode, done.stdout) == (0, b"early drawn\nclosed\n"), (done.returncode, done.stdout, done.stderr)
+
+
 def main():
     demo = os.path.abspath(sys.argv[1])
     device_demo = os.path.abspath(sys.argv[2])
@@ -819,6 +825,7 @@ def main():
             clipboard(clipboard_demo, ":" + number)
         if windows_demo:
             several(windows_demo, ":" + number)
+            early(windows_demo, ":" + number)
         refused(demo, ":" + number)
     finally:
         server.terminate()

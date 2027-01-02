@@ -578,6 +578,10 @@ pub struct Window {
   keyboard: Keyboard,
   queue: List<input.Input>,
   pending: Int,
+  /// `poll` or `poll_devices` was called. Until then which of them reads the window is not known, so the events that
+  /// come while a reply is awaited are kept in `early`, as the server sent them
+  polled: Bool,
+  early: List<List<UInt8>>,
   /// `poll_devices` is in use: events go to `devices`, and a key release waits to see whether it is a repeat
   detailed: Bool,
   devices: List<input.DeviceEvent>,
@@ -868,6 +872,8 @@ fn connect_window(display: view String, title: view String, width: Int, height: 
     drag_y: 0,
     keyboard: Keyboard { first: 8, per: 0, syms: List<Int>.new() },
     pending: 0,
+    polled: false,
+    early: List<List<UInt8>>.new(),
     queue: List<input.Input>.new(),
     detailed: false,
     devices: List<input.DeviceEvent>.new(),
@@ -1178,7 +1184,7 @@ impl Window {
 
   /// What `x11.wait` needs to watch this window; take it again for every wait.
   fn watch(view self) -> input.Watch {
-    let ready = !self.devices.is_empty() || !self.queue.is_empty() || !self.release.is_empty() || self.lost
+    let ready = !self.devices.is_empty() || !self.queue.is_empty() || !self.release.is_empty() || !self.early.is_empty() || self.lost
     return input.Watch { handle: self.fd, ready: ready }
   }
 
@@ -1554,6 +1560,28 @@ impl Window {
     if kind == CLIENT_MESSAGE {
       if self.drag_message(data)? { return Ok(kind) }
     }
+    if !self.polled {
+      var kept = List<UInt8>.new()
+      for i in 0..data.len() { kept.push(data.at(i)) }
+      self.early.push(move kept)
+      return Ok(kind)
+    }
+    return self.deliver(data)
+  }
+
+  // The first poll: what came before it goes where that poll reads. Events that arrive meanwhile line up behind.
+  fn hear(mut self) -> Result<Int, String> {
+    while !self.early.is_empty() {
+      let data = self.early.remove(0)
+      self.deliver(data)?
+    }
+    self.polled = true
+    return Ok(0)
+  }
+
+  // Queue one event for the poll in use.
+  fn deliver(mut self, data: view List<UInt8>) -> Result<Int, String> {
+    let kind = byte_of(data, 0) % 128
     if self.detailed { return self.translate_device(data) }
     let detail = byte_of(data, 1)
     if kind == KEY_PRESS {
@@ -1617,6 +1645,7 @@ impl Window {
   /// Wait up to `timeout_ms` for input and return everything pending, oldest first.
   fn poll(mut self, timeout_ms: Int) -> Result<List<input.Input>, String> {
     self.detailed = false
+    self.hear()?
     self.pump(if self.queue.is_empty() { timeout_ms } else { 0 })?
     var out = List<input.Input>.new()
     while !self.queue.is_empty() { out.push(self.queue.remove(0)) }
@@ -1635,6 +1664,7 @@ impl Window {
       send(self.fd, listen)?
       self.detailed = true
     }
+    self.hear()?
     self.pump(if self.devices.is_empty() { timeout_ms } else { 0 })?
     if self.lost { self.find_position()? }
     // a release whose repeat has not come with it is a release

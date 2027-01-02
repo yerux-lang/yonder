@@ -4,6 +4,7 @@
 import input
 import std.env
 import std.io
+import std.time
 import x11
 import yolk
 
@@ -84,7 +85,30 @@ fn serve(window: mut x11.Window, name: view String, picture: view yolk.Surface, 
   return Ok(true)
 }
 
+// A request that waits for its answer before the first poll reads the events that came before it: the first poll must
+// still give them.
+fn early() -> Result<Int, String> {
+  var window = x11.open_bare("Yonder windows early", 60, 40)?
+  let shown = time.monotonic_ns() + 300000000
+  while time.monotonic_ns() < shown {}
+  window.set_title("Yonder windows early")?
+  var exposed = false
+  let deadline = time.monotonic_ns() + 2000000000
+  while !exposed && time.monotonic_ns() < deadline {
+    let events = window.poll_devices(100)?
+    for i in 0..events.len() {
+      match events.at(i).action {
+        input.Action.Expose => { exposed = true }
+        _ => {}
+      }
+    }
+  }
+  say(if exposed { "early drawn" } else { "early lost" })
+  return Ok(0)
+}
+
 fn run() -> Result<Int, String> {
+  if env.args().len() > 1 { return early() }
   var first = x11.open_bare("Yonder windows A", 200, 150)?
   var second = x11.open_bare("Yonder windows B", 100, 100)?
   // red, red at half alpha, nothing, and green: for the check to read back

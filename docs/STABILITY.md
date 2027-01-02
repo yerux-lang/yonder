@@ -6,8 +6,10 @@ bounds. Fixes to correctness, accessibility or
 security may change output for cases the earlier version handled incorrectly.
 
 Patch releases preserve supported calls. Minor releases may add APIs, but cannot require existing clients
-to change their code. Adding a variant to a public enum can break exhaustive matches, so it requires a major
-release. Deprecations get a changelog entry and a migration path before removal in a major release. Changes
+to change their code, with one exception: the enums that grow with each widget (`yonder.Kind`, `input.Kind` and
+`painting.Drawing`) may gain variants in a minor release, announced at the top of its changelog entry. A `match`
+on one of them should have a `_` arm. A variant added to any other public enum requires a major release.
+Deprecations get a changelog entry and a migration path before removal in a major release. Changes
 that require a newer Yerux version are documented in the changelog.
 
 Event kinds, stable keys, and the documented layout, hit testing and ownership rules are part of the contract.

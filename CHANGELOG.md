@@ -4,8 +4,8 @@
 
 **Check your `match`es before you update.** Two public enums have a new variant: `input.Kind` has `Secondary` and
 `yonder.Kind` has `Split`. An exhaustive `match` on either stops compiling until it has an arm for it, or `_`.
-[STABILITY.md](docs/STABILITY.md) keeps that for a major release; this minor one departs from it, as 1.17.0 did with
-`yonder.Kind.Popover` and `painting.Drawing.Symbol`. `menus.Entry` also has new fields: build entries with the
+[STABILITY.md](docs/STABILITY.md) now lets these enums, which grow with each widget, do so in a minor release, as
+1.17.0 already did with `yonder.Kind.Popover` and `painting.Drawing.Symbol`. `menus.Entry` also has new fields: build entries with the
 functions of `menus`.
 
 - `yonder.split_pane`: two panes with a divider that is dragged, or moved with the arrows once it has the focus.
